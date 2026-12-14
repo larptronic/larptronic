@@ -1,0 +1,850 @@
+//! Simulator: fast-mode boards + DC circuit + rule checks, in deterministic virtual time.
+//!
+//! Scheduling is conservative and exact: every board reports its next event time (an I/O
+//! request or a wake-up), and the earliest one is serviced first; stimuli are applied when
+//! no board event precedes them. Ties break by board order, so runs are reproducible.
+
+use crate::parts::{self, uno};
+use crate::project::Project;
+use circuit_solver::{Circuit, Element, Node, Solution, VT};
+use libm::exp;
+use mcu_fast::{FastBoard, Request, Step, UNO};
+use serde::{Deserialize, Serialize};
+use sim_core::{PS_PER_MS, SimTime, Trace};
+use std::collections::{BTreeMap, BTreeSet};
+
+const GPIO: usize = 20; // D0..D13, A0..A5
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Drive {
+    Input,
+    Pullup,
+    Out(bool),
+    Pwm(u8),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Stimulus {
+    pub t_ms: f64,
+    pub part: String,
+    #[serde(flatten)]
+    pub action: Action,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "lowercase")]
+pub enum Action {
+    Press,
+    Release,
+    Set { key: String, value: f64 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Severity {
+    Info,
+    Warning,
+    Error,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Diagnostic {
+    pub code: String,
+    pub severity: Severity,
+    pub entity: String,
+    pub message: String,
+    /// Virtual time when first observed.
+    pub t_ms: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RunReport {
+    pub t_ms: f64,
+    pub trace_hash: String,
+    pub events: u64,
+    pub serial: BTreeMap<String, String>,
+    pub diagnostics: Vec<Diagnostic>,
+    /// Average LED current in mA at the end of the run (PWM-weighted).
+    pub leds_ma: BTreeMap<String, f64>,
+}
+
+#[derive(Clone, Copy)]
+enum Role {
+    Body,
+    Pin(usize, usize),
+    Rail,
+}
+
+struct Tagged {
+    part: usize,
+    role: Role,
+}
+
+struct Board {
+    part: usize,
+    fw: Option<FastBoard>,
+    drives: [Drive; GPIO],
+    next: Option<Step>,
+}
+
+struct Solved {
+    circuit: Circuit,
+    tags: Vec<Tagged>,
+    on: Solution,
+    /// Solution with every PWM pin low, when any pin is PWM (two-state solve, §5.3).
+    off: Option<Solution>,
+}
+
+pub struct Simulator {
+    project: Project,
+    pin_node: BTreeMap<String, Node>,
+    nodes: usize,
+    boards: Vec<Board>,
+    stimuli: Vec<(SimTime, Stimulus)>,
+    next_stim: usize,
+    closed: BTreeSet<usize>,
+    overrides: BTreeMap<(usize, String), f64>,
+    now: SimTime,
+    trace: Trace,
+    serial: BTreeMap<String, Vec<u8>>,
+    solved: Option<Solved>,
+    diagnostics: Vec<Diagnostic>,
+    seen: BTreeSet<(String, String)>,
+}
+
+impl Simulator {
+    /// `firmware` maps board part id → sketch wasm. Boards without firmware stay idle.
+    pub fn new(
+        project: Project,
+        firmware: &BTreeMap<String, Vec<u8>>,
+        stimuli: Vec<Stimulus>,
+    ) -> Result<Self, String> {
+        let (pin_node, nodes) = build_nets(&project);
+        let mut boards = vec![];
+        for (i, part) in project.parts.iter().enumerate() {
+            if parts::spec(&part.kind).is_some_and(|s| s.is_board) {
+                let fw = match firmware.get(&part.id) {
+                    Some(wasm) => {
+                        Some(FastBoard::new(wasm, UNO).map_err(|e| format!("{}: {e}", part.id))?)
+                    }
+                    None => None,
+                };
+                boards.push(Board {
+                    part: i,
+                    fw,
+                    drives: [Drive::Input; GPIO],
+                    next: None,
+                });
+            }
+        }
+        if let Some(id) = firmware
+            .keys()
+            .find(|id| !boards.iter().any(|b| project.parts[b.part].id == **id))
+        {
+            return Err(format!(
+                "firmware given for `{id}`, which is not a board in the project"
+            ));
+        }
+        let mut stims = vec![];
+        for s in stimuli {
+            if project.part(&s.part).is_none() {
+                return Err(format!("stimulus targets unknown part `{}`", s.part));
+            }
+            if !(s.t_ms.is_finite() && s.t_ms >= 0.0) {
+                return Err(format!("stimulus time {} is invalid", s.t_ms));
+            }
+            stims.push(((s.t_ms * PS_PER_MS as f64) as SimTime, s));
+        }
+        stims.sort_by_key(|(t, _)| *t); // stable: equal times keep file order
+        Ok(Self {
+            project,
+            pin_node,
+            nodes,
+            boards,
+            stimuli: stims,
+            next_stim: 0,
+            closed: BTreeSet::new(),
+            overrides: BTreeMap::new(),
+            now: 0,
+            trace: Trace::default(),
+            serial: BTreeMap::new(),
+            solved: None,
+            diagnostics: vec![],
+            seen: BTreeSet::new(),
+        })
+    }
+
+    pub fn now(&self) -> SimTime {
+        self.now
+    }
+
+    /// Applies a user interaction (button press, knob turn) at the current virtual time.
+    pub fn inject(&mut self, part: &str, action: Action) -> Result<(), String> {
+        if self.project.part(part).is_none() {
+            return Err(format!("unknown part `{part}`"));
+        }
+        // Every queued stimulus before `next_stim` is ≤ now, every one after is > now: order is kept.
+        let s = Stimulus {
+            t_ms: self.now as f64 / PS_PER_MS as f64,
+            part: part.into(),
+            action,
+        };
+        self.stimuli.insert(self.next_stim, (self.now, s));
+        self.apply_stimulus();
+        Ok(())
+    }
+
+    /// Advances virtual time to `t_end` (or until nothing is left to happen).
+    pub fn run_until(&mut self, t_end: SimTime) {
+        self.ensure_solved();
+        loop {
+            for b in &mut self.boards {
+                if let (None, Some(fw)) = (&b.next, &mut b.fw) {
+                    b.next = Some(fw.run());
+                }
+            }
+            let board_next = self
+                .boards
+                .iter()
+                .enumerate()
+                .filter_map(|(i, b)| match &b.next {
+                    Some(Step::Request(t, _)) | Some(Step::Wait(t)) => Some((*t, i)),
+                    _ => None,
+                })
+                .min();
+            let stim_t = self.stimuli.get(self.next_stim).map(|(t, _)| *t);
+            match (stim_t, board_next) {
+                (Some(ts), bn) if ts <= t_end && bn.is_none_or(|(tb, _)| ts <= tb) => {
+                    self.now = self.now.max(ts);
+                    self.apply_stimulus();
+                }
+                (_, Some((tb, i))) if tb <= t_end => {
+                    self.now = self.now.max(tb);
+                    self.service(i);
+                }
+                _ => {
+                    self.now = self.now.max(t_end);
+                    break;
+                }
+            }
+            self.report_halts();
+        }
+    }
+
+    pub fn report(&mut self) -> RunReport {
+        self.ensure_solved();
+        let s = self.solved.as_ref().expect("solved");
+        let mut leds_ma = BTreeMap::new();
+        for (e, tag) in s.circuit.elements.iter().zip(&s.tags) {
+            let part = &self.project.parts[tag.part];
+            if let (Role::Body, Element::Diode { .. }) = (tag.role, e) {
+                let i_on = s.on.current(e);
+                let i = match &s.off {
+                    Some(off) => {
+                        let duty = self.pwm_duty();
+                        duty * i_on + (1.0 - duty) * off.current(e)
+                    }
+                    None => i_on,
+                };
+                let name = if part.kind == "led" {
+                    part.id.clone()
+                } else {
+                    format!("{}.L", part.id)
+                };
+                leds_ma.insert(name, libm::round(i * 1e4) / 10.0);
+            }
+        }
+        let mut diagnostics = self.diagnostics.clone();
+        diagnostics.sort_by(|a, b| b.severity.cmp(&a.severity).then(a.t_ms.total_cmp(&b.t_ms)));
+        RunReport {
+            t_ms: self.now as f64 / PS_PER_MS as f64,
+            trace_hash: format!("{:016x}", self.trace.hash()),
+            events: self.trace.events,
+            serial: self
+                .serial
+                .iter()
+                .map(|(k, v)| (k.clone(), String::from_utf8_lossy(v).into_owned()))
+                .collect(),
+            diagnostics,
+            leds_ma,
+        }
+    }
+
+    /// Duty cycle of the PWM pin.
+    /// shortcut: assumes at most one PWM pin per circuit (the two-state solve needs 2^k states otherwise).
+    fn pwm_duty(&self) -> f64 {
+        self.boards
+            .iter()
+            .flat_map(|b| b.drives.iter())
+            .find_map(|d| {
+                if let Drive::Pwm(duty) = d {
+                    Some(*duty as f64 / 255.0)
+                } else {
+                    None
+                }
+            })
+            .unwrap_or(1.0)
+    }
+
+    fn report_halts(&mut self) {
+        for i in 0..self.boards.len() {
+            if let Some(Step::Halted(msg)) = &self.boards[i].next {
+                let (id, msg) = (
+                    self.project.parts[self.boards[i].part].id.clone(),
+                    msg.clone(),
+                );
+                self.diag(
+                    "FIRMWARE_HALTED",
+                    Severity::Error,
+                    &id,
+                    format!("firmware stopped: {msg}"),
+                );
+            }
+        }
+    }
+
+    fn apply_stimulus(&mut self) {
+        let (t, s) = self.stimuli[self.next_stim].clone();
+        self.next_stim += 1;
+        let idx = self
+            .project
+            .parts
+            .iter()
+            .position(|p| p.id == s.part)
+            .expect("validated");
+        match &s.action {
+            Action::Press => {
+                self.closed.insert(idx);
+            }
+            Action::Release => {
+                self.closed.remove(&idx);
+            }
+            Action::Set { key, value } => {
+                self.overrides.insert((idx, key.clone()), *value);
+            }
+        }
+        self.trace.record(t, 7, s.part.as_bytes());
+        self.solved = None;
+    }
+
+    fn service(&mut self, i: usize) {
+        let Some(step) = self.boards[i].next.take() else {
+            return;
+        };
+        let Step::Request(t, req) = step else { return }; // Wait: just run again
+        let id = self.project.parts[self.boards[i].part].id.clone();
+        let pin_ok = |p: u8| (p as usize) < GPIO;
+        let answer = match req {
+            Request::PinMode { pin, mode } if pin_ok(pin) => {
+                self.trace.record(t, 1, &[i as u8, pin, mode]);
+                self.set_drive(
+                    i,
+                    pin,
+                    match mode {
+                        1 => Drive::Out(false),
+                        2 => Drive::Pullup,
+                        _ => Drive::Input,
+                    },
+                );
+                None
+            }
+            Request::DigitalWrite { pin, high } if pin_ok(pin) => {
+                self.trace.record(t, 2, &[i as u8, pin, high as u8]);
+                // Writing to an input toggles its pull-up, as on AVR.
+                let d = match (self.boards[i].drives[pin as usize], high) {
+                    (Drive::Input | Drive::Pullup, true) => Drive::Pullup,
+                    (Drive::Input | Drive::Pullup, false) => Drive::Input,
+                    (_, h) => Drive::Out(h),
+                };
+                self.set_drive(i, pin, d);
+                None
+            }
+            Request::AnalogWrite { pin, value } if pin_ok(pin) => {
+                let v = value.clamp(0, 255) as u8;
+                self.trace.record(t, 5, &[i as u8, pin, v]);
+                self.set_drive(
+                    i,
+                    pin,
+                    match v {
+                        0 => Drive::Out(false),
+                        255 => Drive::Out(true),
+                        d => Drive::Pwm(d),
+                    },
+                );
+                None
+            }
+            Request::DigitalRead { pin } if pin_ok(pin) => {
+                let v = self.read_pin(i, pin as usize);
+                let level = if v >= uno::VIH {
+                    1
+                } else if v <= uno::VIL {
+                    0
+                } else {
+                    let name = format!("{id}.{}", parts::UNO_PINS[pin as usize]);
+                    self.diag(
+                        "UNDEFINED_LOGIC_LEVEL",
+                        Severity::Warning,
+                        &name,
+                        format!("{v:.2} V is between VIL and VIH; read as LOW"),
+                    );
+                    0
+                };
+                self.trace.record(t, 3, &[i as u8, pin, level as u8]);
+                Some(level)
+            }
+            Request::AnalogRead { pin } => {
+                let pin = if pin < 6 { pin + 14 } else { pin };
+                if (14..20).contains(&pin) {
+                    let v = self.read_pin(i, pin as usize);
+                    let code = libm::round(v / uno::VCC * 1023.0).clamp(0.0, 1023.0) as i32;
+                    self.trace
+                        .record(t, 4, &[i as u8, pin, code as u8, (code >> 8) as u8]);
+                    Some(code)
+                } else {
+                    self.diag(
+                        "BAD_PIN",
+                        Severity::Error,
+                        &id,
+                        format!("analogRead on non-analog pin {pin}"),
+                    );
+                    Some(0)
+                }
+            }
+            Request::SerialWrite(bytes) => {
+                self.trace.record(t, 6, &bytes);
+                self.serial.entry(id).or_default().extend_from_slice(&bytes);
+                None
+            }
+            Request::SerialAvailable => Some(0), // shortcut: no serial input yet (M1a: serial stimuli)
+            Request::SerialRead => Some(-1),
+            other => {
+                let value = other.returns_value().then_some(0);
+                self.diag(
+                    "BAD_PIN",
+                    Severity::Error,
+                    &id,
+                    format!("invalid pin in {other:?}"),
+                );
+                value
+            }
+        };
+        if let (Some(v), Some(fw)) = (answer, self.boards[i].fw.as_mut()) {
+            fw.respond(v);
+        }
+    }
+
+    fn set_drive(&mut self, board: usize, pin: u8, d: Drive) {
+        if self.boards[board].drives[pin as usize] != d {
+            self.boards[board].drives[pin as usize] = d;
+            self.solved = None;
+            self.ensure_solved();
+        }
+    }
+
+    fn pin_name(&self, board: usize, pin: usize) -> String {
+        format!(
+            "{}.{}",
+            self.project.parts[self.boards[board].part].id,
+            parts::UNO_PINS[pin]
+        )
+    }
+
+    fn read_pin(&mut self, board: usize, pin: usize) -> f64 {
+        self.ensure_solved();
+        let name = self.pin_name(board, pin);
+        let node = self.pin_node[&name];
+        let s = self.solved.as_ref().expect("solved");
+        if node != 0 && is_floating(&s.circuit, node) {
+            self.diag(
+                "FLOATING_INPUT",
+                Severity::Warning,
+                &name,
+                "input is read but not driven; add a pull-up/down or use INPUT_PULLUP".into(),
+            );
+        }
+        self.solved.as_ref().expect("solved").on.v[node]
+    }
+
+    fn param(&self, idx: usize, key: &str) -> f64 {
+        self.overrides
+            .get(&(idx, key.to_string()))
+            .copied()
+            .unwrap_or_else(|| self.project.param(&self.project.parts[idx], key))
+    }
+
+    fn ensure_solved(&mut self) {
+        if self.solved.is_some() {
+            return;
+        }
+        let (circuit, tags) = self.build(true);
+        let on = circuit.solve();
+        let pwm = self
+            .boards
+            .iter()
+            .any(|b| b.drives.iter().any(|d| matches!(d, Drive::Pwm(_))));
+        let off = pwm.then(|| self.build(false).0.solve());
+        if !on.converged {
+            self.diag(
+                "SOLVER_NO_CONVERGENCE",
+                Severity::Error,
+                &self.project.name.clone(),
+                "DC operating point did not converge".into(),
+            );
+        }
+        self.check(&circuit, &tags, &on);
+        self.solved = Some(Solved {
+            circuit,
+            tags,
+            on,
+            off,
+        });
+    }
+
+    /// Builds the circuit for the current pin drives; PWM pins are high when `pwm_on`.
+    fn build(&self, pwm_on: bool) -> (Circuit, Vec<Tagged>) {
+        let mut c = Circuit {
+            nodes: self.nodes,
+            elements: vec![],
+        };
+        let mut tags = vec![];
+        let node = |part: &str, pin: &str| self.pin_node[&format!("{part}.{pin}")];
+        let mut push = |c: &mut Circuit, el: Element, part: usize, role: Role| {
+            c.elements.push(el);
+            tags.push(Tagged { part, role });
+        };
+        for (idx, part) in self.project.parts.iter().enumerate() {
+            let id = part.id.as_str();
+            match part.kind.as_str() {
+                "uno" => {
+                    push(
+                        &mut c,
+                        Element::Source {
+                            pos: node(id, "5V"),
+                            neg: 0,
+                            v: uno::VCC,
+                            r: 0.05,
+                        },
+                        idx,
+                        Role::Rail,
+                    );
+                    push(
+                        &mut c,
+                        Element::Source {
+                            pos: node(id, "3V3"),
+                            neg: 0,
+                            v: 3.3,
+                            r: 0.5,
+                        },
+                        idx,
+                        Role::Rail,
+                    );
+                    // On-board "L" LED on D13 through 1 kΩ.
+                    let mid = c.add_node();
+                    let (is, n) = led_model(2.0, 0.02, 2.0);
+                    push(
+                        &mut c,
+                        Element::Resistor {
+                            a: node(id, "D13"),
+                            b: mid,
+                            r: 1000.0,
+                        },
+                        idx,
+                        Role::Rail,
+                    );
+                    push(
+                        &mut c,
+                        Element::Diode {
+                            a: mid,
+                            k: 0,
+                            is,
+                            n,
+                        },
+                        idx,
+                        Role::Body,
+                    );
+                    let b = self
+                        .boards
+                        .iter()
+                        .position(|b| b.part == idx)
+                        .expect("board");
+                    for (pin, d) in self.boards[b].drives.iter().enumerate() {
+                        let pos = node(id, parts::UNO_PINS[pin]);
+                        let src = |v: f64, r: f64| Element::Source { pos, neg: 0, v, r };
+                        let el = match *d {
+                            Drive::Input => continue,
+                            Drive::Pullup => src(uno::VCC, uno::R_PULLUP),
+                            Drive::Out(h) => src(if h { uno::VCC } else { 0.0 }, uno::R_OUT),
+                            Drive::Pwm(_) => src(if pwm_on { uno::VCC } else { 0.0 }, uno::R_OUT),
+                        };
+                        push(&mut c, el, idx, Role::Pin(b, pin));
+                    }
+                }
+                "resistor" => push(
+                    &mut c,
+                    Element::Resistor {
+                        a: node(id, "1"),
+                        b: node(id, "2"),
+                        r: self.param(idx, "ohms").max(1e-3),
+                    },
+                    idx,
+                    Role::Body,
+                ),
+                "led" => {
+                    let mid = c.add_node();
+                    let (is, n) = led_model(
+                        self.param(idx, "vf"),
+                        self.param(idx, "if_ref"),
+                        self.param(idx, "n"),
+                    );
+                    push(
+                        &mut c,
+                        Element::Resistor {
+                            a: node(id, "A"),
+                            b: mid,
+                            r: self.param(idx, "rs").max(1e-3),
+                        },
+                        idx,
+                        Role::Rail,
+                    );
+                    push(
+                        &mut c,
+                        Element::Diode {
+                            a: mid,
+                            k: node(id, "K"),
+                            is,
+                            n,
+                        },
+                        idx,
+                        Role::Body,
+                    );
+                }
+                "button" => {
+                    if self.closed.contains(&idx) {
+                        push(
+                            &mut c,
+                            Element::Resistor {
+                                a: node(id, "1"),
+                                b: node(id, "2"),
+                                r: 0.05,
+                            },
+                            idx,
+                            Role::Body,
+                        );
+                    }
+                }
+                "pot" => {
+                    let (r, pos) = (
+                        self.param(idx, "ohms").max(1e-3),
+                        self.param(idx, "pos").clamp(0.0, 1.0),
+                    );
+                    push(
+                        &mut c,
+                        Element::Resistor {
+                            a: node(id, "1"),
+                            b: node(id, "W"),
+                            r: (r * pos).max(1e-3),
+                        },
+                        idx,
+                        Role::Body,
+                    );
+                    push(
+                        &mut c,
+                        Element::Resistor {
+                            a: node(id, "W"),
+                            b: node(id, "2"),
+                            r: (r * (1.0 - pos)).max(1e-3),
+                        },
+                        idx,
+                        Role::Body,
+                    );
+                }
+                _ => {}
+            }
+        }
+        (c, tags)
+    }
+
+    fn check(&mut self, c: &Circuit, tags: &[Tagged], s: &Solution) {
+        for (e, tag) in c.elements.iter().zip(tags) {
+            let part = &self.project.parts[tag.part];
+            let i = s.current(e);
+            match (tag.role, e) {
+                (Role::Body, Element::Diode { .. }) if part.kind == "led" => {
+                    let max = self.param(tag.part, "if_max");
+                    if i > max {
+                        self.diag(
+                            "LED_OVERCURRENT",
+                            Severity::Error,
+                            &part.id.clone(),
+                            format!(
+                                "LED current {:.1} mA exceeds {:.1} mA; add a series resistor",
+                                i * 1e3,
+                                max * 1e3
+                            ),
+                        );
+                    }
+                }
+                (Role::Body, Element::Resistor { r, .. }) if part.kind == "resistor" => {
+                    let (p, max) = (i * i * r, self.param(tag.part, "watts"));
+                    if p > max {
+                        self.diag(
+                            "RESISTOR_OVERPOWER",
+                            Severity::Error,
+                            &part.id.clone(),
+                            format!("dissipates {p:.3} W, rated {max:.3} W"),
+                        );
+                    }
+                }
+                (Role::Pin(b, pin), _) => {
+                    let name = self.pin_name(b, pin);
+                    if i.abs() > uno::I_PIN_MAX {
+                        self.diag(
+                            "PIN_OVERCURRENT",
+                            Severity::Error,
+                            &name,
+                            format!(
+                                "pin current {:.1} mA exceeds absolute max 40 mA",
+                                i.abs() * 1e3
+                            ),
+                        );
+                    } else if i.abs() > uno::I_PIN_WARN {
+                        self.diag(
+                            "PIN_CURRENT_HIGH",
+                            Severity::Warning,
+                            &name,
+                            format!(
+                                "pin current {:.1} mA above recommended 20 mA",
+                                i.abs() * 1e3
+                            ),
+                        );
+                    }
+                }
+                (Role::Rail, Element::Source { .. }) if i.abs() > uno::I_RAIL_SHORT => {
+                    self.diag(
+                        "SHORT_CIRCUIT",
+                        Severity::Error,
+                        &part.id.clone(),
+                        format!("supply rail delivers {:.1} A: short circuit", i.abs()),
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn diag(&mut self, code: &str, severity: Severity, entity: &str, message: String) {
+        if self.seen.insert((code.to_string(), entity.to_string())) {
+            self.diagnostics.push(Diagnostic {
+                code: code.into(),
+                severity,
+                entity: entity.into(),
+                message,
+                t_ms: self.now as f64 / PS_PER_MS as f64,
+            });
+        }
+    }
+}
+
+/// Shockley parameters reproducing `vf` at `if_ref`.
+fn led_model(vf: f64, if_ref: f64, n: f64) -> (f64, f64) {
+    (if_ref / exp(vf / (n * VT)), n)
+}
+
+/// Union-find over pins: wires join pins, every board GND pin is ground (node 0).
+fn build_nets(project: &Project) -> (BTreeMap<String, Node>, usize) {
+    let mut names = vec![];
+    let mut index = BTreeMap::new();
+    for part in &project.parts {
+        for pin in parts::spec(&part.kind).map(|s| s.pins).unwrap_or(&[]) {
+            let name = format!("{}.{pin}", part.id);
+            index.insert(name.clone(), names.len());
+            names.push(name);
+        }
+    }
+    let mut parent: Vec<usize> = (0..names.len()).collect();
+    fn find(p: &mut [usize], mut x: usize) -> usize {
+        while p[x] != x {
+            p[x] = p[p[x]];
+            x = p[x];
+        }
+        x
+    }
+    let union = |p: &mut Vec<usize>, a: usize, b: usize| {
+        let (ra, rb) = (find(p, a), find(p, b));
+        if ra != rb {
+            p[ra.max(rb)] = ra.min(rb);
+        }
+    };
+    for w in &project.wires {
+        union(&mut parent, index[&w.a], index[&w.b]);
+    }
+    let grounds: Vec<usize> = project
+        .parts
+        .iter()
+        .filter(|p| parts::spec(&p.kind).is_some_and(|s| s.is_board))
+        .map(|p| index[&format!("{}.GND", p.id)])
+        .collect();
+    for g in grounds.windows(2) {
+        union(&mut parent, g[0], g[1]);
+    }
+    let ground_root = grounds.first().map(|&g| find(&mut parent, g));
+    let mut root_node = BTreeMap::new();
+    let mut next = 1;
+    let mut out = BTreeMap::new();
+    for (i, name) in names.iter().enumerate() {
+        let r = find(&mut parent, i);
+        let n = if Some(r) == ground_root {
+            0
+        } else {
+            *root_node.entry(r).or_insert_with(|| {
+                next += 1;
+                next - 1
+            })
+        };
+        out.insert(name.clone(), n);
+    }
+    (out, next)
+}
+
+/// True if no resistive/source path connects `node` to ground (diodes count as open).
+fn is_floating(c: &Circuit, node: Node) -> bool {
+    let mut parent: Vec<usize> = (0..c.nodes.max(1)).collect();
+    fn find(p: &mut [usize], mut x: usize) -> usize {
+        while p[x] != x {
+            p[x] = p[p[x]];
+            x = p[x];
+        }
+        x
+    }
+    for e in &c.elements {
+        let (a, b) = match *e {
+            Element::Resistor { a, b, .. } => (a, b),
+            Element::Source { pos, neg, .. } => (pos, neg),
+            Element::Diode { .. } => continue,
+        };
+        let (ra, rb) = (find(&mut parent, a), find(&mut parent, b));
+        parent[ra] = rb;
+    }
+    find(&mut parent, node) != find(&mut parent, 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inject_closes_switch_at_current_time() {
+        let project = Project::from_json(r#"{"format":1,"name":"t","parts":[
+            {"id":"uno","kind":"uno"},{"id":"b","kind":"button"},{"id":"l","kind":"led"},{"id":"r","kind":"resistor"}],
+            "wires":[{"id":"1","a":"uno.5V","b":"b.1"},{"id":"2","a":"b.2","b":"r.1"},
+                     {"id":"3","a":"r.2","b":"l.A"},{"id":"4","a":"l.K","b":"uno.GND"}]}"#).unwrap();
+        let mut sim = Simulator::new(project, &BTreeMap::new(), vec![]).unwrap();
+        sim.run_until(10 * PS_PER_MS);
+        assert_eq!(sim.report().leds_ma["l"], 0.0);
+        sim.inject("b", Action::Press).unwrap();
+        let ma = sim.report().leds_ma["l"];
+        assert!((10.0..15.0).contains(&ma), "{ma}");
+        assert_eq!(sim.report().leds_ma["uno.L"], 0.0);
+        assert!(sim.inject("nope", Action::Press).is_err());
+    }
+}

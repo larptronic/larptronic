@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "name": "blink",
+  "parts": [
+    { "id": "uno", "kind": "uno", "x": 0.0, "y": 0.0 }
+  ],
+  "wires": []
+}

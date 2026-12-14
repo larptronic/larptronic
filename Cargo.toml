@@ -1,0 +1,21 @@
+[workspace]
+resolver = "3"
+members = ["crates/sim-core", "crates/circuit-solver", "crates/mcu-fast", "crates/app-core", "crates/lt-cli", "crates/sim-wasm"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+sim-core = { path = "crates/sim-core" }
+circuit-solver = { path = "crates/circuit-solver" }
+mcu-fast = { path = "crates/mcu-fast" }
+app-core = { path = "crates/app-core" }
+libm = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wasmi = { version = "2.0.6", default-features = false, features = ["std", "validate", "deterministic", "auto-dispatch"] }
+
+[profile.release]
+debug = false
