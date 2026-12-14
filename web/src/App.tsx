@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { createBackend, type SimBackend } from './backend/api';
-import type { Command, Project, RunReport } from './backend/types';
+import type { Command, Firmware, Project, RunReport } from './backend/types';
 import { ADDABLE, LAYOUTS } from './parts';
 import { CircuitView } from './render/CircuitView';
-import { folder, fromFiles, opfs, toFiles, unzip, zip, type Files } from './storage';
+import { BOARD_KINDS, PYTHON_BOARDS, folder, fromFiles, opfs, sketchFile, toFiles, unzip, zip, type Files } from './storage';
 
 const BASE = import.meta.env.BASE_URL;
 const PARAM_LABELS: Record<string, string> = { ohms: 'Resistance (Ω)', watts: 'Power rating (W)', vf: 'Forward voltage (V)', if_ref: 'Reference current (A)', n: 'Ideality', rs: 'Series R (Ω)', if_max: 'Max current (A)', pos: 'Position (0–1)' };
@@ -15,13 +15,17 @@ async function fetchOk(url: string) {
   return r;
 }
 
-/** Bundled examples are served flat (`<board>.ino`, `<board>.wasm`); map them onto the project tree. */
+/** Bundled examples are served flat (`<board>.ino`/`.py`, `<board>.wasm`); map them onto the project tree. */
 async function exampleFiles(name: string): Promise<Files> {
   const dir = `${BASE}examples/${name}/`;
   const json = new Uint8Array(await (await fetchOk(`${dir}project.json`)).arrayBuffer());
   const files: Files = { 'project.json': json };
-  for (const part of (JSON.parse(new TextDecoder().decode(json)) as Project).parts.filter((x) => x.kind === 'uno')) {
-    for (const [url, path] of [[`${part.id}.ino`, `firmware/${part.id}/sketch.ino`], [`${part.id}.wasm`, `.build/${part.id}.wasm`]]) {
+  for (const part of (JSON.parse(new TextDecoder().decode(json)) as Project).parts.filter((x) => BOARD_KINDS.includes(x.kind))) {
+    // Ask only for files that exist: static hosts may answer a missing path with index.html.
+    const py = PYTHON_BOARDS.includes(part.kind);
+    const wanted = [[`${part.id}.${py ? 'py' : 'ino'}`, `firmware/${part.id}/${sketchFile(part.kind)}`]];
+    if (!py) wanted.push([`${part.id}.wasm`, `.build/${part.id}.wasm`]);
+    for (const [url, path] of wanted) {
       const r = await fetch(dir + url);
       if (r.ok) files[path] = new Uint8Array(await r.arrayBuffer());
     }
@@ -30,6 +34,17 @@ async function exampleFiles(name: string): Promise<Files> {
 }
 
 const desktop = '__TAURI_INTERNALS__' in globalThis;
+
+const firstBoard = (p: Project) => p.parts.find((x) => BOARD_KINDS.includes(x.kind));
+const isPython = (p: Project | null) => PYTHON_BOARDS.includes((p && firstBoard(p)?.kind) ?? '');
+
+// The MicroPython interpreter (~0.5 MB) is an app asset, fetched once when a Python board appears.
+let interpreter: Promise<Uint8Array> | null = null;
+const micropython = () =>
+  (interpreter ??= fetchOk(`${BASE}micropython.wasm`).then(async (r) => new Uint8Array(await r.arrayBuffer())).catch((e) => {
+    interpreter = null;
+    throw e;
+  }));
 
 export function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -69,11 +84,16 @@ export function App() {
     if (!backend) return;
     const { project: p, sketches, firmware } = fromFiles(files);
     firmwareRef.current = firmware;
+    const all: Record<string, Firmware> = Object.fromEntries(Object.entries(firmware).map(([b, wasm]) => [b, { wasm }]));
+    for (const part of p.parts.filter((x) => PYTHON_BOARDS.includes(x.kind) && sketches[x.id] !== undefined)) {
+      all[part.id] = { wasm: await micropython(), script: sketches[part.id] };
+    }
     // shortcut: the editor shows the first board's sketch only; per-board tabs come with multi-board UI.
-    setSketch(Object.values(sketches)[0] ?? '');
+    const board = firstBoard(p);
+    setSketch((board && sketches[board.id]) ?? '');
     setSelected(null);
     setError('');
-    await apply(backend.load(p, firmware));
+    await apply(backend.load(p, all));
   };
 
   useEffect(() => {
@@ -84,7 +104,7 @@ export function App() {
   }, [backend, source]);
 
   const currentFiles = (p: Project = project!) => {
-    const board = p.parts.find((x) => x.kind === 'uno');
+    const board = firstBoard(p);
     return toFiles(p, board ? { [board.id]: sketch } : {}, firmwareRef.current);
   };
 
@@ -191,13 +211,25 @@ export function App() {
   const [building, setBuilding] = useState(false);
   const [progress, setProgress] = useState(1);
   const build = async () => {
-    const board = project?.parts.find((p) => p.kind === 'uno');
-    if (!backend?.compile || !board) return;
+    const board = project && firstBoard(project);
+    if (!backend || !board) return;
+    if (PYTHON_BOARDS.includes(board.kind)) {
+      // Python needs no build: restart the interpreter with the edited script.
+      try {
+        backend.setFirmware(board.id, { wasm: await micropython(), script: sketch });
+        setError('');
+        setTab('serial');
+      } catch (e) {
+        setError(String(e));
+      }
+      return;
+    }
+    if (!backend.compile) return;
     setBuilding(true);
     try {
       const wasm = await backend.compile(sketch);
       firmwareRef.current = { ...firmwareRef.current, [board.id]: wasm };
-      backend.setFirmware(board.id, wasm);
+      backend.setFirmware(board.id, { wasm });
       setError('');
       setTab('serial');
     } catch (e) {
@@ -300,10 +332,10 @@ export function App() {
               <button className={tab === 'serial' ? 'on' : ''} onClick={() => setTab('serial')}>Serial monitor</button>
               <button className={tab === 'sketch' ? 'on' : ''} onClick={() => setTab('sketch')}>Sketch</button>
             </div>
-            {tab === 'sketch' && backend?.compile ? (
+            {tab === 'sketch' && (backend?.compile || isPython(project)) ? (
               <>
                 <textarea className="code" spellCheck={false} value={sketch} onChange={(e) => setSketch(e.target.value)} aria-label="Sketch source" />
-                <button onClick={build} disabled={building}>{building ? 'Building…' : 'Build & run'}</button>
+                <button onClick={build} disabled={building}>{building ? 'Building…' : isPython(project) ? 'Run script' : 'Build & run'}</button>
               </>
             ) : (
               <pre data-testid={tab}>{tab === 'serial' ? serial : sketch || '(no sketch)'}</pre>

@@ -106,3 +106,23 @@ test('projects persist in browser storage and round-trip through .ltp files', as
     await expect(page.getByLabel('Sketch source'), how).toHaveValue(/^\/\/ saved marker/);
   }
 });
+
+test('an ESP32 runs MicroPython: button, serial and script edits', async ({ page }) => {
+  await open(page, 'esp32-micropython');
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByTestId('serial')).toContainText('esp32 ready\nreleased');
+  // Button "btn" centre is world (402,62), as in the Uno example.
+  await page.mouse.move(...(await toScreen(page, 402, 62)));
+  await page.mouse.down();
+  await expect(page.getByTestId('serial')).toContainText('pressed');
+  await page.mouse.up();
+  await expect(page.getByTestId('serial')).toContainText(/pressed\s+released/);
+  await expect(page.getByTestId('diagnostics')).not.toContainText('_');
+
+  await page.getByRole('button', { name: 'Sketch' }).click();
+  const editor = page.getByLabel('Sketch source');
+  await expect(editor).toHaveValue(/from machine import Pin/);
+  await editor.fill((await editor.inputValue()).replace("print('esp32 ready')", "print('edited', 6 * 7)"));
+  await page.getByRole('button', { name: 'Run script' }).click();
+  await expect(page.getByTestId('serial')).toContainText('edited 42');
+});

@@ -8,11 +8,19 @@ export type Files = Record<string, Uint8Array>;
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
+/** Board kinds whose firmware is a MicroPython script instead of a compiled sketch. */
+export const PYTHON_BOARDS = ['esp32'];
+export const BOARD_KINDS = ['uno', ...PYTHON_BOARDS];
+export const sketchFile = (kind: string) => (PYTHON_BOARDS.includes(kind) ? 'main.py' : 'sketch.ino');
+
 /** The project tree for one project; `.build/` holds compiled firmware as a cache. */
 export function toFiles(project: Project, sketches: Record<string, string>, firmware: Record<string, Uint8Array>): Files {
   // shortcut: plain JSON.stringify, not the canonical sorted writer of §8.1; switch when project-format lands.
   const files: Files = { 'project.json': enc.encode(JSON.stringify(project, null, 2) + '\n') };
-  for (const [board, src] of Object.entries(sketches)) files[`firmware/${board}/sketch.ino`] = enc.encode(src);
+  for (const [board, src] of Object.entries(sketches)) {
+    const kind = project.parts.find((p) => p.id === board)?.kind ?? '';
+    files[`firmware/${board}/${sketchFile(kind)}`] = enc.encode(src);
+  }
   for (const [board, wasm] of Object.entries(firmware)) files[`.build/${board}.wasm`] = wasm;
   return files;
 }
@@ -23,7 +31,7 @@ export function fromFiles(files: Files) {
   const sketches: Record<string, string> = {};
   const firmware: Record<string, Uint8Array> = {};
   for (const [path, bytes] of Object.entries(files)) {
-    const s = path.match(/^firmware\/([^/]+)\/sketch\.ino$/);
+    const s = path.match(/^firmware\/([^/]+)\/(?:sketch\.ino|main\.py)$/);
     if (s) sketches[s[1]] = dec.decode(bytes);
     const w = path.match(/^\.build\/([^/]+)\.wasm$/);
     if (w) firmware[w[1]] = bytes;

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds everything the static web app needs: sim-wasm bindings and precompiled example firmware.
+# Builds everything the static web app needs: sim-wasm bindings, precompiled example firmware
+# and the MicroPython interpreter (run scripts/build-micropython.sh first).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 cargo build -p sim-wasm --target wasm32-unknown-unknown --release
@@ -12,6 +13,10 @@ for dir in examples/*/; do
   name=$(basename "$dir")
   mkdir -p "$out/$name"
   cp "$dir/project.json" "$out/$name/"
+  for script in "$dir"firmware/*/main.py; do
+    [ -e "$script" ] || continue
+    cp "$script" "$out/$name/$(basename "$(dirname "$script")").py"
+  done
   for sketch in "$dir"firmware/*/sketch.ino; do
     [ -e "$sketch" ] || continue
     board=$(basename "$(dirname "$sketch")")
@@ -21,4 +26,6 @@ for dir in examples/*/; do
   names+=("\"$name\"")
 done
 (IFS=,; echo "[${names[*]}]") > "$out/index.json"
+# MicroPython interpreter for Python boards (scripts/build-micropython.sh).
+cp toolchain/micropython/micropython.wasm web/public/micropython.wasm
 echo "web assets ready: $(cat "$out/index.json")"

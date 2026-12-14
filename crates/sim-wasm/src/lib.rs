@@ -1,7 +1,7 @@
 //! Web build entry point (runs inside the core Web Worker). Mirrors what `src-tauri`
 //! will expose natively; the UI only sees it through the `SimBackend` interface.
 
-use app_core::{Command, Document, Project, Simulator, Stimulus, sim::Action};
+use app_core::{Command, Document, Firmware, Project, Simulator, Stimulus, sim::Action};
 use sim_core::PS_PER_MS;
 use std::collections::BTreeMap;
 use wasm_bindgen::prelude::*;
@@ -43,7 +43,7 @@ impl Doc {
 }
 
 /// Project, stimuli and firmware collected before the simulation starts.
-type Setup = (Project, Vec<Stimulus>, BTreeMap<String, Vec<u8>>);
+type Setup = (Project, Vec<Stimulus>, BTreeMap<String, Firmware>);
 
 /// A simulation session. Add firmware, then call `runUntil` repeatedly.
 #[wasm_bindgen]
@@ -68,13 +68,20 @@ impl Sim {
         })
     }
 
+    /// `script` is the program for interpreter firmware (MicroPython `main.py`).
     #[wasm_bindgen(js_name = addFirmware)]
-    pub fn add_firmware(&mut self, board: &str, wasm: &[u8]) -> Result<(), JsError> {
+    pub fn add_firmware(
+        &mut self,
+        board: &str,
+        wasm: &[u8],
+        script: Option<String>,
+    ) -> Result<(), JsError> {
         let (_, _, fw) = self
             .pending
             .as_mut()
             .ok_or_else(|| js_err("simulation already started"))?;
-        fw.insert(board.to_string(), wasm.to_vec());
+        let wasm = wasm.to_vec();
+        fw.insert(board.to_string(), Firmware { wasm, script });
         Ok(())
     }
 

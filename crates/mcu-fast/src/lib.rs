@@ -59,6 +59,12 @@ pub const UNO: BoardProfile = BoardProfile {
     ps_per_fuel: 125_000,
 };
 
+/// ESP32 running the MicroPython firmware (Asyncify + spilled pointers inflate the
+/// instruction count). Set so a bigint-heavy `for` loop takes about as long as on a 240 MHz
+/// ESP32 (≈10× faster than 5 ns/instruction measured against published timings).
+/// shortcut: rough calibration from one benchmark; measure on real boards (M1a).
+pub const ESP32: BoardProfile = BoardProfile { ps_per_fuel: 500 };
+
 const SLICE: u64 = 20_000;
 
 #[derive(Debug, Clone)]

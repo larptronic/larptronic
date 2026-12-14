@@ -1,9 +1,9 @@
-import type { Action, Command, Project, RunReport } from './types';
+import type { Action, Command, Firmware, Project, RunReport } from './types';
 
 /** Everything the UI may ask of the simulation core (ADR-001). */
 export interface SimBackend {
-  /** Loads a project and its firmware (board id → sketch.wasm) and resets the simulation. */
-  load(project: Project, firmware: Record<string, Uint8Array>): Promise<Project>;
+  /** Loads a project and its firmware (board id → firmware) and resets the simulation. */
+  load(project: Project, firmware: Record<string, Firmware>): Promise<Project>;
   /** Applies an edit; the simulation restarts from t = 0 with the new circuit. */
   execute(cmd: Command): Promise<Project>;
   undo(): Promise<Project>;
@@ -14,7 +14,7 @@ export interface SimBackend {
   setSpeed(realTimeFactor: number): void;
   inject(part: string, action: Action): void;
   /** Replaces one board's firmware and restarts the simulation. */
-  setFirmware(board: string, wasm: Uint8Array): void;
+  setFirmware(board: string, firmware: Firmware): void;
   /** Compiles a sketch to fast-mode wasm. Only where a toolchain exists (desktop sidecar). */
   compile?(source: string): Promise<Uint8Array>;
   onFrame(cb: (r: RunReport) => void): void;

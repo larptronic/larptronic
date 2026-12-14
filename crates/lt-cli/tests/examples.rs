@@ -44,6 +44,19 @@ fn button_drives_led() {
 }
 
 #[test]
+fn esp32_runs_micropython() {
+    let r = run("esp32-micropython", "2s");
+    assert_eq!(
+        r["serial"]["esp32"],
+        "esp32 ready\nreleased\npressed\nreleased\n"
+    );
+    assert!(codes(&r).is_empty(), "{:?}", codes(&r));
+    let pressed = run("esp32-micropython", "1s");
+    let ma = pressed["leds_ma"]["led1"].as_f64().unwrap();
+    assert!((4.0..7.0).contains(&ma), "{ma} mA from 3.3 V through 220 Ω");
+}
+
+#[test]
 fn analog_read_follows_pot() {
     let r = run("analog", "1s");
     let serial = r["serial"]["uno"].as_str().unwrap();

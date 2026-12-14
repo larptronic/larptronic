@@ -6,4 +6,4 @@ pub mod project;
 pub mod sim;
 
 pub use project::{Command, Document, Part, Project, Wire};
-pub use sim::{Diagnostic, RunReport, Severity, Simulator, Stimulus};
+pub use sim::{Diagnostic, Firmware, RunReport, Severity, Simulator, Stimulus};

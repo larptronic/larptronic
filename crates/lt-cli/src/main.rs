@@ -3,7 +3,7 @@
 //!   lt build <sketch.ino> [-o out.wasm]
 //!   lt run <project-dir> [--for 2s] [--stim file.json] [--json]
 
-use app_core::{Project, Simulator, Stimulus};
+use app_core::{Firmware, Project, Simulator, Stimulus};
 use sim_core::PS_PER_MS;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -75,16 +75,22 @@ fn run_cmd(args: &[String]) -> Result<(), String> {
     } else {
         vec![]
     };
+    let tc = lt_cli::dev_toolchain_dir();
     let mut firmware = BTreeMap::new();
     for part in &project.parts {
-        let src = dir.join("firmware").join(&part.id).join("sketch.ino");
-        if src.exists() {
+        let fw_dir = dir.join("firmware").join(&part.id);
+        let (sketch, script) = (fw_dir.join("sketch.ino"), fw_dir.join("main.py"));
+        if script.exists() {
+            let fw = Firmware {
+                wasm: lt_cli::micropython(&tc)?,
+                script: Some(read(&script)?),
+            };
+            firmware.insert(part.id.clone(), fw);
+        } else if sketch.exists() {
             let out = dir.join(".build").join(format!("{}.wasm", part.id));
-            lt_cli::build_sketch(&lt_cli::dev_toolchain_dir(), &src, &out)?;
-            firmware.insert(
-                part.id.clone(),
-                std::fs::read(&out).map_err(|e| e.to_string())?,
-            );
+            lt_cli::build_sketch(&tc, &sketch, &out)?;
+            let wasm = std::fs::read(&out).map_err(|e| e.to_string())?;
+            firmware.insert(part.id.clone(), wasm.into());
         }
     }
     let mut sim = Simulator::new(project, &firmware, stimuli)?;

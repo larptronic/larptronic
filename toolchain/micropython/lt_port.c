@@ -202,10 +202,10 @@ static mp_obj_t adc_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_
     self->id = mp_obj_is_type(args[0], &pin_type) ? ((pin_obj_t *)MP_OBJ_TO_PTR(args[0]))->id : mp_obj_get_int(args[0]);
     return MP_OBJ_FROM_PTR(self);
 }
-// shortcut: assumes the host's 10-bit reading; scale per board once the ESP32 profile exists.
+// The host answers with the ESP32's 12-bit code (app-core BoardModel::adc_max).
 static mp_obj_t adc_read_u16(mp_obj_t self) {
     int32_t raw = hal_analog_read(((pin_obj_t *)MP_OBJ_TO_PTR(self))->id);
-    return MP_OBJ_NEW_SMALL_INT(raw * 65535 / 1023);
+    return MP_OBJ_NEW_SMALL_INT(raw * 65535 / 4095);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(adc_read_u16_obj, adc_read_u16);
 static const mp_rom_map_elem_t adc_locals_table[] = {

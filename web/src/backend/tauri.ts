@@ -1,6 +1,9 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import type { SimBackend } from './api';
-import type { Action, Command, Project, RunReport } from './types';
+import type { Action, Command, Firmware, Project, RunReport } from './types';
+
+/** Tauri IPC is JSON: bytes travel as number arrays. */
+const wire = (f: Firmware) => ({ wasm: Array.from(f.wasm), script: f.script });
 
 /** SimBackend over Tauri IPC: the core runs natively in the desktop process. */
 export class TauriBackend implements SimBackend {
@@ -24,8 +27,8 @@ export class TauriBackend implements SimBackend {
     p.catch((e) => this.errorCb(String(e)));
   }
 
-  load(project: Project, firmware: Record<string, Uint8Array>) {
-    const fw = Object.fromEntries(Object.entries(firmware).map(([k, v]) => [k, Array.from(v)]));
+  load(project: Project, firmware: Record<string, Firmware>) {
+    const fw = Object.fromEntries(Object.entries(firmware).map(([k, v]) => [k, wire(v)]));
     return this.project(invoke('load', { project: JSON.stringify(project), firmware: fw }));
   }
   execute(cmd: Command) {
@@ -52,8 +55,8 @@ export class TauriBackend implements SimBackend {
   inject(part: string, action: Action) {
     this.fire(invoke('inject', { part, action }));
   }
-  setFirmware(board: string, wasm: Uint8Array) {
-    this.fire(invoke('set_firmware', { board, wasm: Array.from(wasm) }));
+  setFirmware(board: string, firmware: Firmware) {
+    this.fire(invoke('set_firmware', { board, firmware: wire(firmware) }));
   }
   async compile(source: string) {
     try {

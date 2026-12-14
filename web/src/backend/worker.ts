@@ -1,13 +1,13 @@
 // Core worker: owns the document (undo log) and the simulation; drives virtual time.
 import init, { Doc, Sim } from '../pkg/sim_wasm.js';
 import type { FromWorker, ToWorker } from './protocol';
-import type { Project } from './types';
+import type { Firmware, Project } from './types';
 
 const FRAME_MS = 16;
 const ready = init();
 let doc: Doc | null = null;
 let sim: Sim | null = null;
-let firmware: Record<string, Uint8Array> = {};
+let firmware: Record<string, Firmware> = {};
 let t = 0;
 let running = false;
 let speed = 1;
@@ -32,8 +32,8 @@ function reset() {
   if (!doc) return;
   try {
     sim = new Sim(doc.projectJson(), '');
-    for (const [board, wasm] of Object.entries(firmware)) {
-      if (project().parts.some((p) => p.id === board)) sim.addFirmware(board, wasm);
+    for (const [board, fw] of Object.entries(firmware)) {
+      if (project().parts.some((p) => p.id === board)) sim.addFirmware(board, fw.wasm, fw.script);
     }
   } catch (e) {
     post({ type: 'error', message: String(e) });
@@ -79,7 +79,7 @@ onmessage = async (ev: MessageEvent<ToWorker>) => {
         speed = m.value;
         return;
       case 'firmware':
-        firmware[m.board] = m.wasm;
+        firmware[m.board] = m.firmware;
         return reset();
       case 'inject':
         sim?.inject(m.part, JSON.stringify(m.action));

@@ -2,7 +2,7 @@
 // Tauri `invoke`s; frames stream over a `Channel` from a Rust thread that paces virtual time.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use app_core::{Command, Document, Project, Simulator, sim::Action};
+use app_core::{Command, Document, Firmware, Project, Simulator, sim::Action};
 use sim_core::PS_PER_MS;
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
@@ -16,7 +16,7 @@ const FRAME_MS: f64 = 16.0;
 #[derive(Default)]
 struct Core {
     doc: Option<Document>,
-    firmware: BTreeMap<String, Vec<u8>>,
+    firmware: BTreeMap<String, Firmware>,
     sim: Option<Simulator>,
     t_ms: f64,
     running: bool,
@@ -80,7 +80,7 @@ fn subscribe(core: tauri::State<Shared>, frames: Channel<String>) {
 fn load(
     core: tauri::State<Shared>,
     project: String,
-    firmware: BTreeMap<String, Vec<u8>>,
+    firmware: BTreeMap<String, Firmware>,
 ) -> Result<String, String> {
     let mut c = core.lock().unwrap();
     c.doc = Some(Document::new(Project::from_json(&project)?));
@@ -125,9 +125,9 @@ fn control(core: tauri::State<Shared>, op: String, value: Option<f64>) -> Result
 }
 
 #[tauri::command]
-fn set_firmware(core: tauri::State<Shared>, board: String, wasm: Vec<u8>) {
+fn set_firmware(core: tauri::State<Shared>, board: String, firmware: Firmware) {
     let mut c = core.lock().unwrap();
-    c.firmware.insert(board, wasm);
+    c.firmware.insert(board, firmware);
     c.reset();
 }
 

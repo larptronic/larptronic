@@ -19,6 +19,13 @@ pub fn dev_toolchain_dir() -> PathBuf {
         .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../toolchain"))
 }
 
+/// The MicroPython interpreter firmware built by `scripts/build-micropython.sh`.
+pub fn micropython(tc: &Path) -> Result<Vec<u8>, String> {
+    let path = tc.join("micropython/micropython.wasm");
+    std::fs::read(&path)
+        .map_err(|e| format!("{}: {e} (run scripts/build-micropython.sh)", path.display()))
+}
+
 /// Compiles `src` (an .ino/.cpp sketch) against the HAL in `toolchain` into fast-mode wasm at `out`.
 /// Returns clang's diagnostics on failure.
 pub fn build_sketch(tc: &Path, src: &Path, out: &Path) -> Result<(), String> {

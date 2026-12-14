@@ -1,7 +1,7 @@
 import type { SimBackend } from './api';
 import type { FromWorker, ToWorker } from './protocol';
 import type { FromToolchain } from './toolchain.worker';
-import type { Action, Command, Project, RunReport } from './types';
+import type { Action, Command, Firmware, Project, RunReport } from './types';
 
 type Req = ToWorker extends infer T ? (T extends { id: number } ? Omit<T, 'id'> : never) : never;
 
@@ -39,7 +39,7 @@ export class WasmBackend implements SimBackend {
     });
   }
 
-  load(project: Project, firmware: Record<string, Uint8Array>) {
+  load(project: Project, firmware: Record<string, Firmware>) {
     return this.request({ type: 'load', project, firmware });
   }
   execute(cmd: Command) {
@@ -66,8 +66,8 @@ export class WasmBackend implements SimBackend {
   inject(part: string, action: Action) {
     this.worker.postMessage({ type: 'inject', part, action } satisfies ToWorker);
   }
-  setFirmware(board: string, wasm: Uint8Array) {
-    this.worker.postMessage({ type: 'firmware', board, wasm } satisfies ToWorker);
+  setFirmware(board: string, firmware: Firmware) {
+    this.worker.postMessage({ type: 'firmware', board, firmware } satisfies ToWorker);
   }
   compile(source: string): Promise<Uint8Array> {
     if (!this.toolchain) {

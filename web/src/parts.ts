@@ -21,6 +21,17 @@ function unoPins() {
   return pins;
 }
 
+// 30-pin ESP32 DevKit header order (EN and the second GND are not modelled).
+const ESP32_TOP = ['', 'VP', 'VN', 'D34', 'D35', 'D32', 'D33', 'D25', 'D26', 'D27', 'D14', 'D12', 'D13', 'GND', 'VIN'];
+const ESP32_BOTTOM = ['D23', 'D22', 'TX0', 'RX0', 'D21', 'D19', 'D18', 'D5', 'TX2', 'RX2', 'D4', 'D2', 'D15', '', '3V3'];
+
+function esp32Pins() {
+  const pins: Record<string, [number, number]> = {};
+  ESP32_TOP.forEach((p, i) => p && (pins[p] = [34 + i * 18, 12]));
+  ESP32_BOTTOM.forEach((p, i) => p && (pins[p] = [34 + i * 18, 128]));
+  return pins;
+}
+
 function pinDots(ctx: CanvasRenderingContext2D, pins: Record<string, [number, number]>) {
   ctx.fillStyle = '#d8c27a';
   for (const [x, y] of Object.values(pins)) {
@@ -53,6 +64,33 @@ export const LAYOUTS: Record<string, PartLayout> = {
       ctx.fillStyle = '#333';
       ctx.fillRect(130, 120, 80, 40); // MCU package
       pinDots(ctx, unoPins());
+    },
+  },
+  esp32: {
+    w: 320,
+    h: 140,
+    pins: esp32Pins(),
+    leds: [{ key: (p) => `${p.id}.L`, at: [290, 70], r: 6, color: '#3b8cff' }],
+    draw(ctx, part) {
+      ctx.fillStyle = '#20262e';
+      ctx.fillRect(0, 0, 320, 140);
+      ctx.fillStyle = '#2b333d';
+      ctx.fillRect(20, 0, 280, 24);
+      ctx.fillRect(20, 116, 280, 24);
+      ctx.fillStyle = '#9aa4ae';
+      ctx.fillRect(60, 40, 150, 60); // module shield
+      ctx.fillStyle = '#e8f1f5';
+      ctx.font = '7px sans-serif';
+      ctx.textAlign = 'center';
+      for (const [name, [x, y]] of Object.entries(esp32Pins())) ctx.fillText(name, x, y < 70 ? y + 18 : y - 12);
+      ctx.fillStyle = '#20262e';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.fillText('ESP32', 135, 68);
+      ctx.font = '9px sans-serif';
+      ctx.fillText(part.id, 135, 84);
+      ctx.fillStyle = '#e8f1f5';
+      ctx.fillText('D2', 290, 88);
+      pinDots(ctx, esp32Pins());
     },
   },
   resistor: {

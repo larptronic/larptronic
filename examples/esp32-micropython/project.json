@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "name": "esp32-micropython",
+  "parts": [
+    { "id": "esp32", "kind": "esp32", "x": 0.0, "y": 0.0 },
+    { "id": "btn", "kind": "button", "x": 380.0, "y": 40.0 },
+    { "id": "r1", "kind": "resistor", "params": { "ohms": 220.0 }, "x": 380.0, "y": 130.0 },
+    { "id": "led1", "kind": "led", "x": 490.0, "y": 110.0 }
+  ],
+  "wires": [
+    { "id": "w1", "a": "esp32.D4", "b": "btn.1" },
+    { "id": "w2", "a": "btn.2", "b": "esp32.GND" },
+    { "id": "w3", "a": "esp32.D5", "b": "r1.1" },
+    { "id": "w4", "a": "r1.2", "b": "led1.A" },
+    { "id": "w5", "a": "led1.K", "b": "esp32.GND" }
+  ]
+}

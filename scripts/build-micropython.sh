@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the MicroPython fast-mode firmware (target/micropython/micropython.wasm):
+# Builds the MicroPython fast-mode firmware (toolchain/micropython/micropython.wasm, not in git):
 # MicroPython (MIT) + toolchain/micropython, wasm32 with wasi-libc (no WASI imports used),
 # then Binaryen: --spill-pointers (GC roots) and --asyncify (setjmp/longjmp, see lt_sjlj.c).
 # Needs: clang + wasm-ld, wasi-libc sysroot, libclang-rt wasm32 builtins, Node (for Binaryen), python3, make.
@@ -33,5 +33,5 @@ wasm-ld --no-entry --gc-sections --export=lt_script --export=lt_script_cap -z st
   -L "$SYSROOT/lib/wasm32-wasi" "$OUT"/obj/*.o -lc -lm "$BUILTINS" -o "$OUT/mp.linked.wasm"
 $WASM_OPT "$OUT/mp.linked.wasm" --spill-pointers --asyncify \
   --pass-arg=asyncify-imports@hal.none --pass-arg=asyncify-removelist@lt_run \
-  -O2 --strip-debug -o "$OUT/micropython.wasm"
-echo "micropython.wasm: $(wc -c < "$OUT/micropython.wasm") bytes"
+  -O2 --strip-debug -o "$PORT/micropython.wasm"
+echo "micropython.wasm: $(wc -c < "$PORT/micropython.wasm") bytes"

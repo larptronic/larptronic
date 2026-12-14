@@ -49,3 +49,9 @@ export interface RunReport {
   diagnostics: Diagnostic[];
   leds_ma: Record<string, number>;
 }
+
+/** Fast-mode firmware: a compiled sketch, or the MicroPython interpreter plus `main.py`. */
+export interface Firmware {
+  wasm: Uint8Array;
+  script?: string;
+}

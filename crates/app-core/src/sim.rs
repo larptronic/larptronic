@@ -4,16 +4,14 @@
 //! request or a wake-up), and the earliest one is serviced first; stimuli are applied when
 //! no board event precedes them. Ties break by board order, so runs are reproducible.
 
-use crate::parts::{self, uno};
+use crate::parts::{self, BoardModel};
 use crate::project::Project;
 use circuit_solver::{Circuit, Element, Node, Solution, VT};
 use libm::exp;
-use mcu_fast::{FastBoard, Request, Step, UNO};
+use mcu_fast::{FastBoard, Request, Step};
 use serde::{Deserialize, Serialize};
 use sim_core::{PS_PER_MS, SimTime, Trace};
 use std::collections::{BTreeMap, BTreeSet};
-
-const GPIO: usize = 20; // D0..D13, A0..A5
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Drive {
@@ -68,6 +66,21 @@ pub struct RunReport {
     pub leds_ma: BTreeMap<String, f64>,
 }
 
+/// Fast-mode firmware for one board: a compiled sketch, or an interpreter (MicroPython)
+/// plus the script it runs.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Firmware {
+    pub wasm: Vec<u8>,
+    #[serde(default)]
+    pub script: Option<String>,
+}
+
+impl From<Vec<u8>> for Firmware {
+    fn from(wasm: Vec<u8>) -> Self {
+        Self { wasm, script: None }
+    }
+}
+
 #[derive(Clone, Copy)]
 enum Role {
     Body,
@@ -82,8 +95,9 @@ struct Tagged {
 
 struct Board {
     part: usize,
+    model: &'static BoardModel,
     fw: Option<FastBoard>,
-    drives: [Drive; GPIO],
+    drives: Vec<Drive>,
     next: Option<Step>,
 }
 
@@ -113,26 +127,32 @@ pub struct Simulator {
 }
 
 impl Simulator {
-    /// `firmware` maps board part id → sketch wasm. Boards without firmware stay idle.
+    /// `firmware` maps board part id → its firmware. Boards without firmware stay idle.
     pub fn new(
         project: Project,
-        firmware: &BTreeMap<String, Vec<u8>>,
+        firmware: &BTreeMap<String, Firmware>,
         stimuli: Vec<Stimulus>,
     ) -> Result<Self, String> {
         let (pin_node, nodes) = build_nets(&project);
         let mut boards = vec![];
         for (i, part) in project.parts.iter().enumerate() {
-            if parts::spec(&part.kind).is_some_and(|s| s.is_board) {
+            if let Some(model) = parts::board(&part.kind) {
                 let fw = match firmware.get(&part.id) {
-                    Some(wasm) => {
-                        Some(FastBoard::new(wasm, UNO).map_err(|e| format!("{}: {e}", part.id))?)
-                    }
+                    Some(f) => Some(
+                        FastBoard::with_script(
+                            &f.wasm,
+                            model.profile,
+                            f.script.as_deref().map(str::as_bytes),
+                        )
+                        .map_err(|e| format!("{}: {e}", part.id))?,
+                    ),
                     None => None,
                 };
                 boards.push(Board {
                     part: i,
+                    model,
                     fw,
-                    drives: [Drive::Input; GPIO],
+                    drives: vec![Drive::Input; model.gpio.len()],
                     next: None,
                 });
             }
@@ -333,7 +353,8 @@ impl Simulator {
         };
         let Step::Request(t, req) = step else { return }; // Wait: just run again
         let id = self.project.parts[self.boards[i].part].id.clone();
-        let pin_ok = |p: u8| (p as usize) < GPIO;
+        let model = self.boards[i].model;
+        let pin_ok = |p: u8| model.gpio.get(p as usize).is_some_and(|n| !n.is_empty());
         let answer = match req {
             Request::PinMode { pin, mode } if pin_ok(pin) => {
                 self.trace.record(t, 1, &[i as u8, pin, mode]);
@@ -350,8 +371,9 @@ impl Simulator {
             }
             Request::DigitalWrite { pin, high } if pin_ok(pin) => {
                 self.trace.record(t, 2, &[i as u8, pin, high as u8]);
-                // Writing to an input toggles its pull-up, as on AVR.
+                // On AVR, writing to an input toggles its pull-up; elsewhere inputs stay inputs.
                 let d = match (self.boards[i].drives[pin as usize], high) {
+                    (d @ (Drive::Input | Drive::Pullup), _) if !model.write_sets_pullup => d,
                     (Drive::Input | Drive::Pullup, true) => Drive::Pullup,
                     (Drive::Input | Drive::Pullup, false) => Drive::Input,
                     (_, h) => Drive::Out(h),
@@ -375,12 +397,12 @@ impl Simulator {
             }
             Request::DigitalRead { pin } if pin_ok(pin) => {
                 let v = self.read_pin(i, pin as usize);
-                let level = if v >= uno::VIH {
+                let level = if v >= model.vih {
                     1
-                } else if v <= uno::VIL {
+                } else if v <= model.vil {
                     0
                 } else {
-                    let name = format!("{id}.{}", parts::UNO_PINS[pin as usize]);
+                    let name = format!("{id}.{}", model.gpio[pin as usize]);
                     self.diag(
                         "UNDEFINED_LOGIC_LEVEL",
                         Severity::Warning,
@@ -393,10 +415,12 @@ impl Simulator {
                 Some(level)
             }
             Request::AnalogRead { pin } => {
-                let pin = if pin < 6 { pin + 14 } else { pin };
-                if (14..20).contains(&pin) {
+                let (aliases, first) = model.analog_alias;
+                let pin = if pin < aliases { pin + first } else { pin };
+                if model.adc_pins.contains(&pin) {
                     let v = self.read_pin(i, pin as usize);
-                    let code = libm::round(v / uno::VCC * 1023.0).clamp(0.0, 1023.0) as i32;
+                    let max = model.adc_max as f64;
+                    let code = libm::round(v / model.vcc * max).clamp(0.0, max) as i32;
                     self.trace
                         .record(t, 4, &[i as u8, pin, code as u8, (code >> 8) as u8]);
                     Some(code)
@@ -444,8 +468,7 @@ impl Simulator {
     fn pin_name(&self, board: usize, pin: usize) -> String {
         format!(
             "{}.{}",
-            self.project.parts[self.boards[board].part].id,
-            parts::UNO_PINS[pin]
+            self.project.parts[self.boards[board].part].id, self.boards[board].model.gpio[pin]
         )
     }
 
@@ -515,66 +538,51 @@ impl Simulator {
         for (idx, part) in self.project.parts.iter().enumerate() {
             let id = part.id.as_str();
             match part.kind.as_str() {
-                "uno" => {
-                    push(
-                        &mut c,
-                        Element::Source {
-                            pos: node(id, "5V"),
+                kind if parts::board(kind).is_some() => {
+                    let model = parts::board(kind).expect("board");
+                    for &(pin, v, r) in model.rails {
+                        let el = Element::Source {
+                            pos: node(id, pin),
                             neg: 0,
-                            v: uno::VCC,
-                            r: 0.05,
-                        },
-                        idx,
-                        Role::Rail,
-                    );
-                    push(
-                        &mut c,
-                        Element::Source {
-                            pos: node(id, "3V3"),
-                            neg: 0,
-                            v: 3.3,
-                            r: 0.5,
-                        },
-                        idx,
-                        Role::Rail,
-                    );
-                    // On-board "L" LED on D13 through 1 kΩ.
-                    let mid = c.add_node();
-                    let (is, n) = led_model(2.0, 0.02, 2.0);
-                    push(
-                        &mut c,
-                        Element::Resistor {
-                            a: node(id, "D13"),
+                            v,
+                            r,
+                        };
+                        push(&mut c, el, idx, Role::Rail);
+                    }
+                    if let Some(led_pin) = model.led {
+                        // On-board LED through 1 kΩ.
+                        let mid = c.add_node();
+                        let (is, n) = led_model(2.0, 0.02, 2.0);
+                        let r = Element::Resistor {
+                            a: node(id, led_pin),
                             b: mid,
                             r: 1000.0,
-                        },
-                        idx,
-                        Role::Rail,
-                    );
-                    push(
-                        &mut c,
-                        Element::Diode {
+                        };
+                        push(&mut c, r, idx, Role::Rail);
+                        let d = Element::Diode {
                             a: mid,
                             k: 0,
                             is,
                             n,
-                        },
-                        idx,
-                        Role::Body,
-                    );
+                        };
+                        push(&mut c, d, idx, Role::Body);
+                    }
                     let b = self
                         .boards
                         .iter()
                         .position(|b| b.part == idx)
                         .expect("board");
                     for (pin, d) in self.boards[b].drives.iter().enumerate() {
-                        let pos = node(id, parts::UNO_PINS[pin]);
+                        if matches!(d, Drive::Input) {
+                            continue;
+                        }
+                        let pos = node(id, model.gpio[pin]);
                         let src = |v: f64, r: f64| Element::Source { pos, neg: 0, v, r };
                         let el = match *d {
-                            Drive::Input => continue,
-                            Drive::Pullup => src(uno::VCC, uno::R_PULLUP),
-                            Drive::Out(h) => src(if h { uno::VCC } else { 0.0 }, uno::R_OUT),
-                            Drive::Pwm(_) => src(if pwm_on { uno::VCC } else { 0.0 }, uno::R_OUT),
+                            Drive::Input => unreachable!(),
+                            Drive::Pullup => src(model.vcc, model.r_pullup),
+                            Drive::Out(h) => src(if h { model.vcc } else { 0.0 }, model.r_out),
+                            Drive::Pwm(_) => src(if pwm_on { model.vcc } else { 0.0 }, model.r_out),
                         };
                         push(&mut c, el, idx, Role::Pin(b, pin));
                     }
@@ -697,29 +705,34 @@ impl Simulator {
                 }
                 (Role::Pin(b, pin), _) => {
                     let name = self.pin_name(b, pin);
-                    if i.abs() > uno::I_PIN_MAX {
+                    let model = self.boards[b].model;
+                    if i.abs() > model.i_pin_max {
                         self.diag(
                             "PIN_OVERCURRENT",
                             Severity::Error,
                             &name,
                             format!(
-                                "pin current {:.1} mA exceeds absolute max 40 mA",
-                                i.abs() * 1e3
+                                "pin current {:.1} mA exceeds absolute max {:.0} mA",
+                                i.abs() * 1e3,
+                                model.i_pin_max * 1e3
                             ),
                         );
-                    } else if i.abs() > uno::I_PIN_WARN {
+                    } else if i.abs() > model.i_pin_warn {
                         self.diag(
                             "PIN_CURRENT_HIGH",
                             Severity::Warning,
                             &name,
                             format!(
-                                "pin current {:.1} mA above recommended 20 mA",
-                                i.abs() * 1e3
+                                "pin current {:.1} mA above recommended {:.0} mA",
+                                i.abs() * 1e3,
+                                model.i_pin_warn * 1e3
                             ),
                         );
                     }
                 }
-                (Role::Rail, Element::Source { .. }) if i.abs() > uno::I_RAIL_SHORT => {
+                (Role::Rail, Element::Source { .. })
+                    if parts::board(&part.kind).is_some_and(|m| i.abs() > m.i_rail_short) =>
+                {
                     self.diag(
                         "SHORT_CIRCUIT",
                         Severity::Error,

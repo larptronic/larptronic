@@ -1,19 +1,16 @@
 //! MicroPython in fast mode (Asyncify setjmp/longjmp + spilled GC roots). Needs the firmware
 //! built by `scripts/build-micropython.sh`.
-use mcu_fast::{BoardProfile, FastBoard, Request, Step};
+use mcu_fast::{ESP32, FastBoard, Request, Step};
 use sim_core::PS_PER_MS;
 
 fn firmware() -> Vec<u8> {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../target/micropython/micropython.wasm"
+        "/../../toolchain/micropython/micropython.wasm"
     );
     std::fs::read(path)
         .unwrap_or_else(|_| panic!("{path} missing: run scripts/build-micropython.sh"))
 }
-
-// shortcut: placeholder ESP32 timing (5 ns per fuel unit); calibrate against real boards later.
-const ESP32: BoardProfile = BoardProfile { ps_per_fuel: 5_000 };
 
 struct Run {
     serial: String,
@@ -134,7 +131,7 @@ fn pin_reads_reach_the_script() {
     let r = run(
         "from machine import Pin, ADC\nb = Pin(4, Pin.IN, Pin.PULL_UP)\nprint(b.value(), ADC(Pin(34)).read_u16())\n",
         100,
-        1023,
+        4095,
     );
     assert_eq!(r.serial.trim(), "1 65535");
 }

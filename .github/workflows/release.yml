@@ -17,8 +17,8 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: wasm-bindgen@0.2.130
-      - run: sudo apt-get update && sudo apt-get install -y lld
-      - run: ./scripts/build-web.sh
+      - run: sudo apt-get update && sudo apt-get install -y lld wasi-libc libclang-rt-18-dev-wasm32
+      - run: ./scripts/build-micropython.sh && ./scripts/build-web.sh
       - uses: actions/upload-artifact@v4
         with:
           name: web-assets
