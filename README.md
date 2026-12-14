@@ -37,5 +37,11 @@ On the web the same button downloads clang/lld compiled to WebAssembly once (~27
 Projects: desktop saves to a folder; the web build saves in browser storage (OPFS) and exports/imports
 `.ltp` files (a zip of the project folder). Browser storage can be cleared: export what you want to keep.
 
+MicroPython firmware for fast mode (needs `wasi-libc`, `libclang-rt-18-dev-wasm32`, Node):
+
+```bash
+./scripts/build-micropython.sh   # -> target/micropython/micropython.wasm
+```
+
 Example projects live in `examples/<name>/` (`project.json`, `firmware/<board>/sketch.ino`,
 optional `stimuli/default.json`).

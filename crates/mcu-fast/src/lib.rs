@@ -78,6 +78,8 @@ struct Host {
     /// Virtual time at the start of the current slice.
     time: SimTime,
     ps_per_fuel: SimTime,
+    /// Fuel granted for the current slice.
+    slice: u64,
 }
 
 enum Pending {
@@ -106,6 +108,16 @@ fn trap<T>(t: Trap) -> Result<T, Error> {
 
 impl FastBoard {
     pub fn new(wasm: &[u8], profile: BoardProfile) -> Result<Self, String> {
+        Self::with_script(wasm, profile, None)
+    }
+
+    /// For interpreter firmware (MicroPython): `script` is copied into the buffer the firmware
+    /// exports as `lt_script` (capacity `lt_script_cap`, NUL-terminated) before it starts.
+    pub fn with_script(
+        wasm: &[u8],
+        profile: BoardProfile,
+        script: Option<&[u8]>,
+    ) -> Result<Self, String> {
         let mut config = Config::default();
         config.consume_fuel(true);
         let engine = Engine::new(&config);
@@ -116,6 +128,7 @@ impl FastBoard {
             Host {
                 time: 0,
                 ps_per_fuel: profile.ps_per_fuel,
+                slice: SLICE,
             },
         );
         let mut linker = <Linker<Host>>::new(&engine);
@@ -179,8 +192,8 @@ impl FastBoard {
                 "hal",
                 "micros",
                 |caller: Caller<Host>| -> Result<i64, Error> {
-                    let used = SLICE - caller.get_fuel()?;
                     let h = caller.data();
+                    let used = h.slice - caller.get_fuel()?;
                     Ok(((h.time + used * h.ps_per_fuel) / PS_PER_US) as i64)
                 },
             )
@@ -206,6 +219,31 @@ impl FastBoard {
         let instance = linker
             .instantiate_and_start(&mut store, &module)
             .map_err(|e| format!("link failed: {e}"))?;
+        if let Some(src) = script {
+            let mem = instance
+                .get_memory(&store, "memory")
+                .ok_or("firmware exports no memory")?;
+            let addr = |name: &str| {
+                instance
+                    .get_global(&store, name)
+                    .and_then(|g| g.get(&store).i32())
+                    .map(|a| a as u32 as usize)
+                    .ok_or(format!("firmware takes no script (no `{name}` export)"))
+            };
+            let (buf, cap_at) = (addr("lt_script")?, addr("lt_script_cap")?);
+            let mut cap = [0; 4];
+            mem.read(&store, cap_at, &mut cap).map_err(e)?;
+            let cap = u32::from_le_bytes(cap) as usize;
+            if src.len() >= cap || src.contains(&0) {
+                return Err(format!(
+                    "script must be text of at most {} bytes (got {})",
+                    cap.saturating_sub(1),
+                    src.len()
+                ));
+            }
+            mem.write(&mut store, buf, src).map_err(e)?;
+            mem.write(&mut store, buf + src.len(), &[0]).map_err(e)?;
+        }
         if let Ok(ctors) = instance.get_typed_func::<(), ()>(&store, "__wasm_call_ctors") {
             ctors
                 .call(&mut store, ())
@@ -241,9 +279,15 @@ impl FastBoard {
         if let Pending::Halted(msg) = &self.pending {
             return Step::Halted(msg.clone());
         }
+        // A bulk op (memory.fill/copy) can cost more than one slice: grant what it needs.
+        let slice = match &self.pending {
+            Pending::Fuel(call) => SLICE.max(call.required_fuel()),
+            _ => SLICE,
+        };
         self.store
-            .set_fuel(SLICE)
+            .set_fuel(slice)
             .expect("fuel metering is enabled");
+        self.store.data_mut().slice = slice;
         let result = match std::mem::replace(&mut self.pending, Pending::Start) {
             Pending::Start if self.setup_done => self.loop_fn.call_resumable(&mut self.store, ()),
             Pending::Start => self.setup.call_resumable(&mut self.store, ()),
@@ -254,7 +298,7 @@ impl FastBoard {
             Pending::Fuel(call) => call.resume(&mut self.store),
             Pending::Halted(_) => unreachable!(),
         };
-        let used = SLICE - self.store.get_fuel().unwrap_or(0);
+        let used = slice - self.store.get_fuel().unwrap_or(0);
         let host = self.store.data_mut();
         host.time += used * host.ps_per_fuel;
         let now = host.time;
