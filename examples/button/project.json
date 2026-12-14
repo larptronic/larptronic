@@ -3,9 +3,9 @@
   "name": "button",
   "parts": [
     { "id": "uno", "kind": "uno", "x": 0.0, "y": 0.0 },
-    { "id": "btn", "kind": "button", "x": 200.0, "y": 40.0 },
-    { "id": "r1", "kind": "resistor", "params": { "ohms": 220.0 }, "x": 200.0, "y": 120.0 },
-    { "id": "led1", "kind": "led", "x": 280.0, "y": 120.0 }
+    { "id": "btn", "kind": "button", "x": 380.0, "y": 40.0 },
+    { "id": "r1", "kind": "resistor", "params": { "ohms": 220.0 }, "x": 380.0, "y": 130.0 },
+    { "id": "led1", "kind": "led", "x": 490.0, "y": 110.0 }
   ],
   "wires": [
     { "id": "w1", "a": "uno.D2", "b": "btn.1" },

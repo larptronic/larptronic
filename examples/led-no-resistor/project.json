@@ -3,8 +3,8 @@
   "name": "led-without-resistor",
   "parts": [
     { "id": "uno", "kind": "uno", "x": 0.0, "y": 0.0 },
-    { "id": "led1", "kind": "led", "x": 200.0, "y": 40.0 },
-    { "id": "btn", "kind": "button", "x": 200.0, "y": 120.0 }
+    { "id": "led1", "kind": "led", "x": 400.0, "y": 20.0 },
+    { "id": "btn", "kind": "button", "x": 400.0, "y": 120.0 }
   ],
   "wires": [
     { "id": "w1", "a": "uno.D9", "b": "led1.A" },

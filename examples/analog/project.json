@@ -3,7 +3,7 @@
   "name": "analog-read-serial",
   "parts": [
     { "id": "uno", "kind": "uno", "x": 0.0, "y": 0.0 },
-    { "id": "pot", "kind": "pot", "params": { "pos": 0.25 }, "x": 200.0, "y": 40.0 }
+    { "id": "pot", "kind": "pot", "params": { "pos": 0.25 }, "x": 400.0, "y": 60.0 }
   ],
   "wires": [
     { "id": "w1", "a": "pot.1", "b": "uno.GND" },

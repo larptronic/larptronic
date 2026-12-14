@@ -1,7 +1,7 @@
 //! Web build entry point (runs inside the core Web Worker). Mirrors what `src-tauri`
 //! will expose natively; the UI only sees it through the `SimBackend` interface.
 
-use app_core::{Command, Document, Project, Simulator, Stimulus};
+use app_core::{Command, Document, Project, Simulator, Stimulus, sim::Action};
 use sim_core::PS_PER_MS;
 use std::collections::BTreeMap;
 use wasm_bindgen::prelude::*;
@@ -78,13 +78,23 @@ impl Sim {
         Ok(())
     }
 
-    /// Advances to `t_ms` of virtual time and returns the JSON `RunReport`.
-    #[wasm_bindgen(js_name = runUntil)]
-    pub fn run_until(&mut self, t_ms: f64) -> Result<String, JsError> {
+    fn started(&mut self) -> Result<&mut Simulator, JsError> {
         if let Some((project, stimuli, fw)) = self.pending.take() {
             self.sim = Some(Simulator::new(project, &fw, stimuli).map_err(js_err)?);
         }
-        let sim = self.sim.as_mut().expect("started");
+        Ok(self.sim.as_mut().expect("started"))
+    }
+
+    /// Applies a user interaction now; `action_json` is e.g. `{"action":"press"}`.
+    pub fn inject(&mut self, part: &str, action_json: &str) -> Result<(), JsError> {
+        let action: Action = serde_json::from_str(action_json).map_err(js_err)?;
+        self.started()?.inject(part, action).map_err(js_err)
+    }
+
+    /// Advances to `t_ms` of virtual time and returns the JSON `RunReport`.
+    #[wasm_bindgen(js_name = runUntil)]
+    pub fn run_until(&mut self, t_ms: f64) -> Result<String, JsError> {
+        let sim = self.started()?;
         sim.run_until((t_ms.max(0.0) * PS_PER_MS as f64) as u64);
         serde_json::to_string(&sim.report()).map_err(js_err)
     }

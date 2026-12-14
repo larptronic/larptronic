@@ -1,0 +1,51 @@
+// Mirrors of app-core's serde types.
+// shortcut: hand-written; generate with ts-rs and check for drift in CI once the API grows.
+
+export interface Part {
+  id: string;
+  kind: string;
+  params?: Record<string, number>;
+  x: number;
+  y: number;
+}
+
+export interface Wire {
+  id: string;
+  a: string; // "<part>.<pin>"
+  b: string;
+}
+
+export interface Project {
+  format: number;
+  name: string;
+  parts: Part[];
+  wires: Wire[];
+}
+
+export type Command =
+  | { cmd: 'addPart'; part: Part }
+  | { cmd: 'removePart'; id: string }
+  | { cmd: 'addWire'; wire: Wire }
+  | { cmd: 'removeWire'; id: string }
+  | { cmd: 'setParam'; part: string; key: string; value: number | null }
+  | { cmd: 'movePart'; id: string; x: number; y: number }
+  | { cmd: 'batch'; cmds: Command[] };
+
+export type Action = { action: 'press' } | { action: 'release' } | { action: 'set'; key: string; value: number };
+
+export interface Diagnostic {
+  code: string;
+  severity: 'info' | 'warning' | 'error';
+  entity: string;
+  message: string;
+  t_ms: number;
+}
+
+export interface RunReport {
+  t_ms: number;
+  trace_hash: string;
+  events: number;
+  serial: Record<string, string>;
+  diagnostics: Diagnostic[];
+  leds_ma: Record<string, number>;
+}

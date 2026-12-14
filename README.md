@@ -1,0 +1,28 @@
+# Workbench
+
+Client-side electronics + mechanics simulation workbench (desktop via Tauri, web via GitHub Pages).
+Architecture and roadmap: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Status
+
+M0 vertical slice in progress (see "Implementation status" in the architecture document).
+
+## Develop
+
+Requirements: Rust (stable, `wasm32-unknown-unknown` target), clang + lld (wasm32 support),
+`wasm-bindgen-cli` 0.2.130, Node 22 + pnpm.
+
+```bash
+cargo test --workspace
+```
+
+```bash
+cargo run -p lt-cli --bin lt -- run examples/button --for 2s
+```
+
+```bash
+./scripts/build-web.sh && cd web && pnpm install && pnpm dev
+```
+
+Example projects live in `examples/<name>/` (`project.json`, `firmware/<board>/sketch.ino`,
+optional `stimuli/default.json`).

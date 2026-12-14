@@ -783,6 +783,17 @@ Total Phase 1 ≈ **203–263 ew** → **≈ 1.8–2.3 years** for 2–3 enginee
 
 **Deferred to Phase 2** (descoping applied in v0.3, ≈ −33 ew): sweep, loft and shell features; IGES import; hexapod mode (leg IK, gait generator, stability checks). RP2040 and ESP32-C3 accurate emulation and PICOBOOT flashing were already deferred in v0.2. M1c ships drones + URDF/CAD-assembly arms. Design sections for deferred items stay in this document so extension points remain valid.
 
+### 11.1.1 Implementation status (2026-12-14)
+
+M0 in progress. Done and tested:
+- `sim-core` (virtual time, trace hash), `circuit-solver` (Newton nodal DC solver), `mcu-fast` (sketch.wasm in wasmi with resumable I/O traps and fuel-based time and preemption: **spike 1 validated** with wasmi 2.0.6; needs the `auto-dispatch` feature or debug builds overflow the stack), `app-core` (project, commands, undo/redo, netlist, simulator, checks), `sim-wasm`, `lt` CLI.
+- Clean-room fast-mode HAL (`toolchain/`), 4 example projects, acceptance tests, native-vs-wasm32 determinism check (identical reports on every example).
+- Web app (Vite + React + three.js, core in a Web Worker): run/pause/speed, serial monitor, live diagnostics, button press on canvas, drag/wire/add/delete parts, inspector, undo/redo; Playwright e2e; CI and GitHub Pages workflows.
+
+Deviations from the design, on purpose for M0: no separate `project-format`/`part-library` crates yet (format in `app-core`, built-in part kinds hard-coded); checks live in `app-core`; dense solver without island partitioning; one PWM pin per circuit in the two-state solve; no interrupts in fast mode; no serial input; web firmware is precompiled (in-browser clang not yet).
+
+Not started in M0: `src-tauri` desktop app and its backend, in-browser compiler, MicroPython, OPFS persistence/save-load in the UI, perf budgets in CI.
+
 ### 11.2 M0 spikes (week 1–4, de-risk ⚠ items)
 
 1. wasmi resumable host calls + re-entrant ISR dispatch + fuel/back-edge instrumentation; measure Uno RTF native and web.
