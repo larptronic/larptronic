@@ -1,0 +1,869 @@
+# Workbench Architecture (Phase 1)
+
+Status: **Draft v0.1**, 2026-12-14. Owner: architecture. No implementation code exists yet.
+Scope: desktop-first (Tauri) electronics + mechanics/robotics simulation and design workbench, also shipped as a static web app on GitHub Pages. Everything runs client-side.
+
+Reading guide: §1 frames the problem, §2–§9 are the design, §10–§11 cover verification and delivery plan, §12 collects the Architecture Decision Records (ADRs). Items marked **⚠ Unverified** are claims I am not certain of; each one has an owner task in the M0 spike list (§11.2).
+
+---
+
+## 1. Assumptions, risks, open questions
+
+### 1.1 Assumptions (proceeding on these)
+
+| # | Assumption | Impact if wrong |
+|---|---|---|
+| A1 | The application itself is open source under a permissive or weak-copyleft license (MIT/Apache-2.0 for code). | Changes how we may ship OCCT (LGPL-2.1) inside WASM and GPL sidecars; see §8.5. |
+| A2 | Team ≈ 4–5 engineers: 2 Rust/simulation, 1 geometry/CAD, 1–2 frontend. Estimates in §11 are in engineer-weeks (ew). | Linear scaling of calendar time. |
+| A3 | Phase 1 boards: Arduino Uno/Nano/Mega (AVR), Raspberry Pi Pico (RP2040), ESP32-C3 (RISC-V), ESP32 classic (Xtensa) **fast mode only**. | Xtensa accurate emulation would add ≥ 30 ew and high risk (§4.6). |
+| A4 | Circuits of interest are hobby/education scale: ≤ 2 000 parts, ≤ 5 000 nets, ≤ 8 boards per project. | Solver and render budgets in §7.7 are sized for this. |
+| A5 | Code signing certificates (Apple Developer ID, Windows EV/OV) are not available at first. Unsigned desktop builds are acceptable for early releases. | Gatekeeper/SmartScreen warnings; macOS auto-update UX degraded. |
+| A6 | Primary browsers: Chromium-based (full features), Firefox and Safari (no WebSerial/WebUSB → no flashing, download firmware instead). | Capability matrix §2.3. |
+| A7 | "No server" also forbids a CORS proxy we host. Desktop has CORS-free networking; web reaches only CORS-enabled endpoints. | Library/board-index downloads on web are curated bundles (§8.6). |
+
+### 1.2 Top risks (summary; full table with mitigations in §11.4)
+
+1. **OCCT in WASM**: bundle size (est. 10–30 MB), build complexity, Emscripten toolchain drift. ⚠ Unverified size for our trimmed module set.
+2. **Topological naming** in the parametric CAD timeline (the classic FreeCAD problem).
+3. **RP2040 PIO + dual-core accuracy/performance** in WASM (likely < 1× real time in accurate mode).
+4. **Fast-mode fidelity gap**: sketches/libraries that poke registers directly (FastLED, IRremote, `PORTB |=`).
+5. **Cross-target determinism** (native vs WASM): floating point transcendental functions, map ordering, NaN bits.
+6. **Scope**: Phase 1 as specified is ~250–330 ew (§11.3). It is a multi-year program for the assumed team.
+
+### 1.3 Questions (none blocking; answers refine estimates)
+
+1. Is the app open source, and under which license? (A1)
+2. Team size and target calendar date for Phase 1a? (A2)
+3. Which boards matter most if A3 must be cut further? (e.g. drop RP2040 accurate to 1b)
+4. Is a ~30–60 MB lazily downloaded in-browser compiler acceptable on web, or should web fast mode be MicroPython + precompiled examples only in M0?
+
+---
+
+## 2. System overview and platform abstraction
+
+### 2.1 Context diagram
+
+```mermaid
+flowchart LR
+  subgraph UI["Frontend (React + TS, same code in Tauri webview and browser)"]
+    App["App shell / docking"] --> Stores["Zustand stores (doc replica, UI, sim status)"]
+    App --> Viewports["Viewports (three.js WebGL2)"]
+    App --> Editors["Code editor, serial monitor, inspectors"]
+    Stores --> BA["Backend API: SimBackend / CadBackend / ToolchainBackend / Platform"]
+    Viewports --> FB["FrameBus (binary sim frames)"]
+  end
+
+  BA -->|"capability detection at startup"| T{"Tauri present?"}
+  T -->|yes| Native
+  T -->|no| Web
+
+  subgraph Native["Desktop: Rust process (src-tauri)"]
+    NCore["app-core + sim-core (native)"]
+    NCad["cad-kernel + OCCT (native, cxx)"]
+    NTool["Sidecar manager: clang, arduino-cli, espflash, picotool, clangd"]
+    NPlat["serialport, fs, http (CORS-free)"]
+  end
+
+  subgraph Web["Browser: Web Workers"]
+    WCore["core worker: sim-wasm (app-core + sim-core)"]
+    WCad["cad worker: OCCT Emscripten + shared C++ executor"]
+    WTool["toolchain worker: clang-wasm / MicroPython (lazy)"]
+    WPlat["OPFS, WebSerial, WebUSB, File System Access"]
+  end
+```
+
+### 2.2 Backend interfaces (TypeScript, frontend-facing)
+
+The UI never imports Tauri or worker code directly. It receives one `Backend` object at startup.
+
+```ts
+interface Backend {
+  sim: SimBackend;           // document + simulation (one authority: app-core)
+  cad: CadBackend;           // geometry regeneration, tessellation, import/export
+  toolchain: ToolchainBackend;
+  platform: PlatformServices;
+  capabilities: Capabilities;
+}
+
+interface SimBackend {
+  // control plane (JSON-serialisable, mirrors Rust `Command`/`Query` enums)
+  execute(cmd: Command): Promise<CommandResult>;        // returns DocPatch + inverse id
+  query<Q extends Query>(q: Q): Promise<QueryResult<Q>>;
+  undo(): Promise<DocPatch>; redo(): Promise<DocPatch>;
+  onPatch(cb: (p: DocPatch) => void): Unsubscribe;      // patches from automation/replay
+  onDiagnostics(cb: (d: DiagnosticDelta) => void): Unsubscribe;
+  // data plane (binary)
+  onFrame(cb: (f: SimFrame) => void): Unsubscribe;      // ≤ 60 Hz, transferable ArrayBuffer
+  releaseFrame(f: SimFrame): void;                      // return buffer to pool
+  sim: { run(opts: RunOpts): Promise<void>; pause(): Promise<void>;
+         step(dt_ps: bigint): Promise<void>; seek(t_ps: bigint): Promise<void>; };
+}
+
+interface Capabilities {
+  nativeSerial: boolean; webSerial: boolean; webUsb: boolean;
+  sidecarToolchains: boolean; wasmToolchain: boolean;
+  corsFreeHttp: boolean; realFilesystem: boolean; opfs: boolean;
+  webgpu: boolean; sharedArrayBuffer: boolean;  // informational only; never required
+}
+```
+
+Implementations:
+
+| Package | Transport | Notes |
+|---|---|---|
+| `backend-tauri` | Tauri v2 `invoke` for commands; `tauri::ipc::Channel` for frames/patches (raw bytes for frames) | Commands and frames run on dedicated Rust threads, never the main thread. |
+| `backend-wasm` | `postMessage` to the core worker; frames as transferable `ArrayBuffer`s from a pool of 3 | No SharedArrayBuffer needed. |
+
+Detection: `const isTauri = '__TAURI_INTERNALS__' in globalThis;` Desktop may also force the WASM backend with a debug flag; this doubles as a parity test (§10.6).
+
+### 2.3 Platform capabilities
+
+| Capability | Desktop (Tauri) | Web (Chromium) | Web (Firefox/Safari) | Fallback |
+|---|---|---|---|---|
+| Serial (monitor, flash AVR/ESP) | `serialport` crate | WebSerial | ✗ | Download `.hex/.bin`, instructions |
+| USB (RP2040 PICOBOOT) | `rusb`/picotool sidecar | WebUSB | ✗ | Download `.uf2`; drag to drive |
+| UF2 mass-storage copy | fs write to mounted drive | File System Access API (directory picker) | ✗ | Download |
+| Compile C/C++ (fast mode) | clang sidecar | clang-wasm worker (lazy) | same | Precompiled examples |
+| Compile for real MCU (accurate/flash) | arduino-cli sidecar | ✗ in Phase 1 (upload hex/elf/uf2) | ✗ | Precompiled examples |
+| MicroPython | WASM port (both) | WASM port | WASM port | — |
+| Filesystem | real folders (tauri fs, scoped) | OPFS + optional File System Access | OPFS | Zip import/export |
+| HTTP without CORS | Rust `reqwest` via plugin | ✗ | ✗ | Curated bundles on Pages |
+| GPU | WebGL2 (WebView2, WKWebView, WebKitGTK) | WebGL2, WebGPU optional | WebGL2 | — |
+
+`PlatformServices` exposes only these abstract operations: `serial.list/open`, `usb.requestDevice`, `fs.{openProject, saveProject, pickFile, exportFile}`, `http.fetch` (desktop only), `toolchain.ensureInstalled(id)`. Flashing protocols are **sans-IO** Rust state machines (`flash-proto`) driven over a byte-stream handle provided by the platform; see ADR-017.
+
+---
+
+## 3. Repository and workspace layout
+
+### 3.1 Tree
+
+```
+/
+├─ Cargo.toml                 # workspace, shared [workspace.package] version
+├─ crates/
+│  ├─ sim-core/               # virtual time, scheduler, pin/net model, Device trait, snapshot, trace
+│  ├─ circuit-solver/         # digital resolution + MNA DC solver + circuit checks
+│  ├─ devices/                # behavioral models: LED, button, pot, servo, DC motor, SSD1306, NeoPixel, sensors…
+│  ├─ mcu-fast/               # wasmi host for sketch.wasm, HAL ABI, API-level peripherals, radio (ESP-NOW)
+│  ├─ mcu-accurate/           # avr/, armv6m/ + rp2040/, rv32/ + esp32c3/ (features per family)
+│  ├─ physics/                # rapier3d wrapper, kinematics, joint graph, gears, drone/hexapod analyzers
+│  ├─ cad-kernel/             # feature timeline, sketch constraint solver, regen planner, kernel op IR
+│  ├─ occt-bridge/            # C++ executor over OCCT + cxx bindings (native) + Emscripten build (web)
+│  ├─ part-library/           # part schema types, loader, validation, index, built-in parts (data dir)
+│  ├─ project-format/         # on-disk format, canonical JSON, migrations, zip/URL codecs
+│  ├─ app-core/               # document model, Command/Query/Patch, undo log, netlist compile, orchestration
+│  ├─ script-host/            # Rhai sandbox for user component behaviors
+│  ├─ flash-proto/            # sans-IO STK500v1, PICOBOOT; ESP via espflash (desktop) / esptool-js (web)
+│  ├─ sim-wasm/               # wasm-bindgen facade = core worker entry
+│  └─ lt-cli/                 # headless runner: tests, golden traces, later MCP/automation host
+├─ src-tauri/                 # Tauri app: native backend, platform services, sidecar manager
+├─ web/                       # pnpm workspace
+│  ├─ apps/workbench/         # Vite + React app (shared by desktop and web)
+│  ├─ packages/backend-api/   # interfaces + generated TS types (ts-rs)
+│  ├─ packages/backend-tauri/
+│  ├─ packages/backend-wasm/  # worker bootstrap, message protocol, buffer pool
+│  ├─ packages/renderer/      # three.js scenes: circuit canvas, 3D bench, flat layout
+│  ├─ packages/ui/            # dockview panels, inspectors, editor (CodeMirror 6)
+│  └─ packages/workers/       # cad worker + toolchain worker glue
+├─ parts/                     # authored part data (JSON + SVG + glTF), license-tagged per pack
+├─ toolchain/                 # Arduino-compatible HAL headers/runtime for fast mode (in-house, MIT)
+├─ tests/                     # firmware corpus, golden traces, e2e (Playwright)
+└─ .github/workflows/
+```
+
+### 3.2 Crate dependency graph
+
+```mermaid
+flowchart TD
+  pf[project-format] --> pl[part-library]
+  ac[app-core] --> pf
+  ac --> pl
+  ac --> sc[sim-core]
+  ac --> cs[circuit-solver]
+  ac --> ck[cad-kernel]
+  ac --> ph[physics]
+  ac --> mf[mcu-fast]
+  ac --> ma[mcu-accurate]
+  ac --> dv[devices]
+  ac --> sh[script-host]
+  cs --> sc
+  dv --> sc
+  mf --> sc
+  ma --> sc
+  ph --> sc
+  sh --> sc
+  ck -.->|"op IR only; no link to OCCT"| ob[occt-bridge]
+  sw[sim-wasm] --> ac
+  cli[lt-cli] --> ac
+  cli --> ob
+  tauri[src-tauri] --> ac
+  tauri --> ob
+  tauri --> fp[flash-proto]
+```
+
+Rule: every crate except `occt-bridge` and `src-tauri` is **pure Rust, `no_std`-agnostic in spirit, no OS calls, no wall-clock, no threads** and must build for `wasm32-unknown-unknown`. CI enforces this (§9).
+
+### 3.3 Crate responsibilities and public APIs (signatures are design, not code)
+
+| Crate | Responsibility | Key public API |
+|---|---|---|
+| `sim-core` | Time base, event queue, net/pin state store, `Device` trait, snapshot/restore, trace recorder | `SimTime(u64 ps)`, `Scheduler::{schedule, run_until}`, `trait Device { fn on_event(&mut self, ctx, ev); fn pins(&self) -> &[PinId]; fn snapshot(&self) -> Bytes }`, `NetStore`, `Trace::{record, iter}` |
+| `circuit-solver` | Island partition, digital strength resolution, MNA + Newton DC, two-state PWM solve, rule checks | `Netlist::compile(&Doc)`, `Solver::solve_dirty(&mut NetStore) -> SolveReport`, `trait Solver` (DC now, `TransientSolver` later), `Checks::run(&Ctx) -> Vec<Diagnostic>` |
+| `devices` | Behavioral models of parts; bus device models (I²C/SPI/UART transaction level) | `trait BusDevice { fn i2c(&mut self, tx: I2cTxn) -> I2cResp; … }`, `DeviceRegistry::create(model_id, params)` |
+| `mcu-fast` | Load sketch.wasm into wasmi, HAL import table, virtual time via fuel, ISR dispatch, radio medium | `FastBoard::new(BoardProfile, wasm_bytes)`, `impl Device for FastBoard` |
+| `mcu-accurate` | Instruction-level cores + on-chip peripherals; ELF/HEX/UF2 loaders | `AvrBoard`, `Rp2040Board`, `Esp32c3Board`, all `impl Device`; `Firmware::load(bytes)` |
+| `physics` | Rigid bodies, multibody joints, collisions, kinematics (FK/IK), gear/transmission graph, analyzers | `World::step(dt)`, `JointGraph::propagate()`, `analyze_drone(&Robot) -> DroneReport`, `analyze_hexapod(..)` |
+| `cad-kernel` | Feature timeline, parameters/expressions, sketch solver, regen planning → kernel op IR, persistent naming references | `Timeline::regen_plan(from) -> OpProgram`, `SketchSolver::solve(&Sketch) -> SolveResult`, `ParamTable::eval` |
+| `occt-bridge` | C++ executor for `OpProgram` on OCCT; tessellation; STEP/IGES/STL import/export; naming map | C ABI: `execute(program_bytes) -> result_bytes`; `import_step(bytes)`, `export(shape_ids, format)` |
+| `part-library` | Part schema, validation, indexing, pack loading | `PartDef`, `PartIndex::search`, `Pack::load(bytes)` |
+| `project-format` | Versioned folder/zip format, canonical JSON writer, migrations, URL codec | `Project::{read, write}`, `migrate(json) -> json`, `encode_share_url`, `decode_share_url` |
+| `app-core` | **The authority.** Document model, command bus, undo/redo log, netlist compilation, orchestrates sim and CAD regen | `Core::execute(Command) -> Result<CommandResult>`, `Core::query`, `Core::tick(wall_budget) -> Option<FrameBytes>` |
+| `script-host` | Rhai engine with op budget; exposes pin/param API to user components | `ScriptDevice::new(src, budget) -> impl Device` |
+| `flash-proto` | Sans-IO flashing state machines | `Stk500::new(image).feed(bytes) -> Action` |
+| `sim-wasm` | wasm-bindgen exports; message decoding; frame buffer pool | `init`, `handle(msg_bytes)`, `tick()` |
+| `lt-cli` | Headless runs for CI and future automation | `lt run project --for 10s --trace out.vcd`, `lt test` |
+
+### 3.4 Library choices (comparisons; picks in bold)
+
+**CAD kernel** (ADR-006)
+
+| Option | License | B-rep | Fillets/shell/loft robustness | STEP/IGES | WASM | Verdict |
+|---|---|---|---|---|---|---|
+| **OpenCascade (OCCT)** | LGPL-2.1 + exception | Yes | Mature (imperfect, best available open source) | Yes, both | Yes via Emscripten (opencascade.js proves it) | **Pick** |
+| Truck (Rust) | Apache/MIT | Yes | Booleans present; fillets/shell immature ⚠ | STEP partial | Native Rust → easy | Watch list; revisit yearly |
+| Fornjot (Rust) | 0BSD | Early | No | No | Yes | Too early |
+| Manifold | Apache-2.0 | Mesh only | No fillets | No | Yes | Use only for fast mesh booleans/preview if needed |
+
+**2D sketch constraint solver** (ADR-007)
+
+| Option | License | Fit | Verdict |
+|---|---|---|---|
+| SolveSpace `slvs` | GPL-3.0 | Good solver, GPL incompatible with A1 | Reject |
+| FreeCAD PlaneGCS | LGPL-2.1 | C++, coupled to FreeCAD types | Reject (port effort ≈ write) |
+| **In-house Rust**: graph decomposition + Levenberg–Marquardt on `faer`, DOF/redundancy via rank of Jacobian | ours | Pure Rust, runs in core worker, deterministic | **Pick** |
+
+**Physics** (ADR-008)
+
+| Option | License | Determinism | Multibody joints | WASM | Verdict |
+|---|---|---|---|---|---|
+| **Rapier3d** (+ parry3d) | Apache-2.0 | Cross-platform with `enhanced-determinism` | Yes (impulse + reduced-coordinate multibody) | Yes | **Pick** |
+| Avian | MIT/Apache | Bevy-coupled | Yes | Yes | Reject (ECS coupling) |
+| Bullet/MuJoCo via C | zlib/Apache | Platform-dependent | Excellent (MuJoCo) | Emscripten only | Reject for core; MuJoCo noted as future "high-fidelity robot" plugin |
+
+Kinematics: **`urdf-rs`** (parse) + in-house FK/IK (DLS Jacobian IK, analytic 3-DOF leg IK for hexapods). The `k` crate is an option but adds `nalgebra` version coupling with Rapier; decide in M1c spike.
+
+**MCU emulation** (ADR-004)
+
+| Family | Options | Pick |
+|---|---|---|
+| AVR (ATmega328P/2560) | simavr (GPL-3, C), avr8js (MIT, TS), in-house Rust | **In-house Rust** (~130 instructions; peripherals: GPIO, timers 0/1/2, USART, TWI, SPI, ADC, EEPROM, watchdog). avr8js/simavr used only as black-box differential oracles in CI. |
+| RP2040 | rp2040js (MIT, TS), unicorn (GPL-2), in-house | **In-house ARMv6-M interpreter + RP2040 peripherals** (SIO, GPIO, timers, UART, I²C, SPI, PWM, ADC, DMA, **PIO**). Boot ROM: Raspberry Pi's BSD-3 bootrom image. |
+| ESP32-C3 (RV32IMC) | QEMU-Espressif (GPL-2), in-house | **In-house RV32IMC core + peripherals**; ROM functions high-level emulated (HLE) unless ROM image license allows redistribution ⚠ Unverified. Wi-Fi/ESP-NOW **not** in accurate mode (closed blob talks to undocumented MAC). |
+| ESP32 classic (Xtensa LX6) | QEMU-Espressif only | **Fast mode only** in Phase 1. |
+
+**Other picks**
+
+| Concern | Pick | Why (alternatives) |
+|---|---|---|
+| Linear algebra | `faer` (dense + sparse LU) | Pure Rust, fast, WASM-OK (`nalgebra` kept where Rapier requires it) |
+| Sketch WASM runtime (fast mode) | `wasmi` | Pure Rust interpreter → identical semantics native/web, fuel metering, resumable host calls (ADR-003) |
+| User behavior scripts | `rhai` | Pure Rust, op-count limits, no I/O by default, deterministic (ADR-011) |
+| Serialization (control) | `serde_json` + `ts-rs` generated TS types | Debuggable, schema-checked in CI |
+| Serialization (snapshots) | `postcard` | Compact, `no_std`, stable |
+| Deterministic math | `libm` crate for all transcendental functions | Same bits on native/WASM (ADR-016) |
+| Frontend state | Zustand | Small, selector-based, works outside React |
+| Docking | dockview | MIT, no deps, floating groups, serializable layout |
+| Code editor | CodeMirror 6 | Smaller and more modular than Monaco; LSP client works with desktop clangd sidecar |
+| 3D/2D rendering | three.js (WebGL2; WebGPURenderer optional) + troika-three-text | One GPU stack for all viewports (ADR-009) |
+| Build | Vite, pnpm, `cargo build --target wasm32-unknown-unknown` + `wasm-bindgen-cli` (pinned) + `wasm-opt` | wasm-pack maintenance changed hands in 2025 ⚠; pinning the CLI directly removes that dependency |
+
+---
+
+## 4. Simulation engine
+
+### 4.1 Virtual time and scheduler
+
+- `SimTime = u64` **picoseconds** (exact for 16 MHz = 62 500 ps; wraps after ~213 days of virtual time; assert on overflow).
+- Discrete-event scheduler: binary heap keyed by `(time, seq)`; `seq` is a monotonically increasing u64 → deterministic tie-break.
+- Three kinds of participants:
+
+| Kind | Examples | How it advances |
+|---|---|---|
+| Clocked | Accurate MCU cores | `run_until(t_limit)` in batches; a batch ends early on any external effect (pin write, peripheral event) |
+| Event-driven | Timers, UART byte shifts, fast-mode boards, devices, scripts | Scheduled events |
+| Continuous | Physics (fixed `dt` = 1 ms default, 0.25 ms for drones), circuit solver (on demand) | Physics: periodic event; solver: "dirty" flag flushed before any read |
+
+```mermaid
+flowchart TD
+  A["tick(wall_budget)"] --> B["t_target = t_now + rtf * wall_dt (or ∞ if max speed)"]
+  B --> C{"next event ≤ t_target and budget left?"}
+  C -- no --> F["emit SimFrame if frame interval elapsed; return"]
+  C -- yes --> D["pop event (time, seq)"]
+  D --> E["dispatch to participant: device / MCU batch / physics step"]
+  E --> G{"pins or params changed?"}
+  G -- yes --> H["mark islands dirty"]
+  G -- no --> C
+  H --> I["lazy solve on next read or at end of instant"] --> C
+```
+
+- The core never reads a clock. The host (`src-tauri` thread loop or worker `setTimeout(0)` loop) calls `tick(wall_budget_ms, wall_dt)`; the core reports achieved real-time factor (RTF).
+- Modes: real time (RTF target 1, catch-up capped at 4 frames), fixed RTF (0.01–100), max speed, single step (event or Δt), run-to-breakpoint (pin condition, serial pattern, virtual time).
+
+### 4.2 Pin and net model (shared by both firmware modes)
+
+```mermaid
+flowchart LR
+  subgraph Board["Board device (fast or accurate)"]
+    FW["firmware"] --> PinCtl["PinController (per MCU pin)"]
+  end
+  PinCtl -->|"PinDrive {mode, level, duty, freq, strength}"| NS["NetStore"]
+  NS --> CSol["circuit-solver (islands)"]
+  CSol -->|"node voltages, branch currents"| NS
+  NS -->|"PinSense {voltage, logic level, edge}"| PinCtl
+  NS --> Dev["devices (LED, servo, sensors)"]
+  Dev -->|"PinDrive"| NS
+```
+
+- **Static nets**: wires + breadboard strips + part-internal connections, merged with union-find when the document changes (`app-core` "netlist compile"; incremental per edit).
+- **Islands**: connected components of nets joined by two-terminal-or-more elements. Solving is per island; one pin change re-solves one island.
+- **PinDrive** (what a pin/device imposes):
+  - `Input {pull: None|Up(R)|Down(R)}` → high impedance + optional pull resistor (values from board profile, e.g. AVR 20–50 kΩ).
+  - `Output {level}` → Thevenin source `V = VDD|0`, `R_out` from board profile (AVR ≈ 25 Ω est.), plus `I_max` for checks.
+  - `Pwm {duty, freq}` → see two-state solve, §5.3.
+  - `Analog` (ADC input) → high impedance, sense voltage.
+  - `Alt {peripheral}` → owned by UART/I²C/SPI peripheral.
+- **PinSense**: voltage + derived logic level using the receiving pin's `VIL/VIH` (undefined band reported as `X` and flagged).
+- **Shared peripheral layer**: MCU-internal peripherals differ by mode (API-level in fast, register-level in accurate), but **external** devices are shared and speak **transaction level** (I²C txn, SPI frame, UART byte with timestamp). A `PinBusDecoder` turns pin-level activity (bit-banged I²C, software serial) into transactions, and a `PinBusEncoder` does the reverse. Hence a BME280 model works unchanged with a fast-mode Wire call, an accurate-mode TWI peripheral, or bit-banging.
+
+### 4.3 Fast mode (hypothesis H1) — evaluation and design
+
+Verdict: **sound idea, but "without a full toolchain" is the wrong framing**. Real Arduino code uses C++ classes, templates, function pointers, `PROGMEM`, and libraries. Only a real C++ compiler handles that. Fast mode should still avoid *CPU emulation*, but compile the sketch for a virtual target (wasm32) against our HAL.
+
+| Option | Compat with real sketches/libraries | Start latency | Determinism | Effort | Verdict |
+|---|---|---|---|---|---|
+| C++ subset interpreter (JSCPP-like) | Poor: templates, classes, libraries break | Instant | Good | High, never-ending | Reject |
+| Transpile C++ → JS/TS | Poor, same reasons | Fast | Medium | High | Reject |
+| Full C++ interpreter (cling) | Good | Slow, huge | Poor | Not WASM-friendly | Reject |
+| **clang → wasm32 + in-house Arduino HAL, run in wasmi** | Good for API-level code; register-poking needs shims | 1–3 s desktop, 2–6 s web after toolchain cached ⚠ | Exact (fuel-metered) | Medium | **Pick** |
+| MicroPython (WASM port) + `machine` HAL | N/A (Python) | Instant, no compiler | Good | Low | **Also pick** (zero-toolchain path on web) |
+
+Design:
+
+- `toolchain/` provides clean-room, MIT-licensed headers and runtime: `Arduino.h` (digital/analog/time/Serial/attachInterrupt/tone/…), `Wire`, `SPI`, `Servo`, `EEPROM`, ESP32 subset (`WiFi` stubs, `esp_now`, `ledc`, `esp_sleep`), RP2040 subset. Popular **libraries are compiled from their own source** against this HAL when they only use the Arduino API (license of each library stays with the user's build, not with us).
+- Register shims: `PORTB`, `DDRB`, `PINB` etc. are defined as proxy objects whose `operator|=`, `&=`, `=` call HAL imports. This covers common direct-port code. Timing-critical bit-banging (WS2812 assembly, IR timing) is detected at compile time (inline `asm`, known library list) and the UI recommends accurate mode.
+- Execution: sketch compiled with `-O2 --target=wasm32 -nostdlib` + small libc (picolibc, BSD) → module imports `hal.*`. A post-link pass (Binaryen) inserts `hal.tick(n)` at loop back-edges and function entries with the static op count of the preceding block.
+- `hal.tick(n)` advances the board's virtual CPU time by `n × cycles_per_op(board)` (calibrated per board against the accurate emulator on a benchmark corpus). `delay()`, `millis()`, `micros()` read/advance virtual time.
+- **Yielding**: wasmi **resumable calls**: when a host import decides the board must yield (delay, time slice exhausted, blocking `Serial.read`), it returns a resumable host trap; the board's `Device` impl resumes it when the scheduler next dispatches the board. ⚠ Unverified: exact wasmi API for resumable host traps in the version we pin; fallback is Binaryen Asyncify (+~30–50% code size).
+- **Interrupts**: pending ISRs (pin edge, timer) are dispatched inside `hal.tick`: the host calls the exported `__isr_dispatch(n)` re-entrantly on top of the current stack, mirroring hardware semantics. ⚠ Verify wasmi re-entrancy from a host function in M0.
+- Performance target: ≥ 10× real time for a 16 MHz Uno sketch on desktop, ≥ 3× on web (wasmi is an interpreter running inside WASM on web). `delay()`-heavy sketches run far faster because idle time is skipped. ⚠ Must be benchmarked in M0.
+- Rejected engine alternative: browser-native WASM + wasmtime on desktop. Faster, but two engines → divergent fuel/timing semantics and no cross-target determinism.
+
+### 4.4 Accurate mode (hypothesis H2) — evaluation and design
+
+Verdict: **right for AVR, feasible for RP2040 and ESP32-C3, wrong for ESP32 classic (Xtensa) in Phase 1.**
+
+| Target | Clock | Expected RTF native / web ⚠ estimates | Notes |
+|---|---|---|---|
+| ATmega328P | 16 MHz | 10–30× / 3–10× | Straightforward; reference: datasheet + AVR Instruction Set Manual |
+| RP2040 | 125 MHz × 2 cores | 0.5–2× / 0.2–0.8× | PIO is the long pole; cores interleaved per quantum (e.g. 64 instructions) |
+| ESP32-C3 | 160 MHz | 0.5–2× / 0.2–1× | ROM HLE; no Wi-Fi |
+| ESP32 (Xtensa) | 240 MHz × 2 | — | Out of scope (would need QEMU-level work; GPL) |
+
+Design rules:
+- Each core is an interpreter with a predecoded instruction cache (decode once per flash address, invalidate on flash write). JIT is out of scope (no runtime codegen in WASM without generating modules; maybe later).
+- Batch execution: `run_until(t_limit)` stops at the first MMIO access that has external effects. Pure-CPU stretches run in tight loops.
+- Peripherals register-accurate where firmware can observe them (flags, timing), not gate-accurate.
+- Input formats: Intel HEX, ELF (preferred: symbols → source-level stepping later), UF2.
+
+### 4.5 Hybrid per-board mode (hypothesis H3)
+
+Sound, with constraints:
+- Mode is chosen **per board before run**; switching restarts that board (CPU state can't be mapped between modes). Other boards keep running only if the user picks "hot swap"; default restarts the whole sim for determinism.
+- Both modes implement the same `Device` + `PinController` contract and the same board profile (pin electrical data, power model), so circuit checks, devices and multi-board links are identical.
+- Expected fidelity differences are surfaced in the UI (badge "fast: timing approximate").
+
+### 4.6 Multi-board synchronization
+
+- All boards live in **one scheduler in one worker/thread** (ADR-010). No distributed simulation, no cross-thread sync → determinism by construction.
+- Accurate cores run in **quanta** (default 10 µs virtual, adaptive down to 1 instruction when a cross-board net toggles within the last quantum). Fast boards are event-driven and naturally fine-grained.
+- Links:
+
+| Link | Model | Latency |
+|---|---|---|
+| Direct pin wiring | Shared net in `NetStore` | Bounded by quantum (adaptive) |
+| UART | Byte-level transactions timestamped with start/stop bit timing; baud mismatch detected and flagged; bit-level only if a decoder is attached | 10 bit-times per byte |
+| ESP-NOW | Radio medium device: frames with airtime from length and PHY rate, optional range/loss model with seeded RNG | Airtime + 50 µs est. |
+
+### 4.7 Determinism, snapshot and replay
+
+- Requirements (enforced by lint/review + tests §10.6): no `HashMap` iteration in sim paths (`BTreeMap`/`IndexMap`), seeded `rand_chacha`, `libm` for transcendental math, canonicalized NaNs at boundaries, no `f32` FMA, no wall-clock, no threads in core.
+- **Snapshot**: every `Device` serializes to `postcard`; a snapshot = document hash + all device states + scheduler queue + net state. Target size: < 1 MB for typical projects (RP2040 RAM 264 KB dominates).
+- **Input log**: every external stimulus (button press, slider move, serial input, fault injection) is recorded as `(SimTime, StimulusCommand)`.
+- **Replay/rewind**: keyframe snapshots every 1 s virtual (ring buffer, memory-capped), seek = restore nearest keyframe + replay log. Replays are bit-identical across native and web (CI-tested).
+- **Trace**: per-net value change recording on demand → VCD export (extension point for logic analyzer/scope, §11.5).
+
+---
+
+## 5. Circuit solver and circuit checks
+
+### 5.1 Evaluation of hypothesis H4 (steady-state DC + rules)
+
+Verdict: **correct for 90% of hobby circuits and much cheaper than SPICE, with three known holes**:
+1. **PWM into nonlinear loads**: averaging the voltage (`duty × VDD`) is wrong for LEDs and motors. Fix: two-state solve (§5.3).
+2. **RC timing** (debounce caps, charge-time ADC reads, 555 timers): needs a transient solver → extension point, not phase 1. Rule check warns "time-dependent behavior not simulated" when a capacitor/inductor sits on a net read by an MCU.
+3. **Inductive kickback** (relays/motors without flyback diode): detected by rule, not simulated.
+
+### 5.2 Solver pipeline
+
+```mermaid
+flowchart LR
+  E["edit or pin change"] --> D["dirty islands"]
+  D --> K{"island kind"}
+  K -- "digital only: push-pull drivers, CMOS inputs, ideal switches, pulls" --> L["strength resolution (strong > pull > highZ), O(n)"]
+  K -- "contains analog element" --> M["MNA assemble → Newton–Raphson (diode/BJT/MOSFET companion models) → sparse LU (faer)"]
+  L --> S["PinSense + net voltages"]
+  M --> S
+  S --> R["rule checks for affected islands"]
+  R --> X["DiagnosticDelta → UI"]
+```
+
+- MNA with voltage-source extension; Newton with step limiting (`pnjlim`-style voltage limiting on junctions), Gmin stepping then source stepping as convergence fallbacks; result marked `non-converged` (diagnostic, never silent).
+- Element models (all parameters in part data): resistor, potentiometer, ideal/real voltage and current sources, battery (OCV(SoC) curve + internal R), diode/LED (Shockley with `Is, n, Rs`; LED adds color/Vf at reference current), Zener, BJT (Ebers–Moll), MOSFET (level-1 square law), linear regulator (behavioral: dropout, quiescent current, Rθ), buck/boost (behavioral efficiency map), DC motor (R + back-EMF from physics speed, quasi-static), switches/relays (R_on/R_off), opamp (ideal with rails, behavioral).
+- Island re-solve is coalesced: multiple pin changes at the same `SimTime` cause one solve. Target: < 1 ms for a 200-node island in WASM.
+- Extension: `trait TransientSolver { fn step(&mut self, dt) }` reuses the MNA assembly with backward-Euler/trapezoidal companion models. Alternative later: embed ngspice (BSD-3 for most of its code ⚠ verify) compiled to WASM as an optional "SPICE accuracy" backend for analysis panels (Bode, transient plots).
+
+### 5.3 PWM two-state solve
+
+For an island containing a PWM driver with duty `d`: solve at state ON and state OFF, then report time-weighted averages: `P_avg = d·P_on + (1−d)·P_off`, `I_rms = sqrt(d·I_on² + (1−d)·I_off²)`, LED perceived brightness from average current. Multiple PWM drivers in one island: solve the 2^k combinations up to k = 3, else fall back to voltage averaging with a warning.
+
+### 5.4 Circuit checks
+
+Rules are pure functions over `CheckCtx {netlist, solution, part metadata, board profiles, sim stats}` → `Diagnostic {code, severity, entities, measured, limit, message, fix_hint}`. Run per affected island after each solve, plus whole-project checks on edit.
+
+| Rule family | Examples | Data needed (part schema) |
+|---|---|---|
+| Absolute max | LED/diode current > `I_max`; resistor power > rating; MCU pin current > `I_pin_max`; VCC total > `I_vcc_max` | `ratings.*` |
+| Logic level | Driver `VOH` < receiver `VIH`; 5 V into non-5 V-tolerant 3.3 V pin; floating input (no driver, no pull) | `pins[].electrical` |
+| Dividers / biasing | Divider output outside ADC range; divider loaded by low-impedance input; transistor not saturated in switch use | solution + topology patterns |
+| Shorts | Output-to-output contention, supply-to-ground short, two outputs driving opposite levels | solution |
+| Power budget | Per rail: Σ load current vs source capability (USB 500 mA, regulator `I_max`, battery C-rate) | `power.*` |
+| Thermal | `T_j = T_a + P·Rθ_ja` for regulators, transistors, resistors; warn at 80% of `T_j,max` | `thermal.*` |
+| Missing parts | No flyback diode on inductive load driven by transistor; LED without series resistor; no decoupling cap on MCU VCC (info) | topology patterns |
+| Time-dependent | Capacitor on MCU-read net → "transient not simulated" | topology |
+
+### 5.5 Probes, operating point, power and battery life
+
+- Probes are document entities (voltmeter between two nets, ammeter on a pin/branch). Values come from the solution, streamed in `SimFrame` slots.
+- Operating point view: table of node voltages, branch currents, per-element power; export CSV.
+- **Energy meter**: each supply integrates `∫ V·I dt` over virtual time with piecewise-constant currents between solves (exact for our event model). Battery life = usable capacity (from OCV/SoC curve, cutoff voltage, optional Peukert exponent) ÷ average current over a user-selected window.
+- MCU power states: board profile defines `I_active(f, V)`, `I_idle`, `I_sleep[mode]`. Fast mode maps `LowPower.*`, `esp_deep_sleep_start`, `sleep_mode()` HAL calls; accurate mode reads sleep instructions/registers.
+
+---
+
+## 6. 3D, CAD and robotics
+
+### 6.1 Geometry representation
+
+| Layer | Representation | Where |
+|---|---|---|
+| Authoritative model | Feature timeline + parameters + sketches (pure data in the document) | `app-core` / `cad-kernel` |
+| Evaluated solids | OCCT B-rep (`TopoDS_Shape`), held in the executor's shape cache keyed by `(feature_id, input_hash)` | `occt-bridge` (native process or cad worker) |
+| Display | Tessellated meshes (positions, normals, indices, face/edge id buffers) + edge polylines, transferred as `ArrayBuffer` | Renderer |
+| Physics | Convex hulls / convex decomposition (parry3d VHACD) from tessellation, cached per body | `physics` |
+| Parts (electronics) | glTF 2.0 models from part packs | Renderer + physics (hull) |
+
+### 6.2 Timeline and regeneration
+
+```mermaid
+sequenceDiagram
+  participant UI
+  participant Core as app-core (core worker / native)
+  participant CK as cad-kernel (Rust)
+  participant EX as occt-bridge executor (cad worker / native)
+  UI->>Core: execute(EditFeature{id, params})
+  Core->>CK: invalidate from feature id, solve dirty sketches
+  CK->>Core: OpProgram (ops from first dirty feature to rollback marker)
+  Core-->>UI: DocPatch (immediate) + regen job id
+  UI->>EX: run(OpProgram) - web: UI relays to cad worker, native: Core calls via cxx
+  EX-->>UI: per-feature results: shape ids, meshes, naming map, errors
+  UI->>Core: RegenResult (naming map, mass props, hulls)
+```
+
+- **Feature types (phase 1)**: sketch, extrude, revolve, sweep, loft, fillet, chamfer, shell, linear/circular pattern, mirror, boolean, datum plane/axis, import (STEP/IGES body).
+- **Parameters**: global and per-part tables, expressions with units (`mm`, `deg`), evaluated in `cad-kernel` with dependency ordering and cycle detection.
+- **Rollback marker** is document state (a command), distinct from undo. Features after the marker are suppressed, not deleted.
+- **OpProgram** is a small serializable IR (`postcard` bytes): `Extrude {profile: SketchRef, dir, extent, op: Fuse|Cut|New}`, `Fillet {edges: [TopoRef], r}`… The C++ executor is the **same code** on desktop (linked via `cxx`) and web (Emscripten), so geometry results are identical modulo compiler float differences (tolerance-based tests, §10.5).
+- **Topological naming** (risk #2): `TopoRef` = feature id + generator descriptor (which sketch entity/side created the face, using OCCT `BRepBuilderAPI_MakeShape::Generated/Modified` history) + geometric fingerprint fallback (centroid, normal, area) for disambiguation. On ambiguity the feature errors visibly ("reference lost; reselect") instead of guessing.
+- Regeneration is cancellable; a newer edit cancels the in-flight program (web: terminate and respawn worker if a single op exceeds 5 s, keeping a warm spare).
+
+### 6.3 Sketch constraint solving
+
+- Entities: point, line, arc, circle, ellipse (later), spline (B-spline control points, later).
+- Constraints: coincident, horizontal/vertical, parallel, perpendicular, tangent, equal, distance, angle, radius, symmetric, midpoint, point-on-curve, fix.
+- Solver: build constraint graph → decompose into rigid clusters (DR-planning lite: connected components first, then biconnected decomposition) → solve each with Levenberg–Marquardt (`faer` dense, clusters are small) → report DOF per entity (colour-coded under/fully/over-constrained) using Jacobian rank; redundant/conflicting constraints identified via QR column pivoting.
+- Drag: solve with the dragged point as a soft high-weight target each pointer move (< 2 ms for 200 entities target).
+
+### 6.4 Assemblies, joints and transmissions
+
+- Assembly = tree of component instances (part + transform) + **joint graph** (edges between bodies): fixed, revolute, prismatic, cylindrical, ball, planar; each with limits, home position, optional actuator binding (servo/motor device id).
+- Mates are solved kinematically (assembly constraint solve, same LM machinery in 3D with 6-DOF per body) for positioning; physics uses Rapier joints for dynamics.
+- **Gears/transmissions**: coupling edges with ratio (`gear_pair {z1, z2, module}`, `belt {d1, d2}`, `rack_pinion`, `lead_screw {lead}`, `worm`). Speed propagation is a graph traversal; torque = input torque × ratio × efficiency (per stage, from part data); loops/over-constraint detected. Checks: module mismatch, center distance ≠ `m(z1+z2)/2`, motor stall torque vs required torque, output speed vs requirement.
+- Gear geometry generator (involute profile) is a parametric feature producing a sketch → extrude, so it stays editable.
+
+### 6.5 Robots, collisions, drones, hexapods
+
+- **URDF import**: `urdf-rs` → links (visual/collision meshes: STL/OBJ/glTF in phase 1; COLLADA ⚠ later), joints with limits/effort/velocity. `package://` resolved against the imported folder/zip.
+- **CAD assembly → robot**: assembly joint graph exported as an internal robot model (and URDF export as a bonus).
+- **Collision checks**: parry3d broad/narrow phase on convex decompositions; modes: static interference (assembly), swept check along a joint trajectory, self-collision with adjacency filtering.
+- **Co-simulation**: servo device receives pulse width (fast or accurate) → target angle → Rapier joint motor (PD with torque limit from servo stall torque, speed limit from datasheet, supply-voltage scaled). Current draw goes back to the circuit as a load (`I = I_idle + k·|τ|`).
+- **Drone mode**: rigid body + per-motor thrust `T = k_T ω²`, torque `Q = k_Q ω²`, motor model from KV and battery voltage sag (battery model shared with §5.5). Checks: thrust-to-weight (warn < 2:1), hover throttle, hover current and flight time, CG offset vs motor geometry, arm/prop clearance (collision). Test mode: hover/step response using either user firmware or a built-in reference PID controller.
+- **Hexapod mode**: leg IK (analytic 3-DOF), gait generator (tripod/wave/ripple) as built-in or user firmware; checks: static stability margin (CoM projection inside support polygon), joint limit violations along gait, servo torque margin per phase, foot slip (friction cone).
+
+### 6.6 Views
+
+| View | Purpose | Projection |
+|---|---|---|
+| Circuit canvas | Breadboard-style wiring of parts | 2D orthographic, GPU |
+| 3D bench | Mechanical parts, robots, mounted boards | 3D perspective/ortho |
+| Flat layout | Top-down arrangement of the 3D bench (placing parts, measuring) | Orthographic projection of the same scene; edits write the same transforms |
+| Sketch editor | 2D sketch on a plane | Orthographic, inside 3D bench |
+
+Electronic parts with a 3D model can appear in both circuit canvas and 3D bench: one entity, two placements.
+
+### 6.7 Import/export pipelines
+
+| Format | Import | Export | Implementation |
+|---|---|---|---|
+| STEP (AP203/214/242) | ✓ | ✓ | OCCT `STEPControl` / `STEPCAFControl` (colors, names) |
+| IGES | ✓ | — (phase 1) | OCCT `IGESControl` |
+| STL | ✓ (as mesh body, non-parametric) | ✓ (binary, per body or merged, user tolerance) | OCCT tessellation → own writer |
+| DXF | — (phase 1; later for sketch import) | ✓ (sketches, planar faces, projected views) | `dxf` crate (Rust) from sketch geometry or OCCT HLR output |
+| URDF | ✓ | ✓ | `urdf-rs` |
+| glTF | ✓ (parts) | ✓ (scene) | three.js loaders/exporters (UI side) |
+
+---
+
+## 7. Frontend architecture
+
+### 7.1 State
+
+| Store | Contents | Update source | Frequency |
+|---|---|---|---|
+| `docStore` (Zustand) | Read replica of the document, normalized by entity id | `DocPatch` from core | per command |
+| `uiStore` | Selection, active tool, view/camera, panel layout, transient drag previews | UI | per interaction |
+| `simStore` | Run state, RTF, virtual time (coarse), diagnostics list | core messages | ≤ 10 Hz |
+| `FrameBus` (not React) | Latest `SimFrame` typed arrays | core frames | ≤ 60 Hz |
+
+- React components subscribe with selectors; viewports never re-render through React on frames.
+- Panels that show live values (probe readout, serial plotter) use `useFrameSlot(slot, hz = 10)`.
+- Drag/move: UI shows a local preview (transform in `uiStore`) and sends **one** command on drop (`MoveParts {ids, delta}`), so IPC latency never affects pointer feel.
+
+### 7.2 Commands, undo/redo, automation
+
+- `Command` is a Rust enum (generated TS type) — the **only** way to mutate the document. Examples: `AddPart`, `ConnectWire`, `SetParam`, `MoveParts`, `AddFeature`, `EditFeature`, `SetRollback`, `SetBoardMode`, `LoadFirmware`, `Stimulus{…}`.
+- `app-core` applies a command, computes an inverse command, appends to the undo log, emits `DocPatch`. Transactions group commands (`BeginTx/EndTx`, auto-grouped by gesture id).
+- Queries are a separate enum (`GetNetVoltage`, `ListDiagnostics`, `GetOperatingPoint`…), side-effect free.
+- A future local MCP server in `src-tauri` maps tools 1:1 to `Command`/`Query` variants and subscribes to the same patch stream; `lt-cli` already exercises this headless path. No UI-only mutations exist, so automation never needs DOM access.
+
+### 7.3 Worker topology (web)
+
+```mermaid
+flowchart LR
+  Main["Main thread: React, three.js render, input"] <-->|"commands/patches (structured clone), frames (transfer)"| Core["core worker: sim-wasm (app-core, sim, solver, physics, mcu, scripts)"]
+  Main <-->|"OpProgram / meshes (transfer)"| Cad["cad worker: OCCT + executor (lazy)"]
+  Main <-->|"sources / wasm or hex (transfer)"| Tool["toolchain worker: clang-wasm or MicroPython build (lazy)"]
+  Main <-->|"bytes"| Ser["WebSerial / WebUSB (main thread APIs)"]
+```
+
+- Main thread relays between workers (no `MessageChannel` mesh) to keep one ordering point; meshes are transferred, not copied. ⚠ If relay cost shows up in profiles, pass a `MessagePort` from cad worker to core worker for hulls.
+- Desktop mirrors this with Rust threads: `core` thread, `cad` thread (OCCT), toolchain sidecar processes.
+
+### 7.4 Render loop and GPU strategy (hypothesis H5)
+
+Verdict: **correct for viewports**; DOM/SVG remains right for panels, inspectors and text-heavy UI.
+
+- One `RenderScheduler` with `requestAnimationFrame`; each visible viewport has its own WebGL2 context (max 4 visible); renders on demand when paused, continuously when running.
+- Per frame: take latest `SimFrame` from `FrameBus` → write into GPU-side `DataTexture`s / instance attribute buffers (LED intensity, wire current, pin level, joint transforms) → draw. No per-part JS objects updated per frame.
+- Circuit canvas: parts as instanced textured quads from an atlas (part SVGs rasterized at load into 2–3 mip levels; re-rasterize on deep zoom), wires as instanced line segments with SDF caps, current flow animated in shader from per-wire current, text via troika SDF. Picking: CPU R-tree (`rbush`) for 2D.
+- 3D bench: three.js `MeshStandardMaterial`, instanced meshes for repeated parts, GPU id-buffer picking for faces/edges (face/edge ids from tessellation buffers). Shadows optional.
+- WebGPU: opt-in via three.js `WebGPURenderer` where `navigator.gpu` exists; WebGL2 is the baseline (WKWebView/WebKitGTK WebGPU availability ⚠ varies by OS version).
+- No react-three-fiber in the hot path: imperative scene controllers owned by `packages/renderer`; React mounts the canvas and overlays only.
+
+### 7.5 Panels and docking
+
+dockview layout serialized into the project (optional) and user prefs. Panels: Parts browser, Inspector, Diagnostics, Operating point, Power/Battery, Serial monitor + plotter (per board UART), Code editor (CodeMirror 6, tabs per board), Timeline (CAD features), Parameters, Joint/Robot panel, Sim controls/timebar (rewind scrubber), Probes.
+
+### 7.6 Code editor and toolchains (UI side)
+
+- CodeMirror 6 with C++/Python modes; desktop: clangd sidecar via LSP over Tauri channel; web: no LSP in phase 1 (optional clangd-wasm later ⚠).
+- Build button → `ToolchainBackend.build(board, mode, sources)` → artifact (`sketch.wasm` for fast mode, `.hex/.elf/.uf2` for accurate) → `LoadFirmware` command. Build errors map to editor diagnostics.
+
+### 7.7 Performance budgets (gated in CI, §10.7)
+
+| Metric | Budget |
+|---|---|
+| Main thread per frame while running | ≤ 8 ms p95 (60 fps), 500 parts on circuit canvas |
+| Edit → diagnostics visible | ≤ 50 ms p95 (200-part circuit), ≤ 150 ms (2 000 parts) |
+| Uno fast-mode RTF | ≥ 10× desktop, ≥ 3× web |
+| Uno accurate-mode RTF | ≥ 5× desktop, ≥ 2× web |
+| Web cold start to interactive (no CAD, no toolchain) | ≤ 3 s on mid laptop, cache empty, ≤ 1 s warm |
+| Core WASM size | ≤ 4 MB brotli |
+| CAD worker (OCCT) | lazy; ≤ 20 MB brotli ⚠ to verify in M0 |
+| Toolchain bundle (clang + sysroot + HAL + curated libs) | lazy; ≤ 60 MB brotli, cached in Cache Storage |
+| Sketch regen | ≤ 2 ms per drag event (200 entities) |
+| Feature regen | ≤ 500 ms for a 50-feature part (desktop), ≤ 1.5 s web |
+| Memory | ≤ 800 MB typical project incl. OCCT |
+
+---
+
+## 8. Data formats
+
+### 8.1 Project format (versioned, diffable)
+
+A project is a **folder** (desktop) or the same tree in OPFS (web) or a `.ltp` zip (export/share):
+
+```
+my-project/
+├─ project.json          # { "format": 3, "app": "0.4.0", "id", "name", "units", "boards": [...] }
+├─ circuit.json          # parts (id, partRef@version, placement, params), wires, probes
+├─ bench.json            # 3D instances, assemblies, joint graph, robot/drone configs
+├─ cad/<part-id>.json    # parameters, sketches, feature timeline, rollback marker
+├─ firmware/<board-id>/  # sketch.ino / *.cpp / *.h / main.py ; build.json (mode, board, libs)
+├─ parts/                # project-local user parts (same schema as packs)
+├─ stimuli/*.json        # recorded input logs (optional)
+└─ assets/               # imported STEP/STL/URDF originals (kept for re-import)
+```
+
+- **Canonical JSON**: sorted keys, 2-space indent, one array element per line, numbers in shortest round-trip form, stable ULID ids, no derived data (no meshes, no solutions, no netlists). Line-based diffs are meaningful in git.
+- **Versioning**: integer `format`; `project-format` holds a migration chain `vN → vN+1` (pure JSON → JSON, golden-tested). Unknown fields are preserved (`#[serde(flatten)] extra`) so older apps don't destroy newer data; opening a newer major format is read-only with a warning.
+- Part references are `packId/partId@semver`; the project embeds a lock (`parts.lock.json`) with content hashes so projects keep working when packs update.
+
+### 8.2 Part definition schema (abridged)
+
+```json
+{
+  "schema": 1,
+  "id": "core/led-5mm-red",
+  "version": "1.0.0",
+  "license": "CC-BY-4.0",
+  "authors": ["in-house"],
+  "category": ["output", "led"],
+  "pins": [
+    { "id": "A", "name": "anode", "electrical": { "kind": "passive" } },
+    { "id": "K", "name": "cathode", "electrical": { "kind": "passive" } }
+  ],
+  "model": { "kind": "builtin", "id": "led",
+             "params": { "Is": 1e-18, "n": 2.0, "Rs": 10, "color_nm": 625, "Vf_ref": 2.0, "If_ref": 0.02 } },
+  "ratings": { "If_max": 0.03, "Vr_max": 5 },
+  "thermal": null,
+  "visual": { "breadboard": "led-5mm-red.svg", "pinAnchors": { "A": [2.54, 0], "K": [0, 0] },
+              "glb": "led-5mm.glb", "states": { "brightness": { "from": "led.intensity" } } },
+  "footprint": null,
+  "mpn": []
+}
+```
+
+- `model.kind`: `builtin` (Rust device in `devices`), `subcircuit` (composition of primitives), `script` (Rhai source + declared pins/params/state).
+- Boards are parts with `board` section: MCU family, pin map (pin → MCU port/bit, ADC channel, PWM capability, 5 V tolerance, `VIH/VIL/VOH/VOL`, `R_out`, pull range), power model, supported modes.
+- `footprint`, `mpn` reserved now for PCB/BOM roadmap (§11.5).
+- JSON Schema generated from Rust types (`schemars`) and published for part authors; packs validated in CI.
+
+### 8.3 User-defined components (sandboxed)
+
+- Authored in the UI: pins, params, SVG/glTF visual, Rhai behavior with hooks `on_pin_change`, `on_timer`, `on_i2c`, `on_spi`, `on_uart`, `solve_stamp` (optional: contribute linear elements — conductance/current source — to MNA).
+- Sandbox: Rhai engine with no I/O modules, `max_operations` per hook call (default 100 k), max call depth, max string/array size; exceeding budget → component faulted + diagnostic, simulation continues. Deterministic by construction.
+
+### 8.4 Persistence
+
+| | Desktop | Web |
+|---|---|---|
+| Projects | Real folders (user-chosen), autosave to `.autosave/` inside project | OPFS directory per project (same tree); `navigator.storage.persist()` requested; warn that browser storage can be cleared → nudge to export |
+| App settings, recents | Tauri app config dir | IndexedDB (small KV) |
+| Caches (toolchains, OCCT, compiled sketches by hash) | App cache dir | Cache Storage / OPFS |
+| Open external folder | ✓ | File System Access API (Chromium only) |
+
+Rationale for OPFS over IndexedDB for projects: same folder semantics as desktop → one `Vfs` trait, one code path; IndexedDB kept for small KV only.
+
+### 8.5 Licensing implications
+
+| Component | License | Implication |
+|---|---|---|
+| OCCT | LGPL-2.1 + OCCT exception | Desktop: dynamic linking keeps app license free; ship OCCT source offer. Web: WASM is effectively static linking → we must allow relinking: publish the executor/glue sources and build scripts (satisfied if the app is open source, A1). ⚠ Not legal advice; confirm with counsel before closed-source distribution. |
+| LLVM/clang (toolchain) | Apache-2.0 w/ LLVM exception | Redistributable, including WASM build. |
+| picolibc | BSD-family | OK |
+| arduino-cli | GPL-3.0 | Desktop sidecar only, separate process, **downloaded on demand** (not bundled) from official releases with checksum. |
+| Arduino cores (avr, rp2040, esp32) used by arduino-cli | LGPL/GPL/Apache mix | Users' builds; we don't redistribute. |
+| Fast-mode HAL (`toolchain/`) | Ours, MIT, clean-room from public API docs | Must not copy ArduinoCore-API (LGPL) source; API names/signatures are interoperable interface. |
+| MicroPython | MIT | Bundle the WASM port. |
+| RP2040 bootrom | BSD-3 | Bundle. |
+| ESP32-C3 ROM | ⚠ Unverified redistribution terms | HLE by default. |
+| Part packs | In-house: **CC-BY-4.0** (art) / CC0 (electrical data, facts) | Datasheet values are facts; artwork drawn in-house. |
+| KiCad libraries | CC-BY-SA-4.0 with design exception | Optional separate import pack; share-alike applies to the pack, not projects. Kept out of the core pack. |
+| Fritzing parts | CC-BY-SA-3.0 | Not bundled (share-alike on art, and "other products" clean-room rule). |
+| Vendor SPICE models | Often restrictive | Never bundled; user-import only. |
+| Other products (BenchTwin, Wokwi, Tinkercad, Fritzing) | — | Clean-room policy: no code/asset/part copying; emulator authors work from vendor datasheets/ISA manuals; open-source emulators used only as black-box test oracles in CI, not as implementation references. |
+
+### 8.6 Import/export and sharing
+
+- Import: `.ltp`, folder, Arduino `.ino` (+ folder), `.hex/.elf/.uf2`, STEP/IGES/STL/URDF(zip), part packs (`.ltpack` = zip of parts).
+- Export: `.ltp`, STEP/STL/DXF/URDF/glTF, VCD traces, CSV operating point, firmware binaries.
+- **Shareable links without a server**: `https://<user>.github.io/<repo>/#p=<base64url(deflate(canonical project))>` using `CompressionStream`. Fragments never reach the server. Practical limit ~ 32 KB fragment ⚠ (browser-dependent); larger projects: `#url=<https URL>` loads any CORS-enabled file (e.g. a GitHub raw/Gist URL the user hosts). Links open read-only with "Save copy".
+- Library/board index on web: curated library bundle hosted with the Pages site (no runtime fetch from third-party hosts whose CORS headers we can't rely on ⚠).
+
+---
+
+## 9. Build and delivery
+
+### 9.1 Pipelines
+
+```mermaid
+flowchart LR
+  PR["pull_request"] --> CI["ci.yml"]
+  CI --> R1["cargo fmt/clippy/test (native, linux)"]
+  CI --> R2["wasm32 build check for all pure crates + wasm-bindgen-test (headless Chrome, Firefox)"]
+  CI --> R3["pnpm typecheck/lint/vitest + ts-rs drift check"]
+  CI --> R4["web build → Playwright e2e + perf budgets + size budgets"]
+  CI --> R5["golden traces + cross-target determinism hash"]
+  Main["push to main"] --> Pages["pages.yml: build wasm + web (base=/repo/) → upload-pages-artifact → deploy-pages"]
+  Tag["tag v*"] --> Rel["release.yml: tauri-action matrix (win, macOS arm64+x64, linux) → draft GitHub Release + updater latest.json"]
+  Manual["workflow_dispatch / OCCT or LLVM version bump"] --> Deps["deps-wasm.yml: build OCCT Emscripten module and clang-wasm bundle → versioned release assets with checksums"]
+```
+
+### 9.2 Details
+
+- **Heavy third-party WASM artifacts** (OCCT module, clang-wasm bundle) are built by `deps-wasm.yml` only when their pinned version changes and published as release assets; `pages.yml` downloads them by pinned version + SHA-256. This keeps normal CI under ~15 min.
+- **Native OCCT**: built from source by `occt-bridge`'s build script (CMake), cached with `actions/cache` keyed on `(OCCT version, target triple, compiler)` + `sccache`. First build ~30–45 min per platform ⚠.
+- **Rust caching**: `Swatinem/rust-cache`; **pnpm**: `actions/setup-node` with `cache: pnpm`; Playwright browsers cached by version.
+- **WASM build**: `cargo build -p sim-wasm --target wasm32-unknown-unknown --release` → `wasm-bindgen --target web` (CLI version pinned to the crate version, checked in CI) → `wasm-opt -O3` → brotli size check.
+- **GitHub Pages base path**: Vite `base` = `process.env.BASE_PATH ?? '/'`, set to `/${{ github.event.repository.name }}/` in `pages.yml` (or `/` for a custom domain/user site). All runtime asset URLs (parts, WASM, workers) built with `import.meta.env.BASE_URL` or `new URL('./x', import.meta.url)`. Hash routing only (no 404 rewrites needed). Service worker (offline cache via `vite-plugin-pwa`) scoped to the base path.
+- **COOP/COEP**: not used. Optional `coi-serviceworker` mode is **off by default** because it breaks cross-origin loads (`#url=` shares) and is not needed by the single-threaded design (ADR-015).
+- **Desktop**: `tauri-apps/tauri-action` matrix; Tauri updater with our own signing keypair (free), `latest.json` attached to GitHub Releases. OS code signing optional (A5): unsigned builds documented.
+- **Sidecars on desktop**: downloaded on first use into the app data dir (not `externalBin`), checksum-verified; macOS quarantine attribute handling ⚠ to verify with downloaded unsigned binaries.
+- **Versioning**: one SemVer for app (Cargo `workspace.package.version` = `package.json` version, enforced in CI), managed by release-please (changelog + tag). Project `format` integer and part `schema` integer versioned independently.
+
+---
+
+## 10. Testing strategy
+
+| Layer | What | Tooling |
+|---|---|---|
+| 10.1 Unit | Every crate; device models; HAL imports | `cargo test`, `vitest` |
+| 10.2 Property-based | Solver: KCL residual < 1e-9 on random resistor/source networks; superposition on linear circuits; Newton converges for random diode/LED/resistor graphs; union-find netlist equals brute-force; sketch solver satisfies constraints after solve; project round-trip `read(write(p)) == p`; migrations idempotent | `proptest` |
+| 10.3 Golden | Operating points for a circuit corpus (closed-form + cross-checked once against ngspice offline, values committed); diagnostics snapshots; canonical JSON output; CAD mass properties/volumes of a feature corpus (tolerance) | `insta` snapshots |
+| 10.4 Emulator conformance | AVR: per-instruction tests (flags, cycles) from the ISA manual; differential traces vs simavr/avr8js (black-box, CI-only). ARMv6-M: instruction tests + pico-sdk examples (blink, PWM, PIO, UART) with expected GPIO traces. RV32IMC: `riscv-arch-test` suite. Firmware corpus: Arduino examples (Blink, Fade, Button, AnalogReadSerial, Servo Sweep, Wire scanner) in **both modes** with expected pin/serial traces within tolerance (fast-mode timing ±5%) | `lt-cli test`, VCD diff |
+| 10.5 CAD | Native vs web executor: same OpProgram → volumes/areas equal within 1e-6 relative; STEP round-trip | `lt-cli`, Playwright |
+| 10.6 Determinism | Same project + stimuli → identical trace hash native vs `wasm32` (Node/wasm-bindgen-test) vs desktop-forced-WASM-backend; snapshot → restore → continue equals uninterrupted run | CI job "determinism" |
+| 10.7 WASM | Core crates under `wasm-bindgen-test` in headless Chrome + Firefox | `wasm-bindgen-test-runner` |
+| 10.8 E2E | Web: Playwright flows (place parts, wire, run Blink, see LED, diagnostics, save/reload OPFS, share link, STEP import). Desktop: `tauri-driver` WebDriver on Linux + Windows (macOS lacks a WKWebView driver ⚠ → manual smoke checklist) | Playwright, WebdriverIO |
+| 10.9 Performance | `criterion` microbenchmarks (solver, cores, sketch solve); browser RTF/frame-time benchmarks via Playwright traces; trend tracked with `github-action-benchmark`, fail PR on > 10% regression of tracked metrics; bundle size budgets | criterion, Playwright |
+| 10.10 Fuzz | Project/part JSON parsers, HEX/ELF/UF2 loaders, STEP import path (crash-only), Rhai sandbox limits | `cargo-fuzz` (nightly job) |
+
+---
+
+## 11. Roadmap
+
+### 11.1 Milestones
+
+| Milestone | Content | Acceptance criteria | Effort (ew) ⚠ ±40% |
+|---|---|---|---|
+| **M0 Vertical slice** | Uno + breadboard + LED + resistor + button + potentiometer; fast mode via clang (desktop sidecar, web clang-wasm) **and** MicroPython on Pico fast mode; DC solver (digital + MNA); 4 rules (LED overcurrent, pin overcurrent, floating input, short); serial monitor; circuit canvas (WebGL2); project save/load (folder + OPFS); undo/redo; both backends; CI to Pages + desktop artifacts | Blink/Button/AnalogReadSerial run on web and desktop with **identical trace hash**; LED without resistor → error within 100 ms of wiring; RTF budgets of §7.7 met for Uno fast mode; Pages deploy at `/<repo>/` works from a clean browser; installers build on 3 OSes | 30–40 |
+| **M1a Electronics** | Part library v1 (≥ 150 in-house parts, schema v1, pack tooling); accurate AVR; accurate RP2040 (incl. PIO); accurate ESP32-C3; ESP32 classic + C3 fast with Wi-Fi stubs/ESP-NOW; multi-board (pins, UART, ESP-NOW); all §5.4 rules; probes, OP view, power budget, battery life, thermal; snapshot/rewind; arduino-cli sidecar; flashing (STK500 serial, ESP via espflash/esptool-js, RP2040 UF2/PICOBOOT); user components (Rhai) | Firmware corpus passes in both modes; two ESP32 exchange ESP-NOW packets deterministically; Uno + Pico over UART; battery-life estimate within 10% of hand calculation for corpus cases; flash a real Uno from desktop and Chromium; user component with script budget overrun faults gracefully | 90–110 |
+| **M1b 3D / CAD / mechanics** | OCCT executor (native + web); sketch solver; all phase-1 features; parameters; timeline + rollback; assemblies + joints; gears/transmissions with speed/torque; 3D bench + flat layout; STEP/IGES import; STEP/STL/DXF export | Corpus of 30 reference parts regenerates identically native vs web; edit early feature → downstream regen without lost references on corpus; gearbox example reports correct output speed/torque; STEP round-trip volume error < 1e-6 | 100–120 |
+| **M1c Robots / drones** | URDF import/export; Rapier co-sim with servos/motors; collision checks (static, swept, self); drone and hexapod check/test modes | Imported reference URDF arm moves within limits under sketch control; collision detected in seeded interference cases; quad example: T/W, hover current, flight time within 10% of reference calc; hexapod tripod gait stable on flat ground | 40–60 |
+
+Total Phase 1 ≈ **260–330 ew** (≈ 1.3–1.6 years for 4–5 engineers). Order: M0 → M1a ∥ M1b (separate engineers) → M1c.
+
+### 11.2 M0 spikes (week 1–4, de-risk ⚠ items)
+
+1. wasmi resumable host calls + re-entrant ISR dispatch + fuel/back-edge instrumentation; measure Uno RTF native and web.
+2. clang-wasm bundle: size, cold/warm compile time of Blink + Servo library in the browser.
+3. OCCT Emscripten build of executor subset: size, fillet/boolean timings vs native.
+4. Cross-target determinism smoke test (libm, rapier `enhanced-determinism`).
+5. Tauri Channel binary throughput (frames at 60 Hz, 64 KB) on all three OS webviews; WebKitGTK WebGL2 frame time.
+
+### 11.3 Effort distribution (Phase 1, mid estimate)
+
+| Area | ew |
+|---|---|
+| sim-core, app-core, project-format | 25 |
+| circuit-solver + checks | 22 |
+| mcu-fast + HAL + toolchain bundles | 28 |
+| mcu-accurate (AVR 12, RP2040 23, ESP32-C3 15) | 50 |
+| devices + part library content | 28 |
+| CAD (solver, timeline, executor, naming, I/O) | 62 |
+| physics, robots, drones, hexapods | 30 |
+| frontend (viewports, panels, editor) | 40 |
+| CI/CD, testing infra, flashing | 15 |
+| **Total (mid of §11.1 range)** | **~300** |
+
+(Numbers are rough planning figures; re-estimate after M0.)
+
+### 11.4 Top technical risks
+
+| # | Risk | Likelihood / impact | Mitigation |
+|---|---|---|---|
+| R1 | OCCT WASM too big/slow or build breaks with Emscripten updates | M / H | Pin Emscripten; trim modules; lazy load; build in separate workflow; fallback: desktop-only CAD with web "view/import only" |
+| R2 | Topological naming breaks user models on edit | H / H | History-based refs + fingerprint fallback; explicit "reference lost" UX; regression corpus; avoid face-based refs in templates (prefer sketch/datum refs) |
+| R3 | RP2040 accurate too slow on web | H / M | Predecoded dispatch, PIO state-machine fast paths, idle-loop detection (WFI/WFE skip); clearly mark RTF; fast mode default for Pico |
+| R4 | Fast-mode fidelity gap | H / M | Register proxy shims, library compatibility list with CI corpus, compile-time detection of asm/timing code → suggest accurate mode |
+| R5 | Cross-target nondeterminism | M / M | Rules in §4.7, CI determinism job from M0 |
+| R6 | wasmi lacks needed resumability/re-entrancy | L–M / H | Spike in week 1; fallback Asyncify |
+| R7 | WebKitGTK (Linux desktop) rendering/perf issues | M / M | Early spike; allow running desktop with WASM backend + reduced effects; document |
+| R8 | Licensing missteps (LGPL in WASM, CC-BY-SA leakage, ROM images) | M / H | §8.5 policy, per-pack license field validated in CI, legal review before 1.0 |
+| R9 | Scope creep | H / H | Milestone gates; extension points only for roadmap items |
+| R10 | No code signing → poor desktop adoption | M / M | Budget for certificates before public 1.0; web app as zero-install path |
+
+### 11.5 Later roadmap: extension points only
+
+| Item | Extension point already in Phase 1 design |
+|---|---|
+| PCB (autorouter, DRC, Gerbers, KiCad export) | Netlist from `app-core`; `footprint`/`mpn` fields reserved in part schema; future `pcb` crate consumes netlist; schematic view as a new view over the same document |
+| Logic analyzer, scope, Bode, automatic sketch tests | `Trace` API + VCD; `TransientSolver`/AC trait in `circuit-solver`; `lt-cli test` headless runner with stimulus logs and assertions |
+| FEA, CAM/G-code, slicing | `occt-bridge` exports B-rep/tessellation + material props; pipeline plugins consume `ExportJob` |
+| FRC/FTC match tools, log viewer | Robot model + trace/replay format + physics world |
+| Guided course | Command log replay + UI overlay hooks (commands are scriptable) |
+| Rendering/animation, technical drawings | glTF export; OCCT HLR for 2D projections → DXF/SVG/PDF |
+| Version branches | Canonical diffable project folder; content-hashed snapshots of the tree |
+| BOM pricing | `mpn` fields; desktop CORS-free HTTP or user CSV on web |
+| Local MCP / automation | `Command`/`Query`/patch stream; `lt-cli` headless core |
+
+---
+
+## 12. Architecture Decision Records
+
+Format: Context → Decision → Alternatives → Consequences. Status of all: **Proposed**.
+
+**ADR-001 — One Rust core, two hosts.** *Context*: desktop-first, web build required. *Decision*: all simulation/document logic in pure Rust crates compiled to native (Tauri) and `wasm32-unknown-unknown` (worker); UI speaks only to `SimBackend`/`CadBackend`/`ToolchainBackend`/`PlatformServices`, implementation chosen by capability detection. *Alternatives*: WASM everywhere (desktop loses native serial/sidecars/perf); TS core (no reuse, weaker perf). *Consequences*: CI must build/test both targets; strict "no OS" rule in core crates.
+
+**ADR-002 — Document authority in Rust (`app-core`), UI holds a replica.** *Decision*: all mutations are `Command`s executed by `app-core`; UI applies `DocPatch`es; undo log lives in core. *Alternatives*: document in TS store (faster local edits, but no headless/automation path, duplicated validation). *Consequences*: drags use local previews + single command on drop; enables `lt-cli` and future MCP without UI.
+
+**ADR-003 — Fast mode = clang→wasm32 + in-house HAL + wasmi.** *Decision*: compile real C++ against our HAL; run in wasmi with fuel-based virtual time, resumable host calls, back-edge tick instrumentation; MicroPython as zero-compiler path. *Alternatives*: C++ subset interpreter/transpiler (incompatible with real code); browser WASM engine + wasmtime (faster but non-identical timing, needs Asyncify/JSPI). *Consequences*: needs a lazily loaded compiler on web; fidelity gap for register-level code (shims + accurate mode).
+
+**ADR-004 — Accurate mode: in-house interpreters for AVR, ARMv6-M/RP2040, RV32IMC/ESP32-C3; no Xtensa.** *Decision*: clean-room Rust cores, predecoded dispatch, batch-until-I/O; ESP32 classic fast mode only; Wi-Fi/ESP-NOW only in fast mode. *Alternatives*: wrap avr8js/rp2040js (JS, outside Rust core), QEMU/unicorn (GPL, not WASM-friendly). *Consequences*: ~50 ew; conformance suites mandatory.
+
+**ADR-005 — Hybrid DC circuit solver.** *Decision*: island partitioning; digital strength resolution for pure-digital islands; MNA + Newton + sparse LU (`faer`) otherwise; event-driven re-solve; two-state PWM; rule engine on results; `TransientSolver` trait reserved. *Alternatives*: full SPICE transient (ngspice) always on (too slow for interactive co-sim, convergence UX). *Consequences*: RC/inductive dynamics flagged, not simulated, in Phase 1.
+
+**ADR-006 — OCCT as CAD kernel behind a shared C++ executor.** *Decision*: Rust `cad-kernel` owns the timeline and emits an `OpProgram`; a C++ executor on OCCT runs it, linked via `cxx` on desktop and compiled with Emscripten into a dedicated worker on web. *Alternatives*: Truck (pure Rust, immature fillets/shell), opencascade.js direct from TS (logic in TS, no reuse with desktop), Rust on `wasm32-unknown-emscripten` linking OCCT (fragile). *Consequences*: the one non-Rust core component; LGPL obligations (§8.5); large lazy download on web.
+
+**ADR-007 — In-house sketch constraint solver.** *Decision*: graph decomposition + LM on `faer`, DOF/redundancy diagnostics. *Alternatives*: SolveSpace (GPL), PlaneGCS (LGPL, C++ coupling). *Consequences*: ~10 ew; full control over determinism and diagnostics.
+
+**ADR-008 — Rapier3d for dynamics and collisions; in-house kinematics.** *Decision*: Rapier with `enhanced-determinism`, parry3d for collision queries, `urdf-rs` for import. *Alternatives*: MuJoCo (better robotics fidelity, C/Emscripten), Avian (Bevy coupling). *Consequences*: robot fidelity "engineering-grade", not research-grade; MuJoCo possible later plugin.
+
+**ADR-009 — three.js on WebGL2 for all viewports, imperative, buffer-driven.** *Decision*: one GPU stack for 2D circuit canvas and 3D bench; sim state into textures/instance buffers per frame; WebGPU opt-in. *Alternatives*: PixiJS for 2D + three.js for 3D (two stacks); Babylon.js (heavier); wgpu-in-WASM (custom engine cost, WebGL2 fallback complexity). *Consequences*: one renderer team skill set; React not involved per frame.
+
+**ADR-010 — Single-threaded deterministic core per host; workers only for isolation of heavy subsystems.** *Decision*: all boards, solver, physics in one core worker/thread; CAD and toolchain in separate lazy workers. *Alternatives*: worker per board (needs SAB/Atomics for sync, nondeterministic). *Consequences*: CPU-bound by one core; acceptable for A4 sizes; revisit with WASM threads if COOP/COEP becomes available.
+
+**ADR-011 — Rhai for user component behaviors.** *Decision*: Rhai with op budgets, no I/O. *Alternatives*: JS in a worker (async, nondeterministic), Boa (JS, heavier, limits less mature ⚠), Lua/QuickJS (C deps on `wasm32-unknown-unknown`), user-compiled WASM (high authoring friction). *Consequences*: users learn a small JS-like language; revisit if community demands JS.
+
+**ADR-012 — Folder-based canonical JSON project; OPFS on web.** *Decision*: §8.1/§8.4. *Alternatives*: single binary file (not diffable), SQLite (not diffable, WASM size), IndexedDB blobs (no folder parity). *Consequences*: `Vfs` trait with three impls (native fs, OPFS, zip).
+
+**ADR-013 — In-house part library, explicit per-pack licenses.** *Decision*: core pack CC-BY-4.0/CC0 authored in-house; third-party CC-BY-SA packs optional and separate; no vendor SPICE models. *Consequences*: content effort (~25 ew within devices/parts) is real and recurring.
+
+**ADR-014 — Toolchains: desktop sidecars on demand; web clang-wasm lazy + precompiled + MicroPython.** *Decision*: desktop downloads clang, arduino-cli, espflash, picotool, clangd on first use; web lazily loads clang-wasm for fast mode, accepts uploaded hex/elf/uf2 for accurate mode; in-browser AVR/ARM/RISC-V compilation deferred. *Alternatives*: bundling all toolchains (huge installers, GPL bundling), cloud compile (forbidden). *Consequences*: first-build latency; offline after first download.
+
+**ADR-015 — No reliance on SharedArrayBuffer/COOP/COEP.** *Decision*: transferable buffer pools and message passing; service-worker COI optional and off. *Consequences*: no WASM threads; single-threaded core (ADR-010).
+
+**ADR-016 — Determinism rules.** *Decision*: picosecond `u64` time, `(time, seq)` ordering, ordered maps, seeded ChaCha RNG, `libm`, canonical NaNs, no clocks/threads in core; CI determinism job. *Consequences*: replay, rewind, golden tests and cross-target parity become possible; small perf cost of `libm`.
+
+**ADR-017 — Sans-IO flashing protocols.** *Decision*: STK500v1 and PICOBOOT implemented as pure Rust state machines over a byte-stream port provided by the platform (native serial/USB or WebSerial/WebUSB); ESP flashing reuses espflash (desktop) and esptool-js (web) because the protocol and stub loaders are large. *Consequences*: two ESP flashing implementations to test; acceptable.
