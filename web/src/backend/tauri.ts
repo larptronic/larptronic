@@ -1,0 +1,71 @@
+import { Channel, invoke } from '@tauri-apps/api/core';
+import type { SimBackend } from './api';
+import type { Action, Command, Project, RunReport } from './types';
+
+/** SimBackend over Tauri IPC: the core runs natively in the desktop process. */
+export class TauriBackend implements SimBackend {
+  private frameCb: (r: RunReport) => void = () => {};
+  private errorCb: (m: string) => void = () => {};
+
+  constructor() {
+    const frames = new Channel<string>();
+    frames.onmessage = (msg) => {
+      const data = JSON.parse(msg);
+      if ('error' in data) this.errorCb(data.error);
+      else this.frameCb(data);
+    };
+    invoke('subscribe', { frames });
+  }
+
+  private project(p: Promise<string>): Promise<Project> {
+    return p.then((json) => JSON.parse(json), (e) => Promise.reject(new Error(String(e))));
+  }
+  private fire(p: Promise<unknown>) {
+    p.catch((e) => this.errorCb(String(e)));
+  }
+
+  load(project: Project, firmware: Record<string, Uint8Array>) {
+    const fw = Object.fromEntries(Object.entries(firmware).map(([k, v]) => [k, Array.from(v)]));
+    return this.project(invoke('load', { project: JSON.stringify(project), firmware: fw }));
+  }
+  execute(cmd: Command) {
+    return this.project(invoke('execute', { cmd }));
+  }
+  undo() {
+    return this.project(invoke('history', { redo: false }));
+  }
+  redo() {
+    return this.project(invoke('history', { redo: true }));
+  }
+  play() {
+    this.fire(invoke('control', { op: 'play' }));
+  }
+  pause() {
+    this.fire(invoke('control', { op: 'pause' }));
+  }
+  reset() {
+    this.fire(invoke('control', { op: 'reset' }));
+  }
+  setSpeed(value: number) {
+    this.fire(invoke('control', { op: 'speed', value }));
+  }
+  inject(part: string, action: Action) {
+    this.fire(invoke('inject', { part, action }));
+  }
+  setFirmware(board: string, wasm: Uint8Array) {
+    this.fire(invoke('set_firmware', { board, wasm: Array.from(wasm) }));
+  }
+  async compile(source: string) {
+    try {
+      return new Uint8Array(await invoke<number[]>('compile', { source }));
+    } catch (e) {
+      throw new Error(String(e));
+    }
+  }
+  onFrame(cb: (r: RunReport) => void) {
+    this.frameCb = cb;
+  }
+  onError(cb: (message: string) => void) {
+    this.errorCb = cb;
+  }
+}

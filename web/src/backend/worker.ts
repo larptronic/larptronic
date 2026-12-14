@@ -78,6 +78,9 @@ onmessage = async (ev: MessageEvent<ToWorker>) => {
       case 'speed':
         speed = m.value;
         return;
+      case 'firmware':
+        firmware[m.board] = m.wasm;
+        return reset();
       case 'inject':
         sim?.inject(m.part, JSON.stringify(m.action));
         return frame();

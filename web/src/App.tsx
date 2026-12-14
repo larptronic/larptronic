@@ -110,6 +110,22 @@ export function App() {
     exec({ cmd: 'addPart', part: { id: `${kind}${n}`, kind, x: 380 + n * 10, y: 60 + n * 10 } });
   };
 
+  const [building, setBuilding] = useState(false);
+  const build = async () => {
+    const board = project?.parts.find((p) => p.kind === 'uno');
+    if (!backend?.compile || !board) return;
+    setBuilding(true);
+    try {
+      backend.setFirmware(board.id, await backend.compile(sketch));
+      setError('');
+      setTab('serial');
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBuilding(false);
+    }
+  };
+
   const sel = project?.parts.find((p) => p.id === selected);
   const serial = report ? Object.entries(report.serial).map(([b, t]) => (Object.keys(report.serial).length > 1 ? `[${b}] ` : '') + t).join('') : '';
 
@@ -185,8 +201,15 @@ export function App() {
               <button className={tab === 'serial' ? 'on' : ''} onClick={() => setTab('serial')}>Serial monitor</button>
               <button className={tab === 'sketch' ? 'on' : ''} onClick={() => setTab('sketch')}>Sketch</button>
             </div>
-            <pre data-testid={tab}>{tab === 'serial' ? serial : sketch || '(no sketch)'}</pre>
-            {tab === 'sketch' && <p className="muted">Web build runs precompiled firmware; in-browser compilation arrives with the clang-wasm toolchain.</p>}
+            {tab === 'sketch' && backend?.compile ? (
+              <>
+                <textarea className="code" spellCheck={false} value={sketch} onChange={(e) => setSketch(e.target.value)} aria-label="Sketch source" />
+                <button onClick={build} disabled={building}>{building ? 'Building…' : 'Build & run'}</button>
+              </>
+            ) : (
+              <pre data-testid={tab}>{tab === 'serial' ? serial : sketch || '(no sketch)'}</pre>
+            )}
+            {tab === 'sketch' && !backend?.compile && <p className="muted">Web build runs precompiled firmware; in-browser compilation arrives with the clang-wasm toolchain.</p>}
           </section>
         </aside>
       </main>

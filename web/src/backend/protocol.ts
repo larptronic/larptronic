@@ -6,7 +6,8 @@ export type ToWorker =
   | { id: number; type: 'undo' | 'redo' }
   | { type: 'play' | 'pause' | 'reset' }
   | { type: 'speed'; value: number }
-  | { type: 'inject'; part: string; action: Action };
+  | { type: 'inject'; part: string; action: Action }
+  | { type: 'firmware'; board: string; wasm: Uint8Array };
 
 export type FromWorker =
   | { type: 'reply'; id: number; project?: Project; error?: string }

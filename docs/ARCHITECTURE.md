@@ -788,11 +788,12 @@ Total Phase 1 ≈ **203–263 ew** → **≈ 1.8–2.3 years** for 2–3 enginee
 M0 in progress. Done and tested:
 - `sim-core` (virtual time, trace hash), `circuit-solver` (Newton nodal DC solver), `mcu-fast` (sketch.wasm in wasmi with resumable I/O traps and fuel-based time and preemption: **spike 1 validated** with wasmi 2.0.6; needs the `auto-dispatch` feature or debug builds overflow the stack), `app-core` (project, commands, undo/redo, netlist, simulator, checks), `sim-wasm`, `lt` CLI.
 - Clean-room fast-mode HAL (`toolchain/`), 4 example projects, acceptance tests, native-vs-wasm32 determinism check (identical reports on every example).
+- Desktop app (`src-tauri`, Tauri 2): same core linked natively, commands over `invoke`, frames over a `Channel` from a pacing thread; "Build & run" compiles the sketch with the system clang (sidecar path). Verified running under Xvfb on Linux; release workflow (tauri-action, unsigned) not yet exercised.
 - Web app (Vite + React + three.js, core in a Web Worker): run/pause/speed, serial monitor, live diagnostics, button press on canvas, drag/wire/add/delete parts, inspector, undo/redo; Playwright e2e; CI and GitHub Pages workflows.
 
 Deviations from the design, on purpose for M0: no separate `project-format`/`part-library` crates yet (format in `app-core`, built-in part kinds hard-coded); checks live in `app-core`; dense solver without island partitioning; one PWM pin per circuit in the two-state solve; no interrupts in fast mode; no serial input; web firmware is precompiled (in-browser clang not yet).
 
-Not started in M0: `src-tauri` desktop app and its backend, in-browser compiler, MicroPython, OPFS persistence/save-load in the UI, perf budgets in CI.
+Not started in M0: toolchain download on demand (desktop uses the system clang), in-browser compiler, MicroPython, OPFS persistence/save-load in the UI, perf budgets in CI.
 
 ### 11.2 M0 spikes (week 1–4, de-risk ⚠ items)
 

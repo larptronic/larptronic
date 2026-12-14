@@ -11,3 +11,6 @@ web/test-results/
 web/playwright-report/
 
 web/node_modules/
+
+# tauri
+src-tauri/gen/

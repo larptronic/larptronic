@@ -24,5 +24,14 @@ cargo run -p lt-cli --bin lt -- run examples/button --for 2s
 ./scripts/build-web.sh && cd web && pnpm install && pnpm dev
 ```
 
+Desktop app (needs the Tauri Linux libraries on Linux, see `.github/workflows/release.yml`):
+
+```bash
+TAURI_APP_PATH=$PWD/src-tauri pnpm --dir web tauri dev
+```
+
+The desktop "Build & run" button compiles sketches with the system `clang++` (wasm32 target + `lld`);
+set `LT_CLANG` to use another compiler. Downloading the toolchain on demand comes later (ADR-014).
+
 Example projects live in `examples/<name>/` (`project.json`, `firmware/<board>/sketch.ino`,
 optional `stimuli/default.json`).

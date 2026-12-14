@@ -13,6 +13,10 @@ export interface SimBackend {
   reset(): void;
   setSpeed(realTimeFactor: number): void;
   inject(part: string, action: Action): void;
+  /** Replaces one board's firmware and restarts the simulation. */
+  setFirmware(board: string, wasm: Uint8Array): void;
+  /** Compiles a sketch to fast-mode wasm. Only where a toolchain exists (desktop sidecar). */
+  compile?(source: string): Promise<Uint8Array>;
   onFrame(cb: (r: RunReport) => void): void;
   onError(cb: (message: string) => void): void;
 }
@@ -30,7 +34,10 @@ export function capabilities(): Capabilities {
 }
 
 export async function createBackend(): Promise<SimBackend> {
-  // shortcut: the Tauri backend lands with src-tauri; until then every host uses the worker.
+  if (capabilities().tauri) {
+    const { TauriBackend } = await import('./tauri');
+    return new TauriBackend();
+  }
   const { WasmBackend } = await import('./wasm');
   return new WasmBackend();
 }

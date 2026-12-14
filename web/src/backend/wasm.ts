@@ -61,6 +61,9 @@ export class WasmBackend implements SimBackend {
   inject(part: string, action: Action) {
     this.worker.postMessage({ type: 'inject', part, action } satisfies ToWorker);
   }
+  setFirmware(board: string, wasm: Uint8Array) {
+    this.worker.postMessage({ type: 'firmware', board, wasm } satisfies ToWorker);
+  }
   onFrame(cb: (r: RunReport) => void) {
     this.frameCb = cb;
   }

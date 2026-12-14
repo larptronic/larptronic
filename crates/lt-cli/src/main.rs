@@ -7,7 +7,7 @@ use app_core::{Project, Simulator, Stimulus};
 use sim_core::PS_PER_MS;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
 use std::time::Instant;
 
 fn main() -> ExitCode {
@@ -33,61 +33,12 @@ fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
         .map(String::as_str)
 }
 
-fn toolchain_dir() -> PathBuf {
-    std::env::var_os("LT_TOOLCHAIN")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../toolchain"))
-}
-
-/// Compiles a sketch to fast-mode wasm with the host clang (desktop sidecar path, ADR-014).
-fn build_sketch(src: &Path, out: &Path) -> Result<(), String> {
-    let tc = toolchain_dir();
-    if let Some(dir) = out.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    }
-    // Write to a per-process temp file, then rename: concurrent runs never read a half-written module.
-    let tmp = out.with_extension(format!("{}.tmp", std::process::id()));
-    // shortcut: no Arduino prototype generation; functions must be declared before use.
-    let status = Command::new(std::env::var("LT_CLANG").unwrap_or_else(|_| "clang++".into()))
-        .args([
-            "--target=wasm32",
-            "-O2",
-            "-std=c++17",
-            "-ffreestanding",
-            "-nostdlib",
-            "-fno-exceptions",
-            "-fno-rtti",
-        ])
-        .arg("-I")
-        .arg(tc.join("include"))
-        .args(["-include", "Arduino.h", "-x", "c++"])
-        .arg(src)
-        .args(["-x", "none"])
-        .arg(tc.join("runtime/arduino.cpp"))
-        .args([
-            "-Wl,--no-entry",
-            "-Wl,--export=setup",
-            "-Wl,--export=loop",
-            "-Wl,--export-if-defined=__wasm_call_ctors",
-            "-Wl,--strip-all",
-            "-o",
-        ])
-        .arg(&tmp)
-        .status()
-        .map_err(|e| format!("cannot start clang++ (set LT_CLANG): {e}"))?;
-    if !status.success() {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(format!("compiling {} failed", src.display()));
-    }
-    std::fs::rename(&tmp, out).map_err(|e| format!("{}: {e}", out.display()))
-}
-
 fn build_cmd(args: &[String]) -> Result<(), String> {
     let src = Path::new(args.first().ok_or("missing sketch path")?);
     let out = flag(args, "-o")
         .map(PathBuf::from)
         .unwrap_or_else(|| src.with_extension("wasm"));
-    build_sketch(src, &out)?;
+    lt_cli::build_sketch(&lt_cli::dev_toolchain_dir(), src, &out)?;
     println!("{}", out.display());
     Ok(())
 }
@@ -129,7 +80,7 @@ fn run_cmd(args: &[String]) -> Result<(), String> {
         let src = dir.join("firmware").join(&part.id).join("sketch.ino");
         if src.exists() {
             let out = dir.join(".build").join(format!("{}.wasm", part.id));
-            build_sketch(&src, &out)?;
+            lt_cli::build_sketch(&lt_cli::dev_toolchain_dir(), &src, &out)?;
             firmware.insert(
                 part.id.clone(),
                 std::fs::read(&out).map_err(|e| e.to_string())?,
