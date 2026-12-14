@@ -1,6 +1,6 @@
 # Workbench Architecture (Phase 1)
 
-Status: **Draft v0.1**, 2026-12-14. Owner: architecture. No implementation code exists yet.
+Status: **Draft v0.2**, 2026-12-14 (v0.2: A1–A3 and toolchain question answered, scope and estimates updated). Owner: architecture. No implementation code exists yet.
 Scope: desktop-first (Tauri) electronics + mechanics/robotics simulation and design workbench, also shipped as a static web app on GitHub Pages. Everything runs client-side.
 
 Reading guide: §1 frames the problem, §2–§9 are the design, §10–§11 cover verification and delivery plan, §12 collects the Architecture Decision Records (ADRs). Items marked **⚠ Unverified** are claims I am not certain of; each one has an owner task in the M0 spike list (§11.2).
@@ -13,9 +13,9 @@ Reading guide: §1 frames the problem, §2–§9 are the design, §10–§11 cov
 
 | # | Assumption | Impact if wrong |
 |---|---|---|
-| A1 | The application itself is open source under a permissive or weak-copyleft license (MIT/Apache-2.0 for code). | Changes how we may ship OCCT (LGPL-2.1) inside WASM and GPL sidecars; see §8.5. |
-| A2 | Team ≈ 4–5 engineers: 2 Rust/simulation, 1 geometry/CAD, 1–2 frontend. Estimates in §11 are in engineer-weeks (ew). | Linear scaling of calendar time. |
-| A3 | Phase 1 boards: Arduino Uno/Nano/Mega (AVR), Raspberry Pi Pico (RP2040), ESP32-C3 (RISC-V), ESP32 classic (Xtensa) **fast mode only**. | Xtensa accurate emulation would add ≥ 30 ew and high risk (§4.6). |
+| A1 | **Confirmed:** the application is open source, MIT/Apache-2.0 dual license. | Changes how we may ship OCCT (LGPL-2.1) inside WASM and GPL sidecars; see §8.5. |
+| A2 | **Confirmed:** team of 2–3 engineers (≈ 2.5 FTE, ≈ 115 productive ew/year). Estimates in §11 are in engineer-weeks (ew). | Calendar in §11.1; work is mostly sequential, little parallelism between M1a and M1b. |
+| A3 | **Confirmed priority:** Phase 1 boards are Arduino Uno/Nano/Mega (AVR, fast + accurate) and ESP32 classic (Xtensa, **fast mode only**). RP2040 and ESP32-C3 accurate emulation move to Phase 2; their design (§4.4) is kept so the `Device` contract already fits them. | Xtensa accurate emulation would add ≥ 30 ew and high risk, so ESP32 fidelity rests entirely on fast mode (§4.3, R3). |
 | A4 | Circuits of interest are hobby/education scale: ≤ 2 000 parts, ≤ 5 000 nets, ≤ 8 boards per project. | Solver and render budgets in §7.7 are sized for this. |
 | A5 | Code signing certificates (Apple Developer ID, Windows EV/OV) are not available at first. Unsigned desktop builds are acceptable for early releases. | Gatekeeper/SmartScreen warnings; macOS auto-update UX degraded. |
 | A6 | Primary browsers: Chromium-based (full features), Firefox and Safari (no WebSerial/WebUSB → no flashing, download firmware instead). | Capability matrix §2.3. |
@@ -25,17 +25,17 @@ Reading guide: §1 frames the problem, §2–§9 are the design, §10–§11 cov
 
 1. **OCCT in WASM**: bundle size (est. 10–30 MB), build complexity, Emscripten toolchain drift. ⚠ Unverified size for our trimmed module set.
 2. **Topological naming** in the parametric CAD timeline (the classic FreeCAD problem).
-3. **RP2040 PIO + dual-core accuracy/performance** in WASM (likely < 1× real time in accurate mode).
+3. **ESP32 fast-mode fidelity**: it is the only ESP32 path in Phase 1, so FreeRTOS tasks, dual-core semantics and Wi-Fi APIs must be modeled at API level (§4.3).
 4. **Fast-mode fidelity gap**: sketches/libraries that poke registers directly (FastLED, IRremote, `PORTB |=`).
 5. **Cross-target determinism** (native vs WASM): floating point transcendental functions, map ordering, NaN bits.
 6. **Scope**: Phase 1 as specified is ~250–330 ew (§11.3). It is a multi-year program for the assumed team.
 
-### 1.3 Questions (none blocking; answers refine estimates)
+### 1.3 Resolved questions (2026-12-14)
 
-1. Is the app open source, and under which license? (A1)
-2. Team size and target calendar date for Phase 1a? (A2)
-3. Which boards matter most if A3 must be cut further? (e.g. drop RP2040 accurate to 1b)
-4. Is a ~30–60 MB lazily downloaded in-browser compiler acceptable on web, or should web fast mode be MicroPython + precompiled examples only in M0?
+1. License: MIT/Apache-2.0 open source → OCCT LGPL obligations in WASM are met by publishing sources and build scripts (§8.5).
+2. Team: 2–3 engineers → Phase 1 ≈ 2.0–2.6 years (§11.1); a descoping option is listed there.
+3. Boards: AVR + ESP32 classic first; RP2040 and ESP32-C3 accurate deferred to Phase 2.
+4. Web toolchain: a lazily downloaded in-browser compiler (≤ 60 MB brotli, cached) is acceptable → C++ fast mode on web from M0.
 
 ---
 
@@ -121,7 +121,7 @@ Detection: `const isTauri = '__TAURI_INTERNALS__' in globalThis;` Desktop may al
 | Capability | Desktop (Tauri) | Web (Chromium) | Web (Firefox/Safari) | Fallback |
 |---|---|---|---|---|
 | Serial (monitor, flash AVR/ESP) | `serialport` crate | WebSerial | ✗ | Download `.hex/.bin`, instructions |
-| USB (RP2040 PICOBOOT) | `rusb`/picotool sidecar | WebUSB | ✗ | Download `.uf2`; drag to drive |
+| USB (RP2040 PICOBOOT, **Phase 2**) | `rusb`/picotool sidecar | WebUSB | ✗ | Download `.uf2`; drag to drive |
 | UF2 mass-storage copy | fs write to mounted drive | File System Access API (directory picker) | ✗ | Download |
 | Compile C/C++ (fast mode) | clang sidecar | clang-wasm worker (lazy) | same | Precompiled examples |
 | Compile for real MCU (accurate/flash) | arduino-cli sidecar | ✗ in Phase 1 (upload hex/elf/uf2) | ✗ | Precompiled examples |
@@ -154,7 +154,7 @@ Detection: `const isTauri = '__TAURI_INTERNALS__' in globalThis;` Desktop may al
 │  ├─ project-format/         # on-disk format, canonical JSON, migrations, zip/URL codecs
 │  ├─ app-core/               # document model, Command/Query/Patch, undo log, netlist compile, orchestration
 │  ├─ script-host/            # Rhai sandbox for user component behaviors
-│  ├─ flash-proto/            # sans-IO STK500v1, PICOBOOT; ESP via espflash (desktop) / esptool-js (web)
+│  ├─ flash-proto/            # sans-IO STK500v1 (PICOBOOT in Phase 2); ESP via espflash (desktop) / esptool-js (web)
 │  ├─ sim-wasm/               # wasm-bindgen facade = core worker entry
 │  └─ lt-cli/                 # headless runner: tests, golden traces, later MCP/automation host
 ├─ src-tauri/                 # Tauri app: native backend, platform services, sidecar manager
@@ -258,9 +258,9 @@ Kinematics: **`urdf-rs`** (parse) + in-house FK/IK (DLS Jacobian IK, analytic 3-
 | Family | Options | Pick |
 |---|---|---|
 | AVR (ATmega328P/2560) | simavr (GPL-3, C), avr8js (MIT, TS), in-house Rust | **In-house Rust** (~130 instructions; peripherals: GPIO, timers 0/1/2, USART, TWI, SPI, ADC, EEPROM, watchdog). avr8js/simavr used only as black-box differential oracles in CI. |
-| RP2040 | rp2040js (MIT, TS), unicorn (GPL-2), in-house | **In-house ARMv6-M interpreter + RP2040 peripherals** (SIO, GPIO, timers, UART, I²C, SPI, PWM, ADC, DMA, **PIO**). Boot ROM: Raspberry Pi's BSD-3 bootrom image. |
-| ESP32-C3 (RV32IMC) | QEMU-Espressif (GPL-2), in-house | **In-house RV32IMC core + peripherals**; ROM functions high-level emulated (HLE) unless ROM image license allows redistribution ⚠ Unverified. Wi-Fi/ESP-NOW **not** in accurate mode (closed blob talks to undocumented MAC). |
-| ESP32 classic (Xtensa LX6) | QEMU-Espressif only | **Fast mode only** in Phase 1. |
+| RP2040 (**Phase 2**) | rp2040js (MIT, TS), unicorn (GPL-2), in-house | **In-house ARMv6-M interpreter + RP2040 peripherals** (SIO, GPIO, timers, UART, I²C, SPI, PWM, ADC, DMA, **PIO**). Boot ROM: Raspberry Pi's BSD-3 bootrom image. |
+| ESP32-C3 (RV32IMC, **Phase 2**) | QEMU-Espressif (GPL-2), in-house | **In-house RV32IMC core + peripherals**; ROM functions high-level emulated (HLE) unless ROM image license allows redistribution ⚠ Unverified. Wi-Fi/ESP-NOW **not** in accurate mode (closed blob talks to undocumented MAC). |
+| ESP32 classic (Xtensa LX6) | QEMU-Espressif only | **Fast mode only** in Phase 1 (priority board, see §4.3 ESP32 profile). |
 
 **Other picks**
 
@@ -350,24 +350,30 @@ Verdict: **sound idea, but "without a full toolchain" is the wrong framing**. Re
 
 Design:
 
-- `toolchain/` provides clean-room, MIT-licensed headers and runtime: `Arduino.h` (digital/analog/time/Serial/attachInterrupt/tone/…), `Wire`, `SPI`, `Servo`, `EEPROM`, ESP32 subset (`WiFi` stubs, `esp_now`, `ledc`, `esp_sleep`), RP2040 subset. Popular **libraries are compiled from their own source** against this HAL when they only use the Arduino API (license of each library stays with the user's build, not with us).
+- `toolchain/` provides clean-room, MIT-licensed headers and runtime: `Arduino.h` (digital/analog/time/Serial/attachInterrupt/tone/…), `Wire`, `SPI`, `Servo`, `EEPROM`, ESP32 subset (`WiFi`, `esp_now`, `ledc`, `esp_sleep`, FreeRTOS API), RP2040 subset in Phase 2. Popular **libraries are compiled from their own source** against this HAL when they only use the Arduino API (license of each library stays with the user's build, not with us).
 - Register shims: `PORTB`, `DDRB`, `PINB` etc. are defined as proxy objects whose `operator|=`, `&=`, `=` call HAL imports. This covers common direct-port code. Timing-critical bit-banging (WS2812 assembly, IR timing) is detected at compile time (inline `asm`, known library list) and the UI recommends accurate mode.
 - Execution: sketch compiled with `-O2 --target=wasm32 -nostdlib` + small libc (picolibc, BSD) → module imports `hal.*`. A post-link pass (Binaryen) inserts `hal.tick(n)` at loop back-edges and function entries with the static op count of the preceding block.
-- `hal.tick(n)` advances the board's virtual CPU time by `n × cycles_per_op(board)` (calibrated per board against the accurate emulator on a benchmark corpus). `delay()`, `millis()`, `micros()` read/advance virtual time.
+- `hal.tick(n)` advances the board's virtual CPU time by `n × cycles_per_op(board)`. AVR boards are calibrated against the accurate emulator on a benchmark corpus; **ESP32 has no accurate emulator, so it is calibrated once against real-hardware `micros()` measurements** of the same corpus (results committed as data). `delay()`, `millis()`, `micros()` read/advance virtual time.
 - **Yielding**: wasmi **resumable calls**: when a host import decides the board must yield (delay, time slice exhausted, blocking `Serial.read`), it returns a resumable host trap; the board's `Device` impl resumes it when the scheduler next dispatches the board. ⚠ Unverified: exact wasmi API for resumable host traps in the version we pin; fallback is Binaryen Asyncify (+~30–50% code size).
 - **Interrupts**: pending ISRs (pin edge, timer) are dispatched inside `hal.tick`: the host calls the exported `__isr_dispatch(n)` re-entrantly on top of the current stack, mirroring hardware semantics. ⚠ Verify wasmi re-entrancy from a host function in M0.
 - Performance target: ≥ 10× real time for a 16 MHz Uno sketch on desktop, ≥ 3× on web (wasmi is an interpreter running inside WASM on web). `delay()`-heavy sketches run far faster because idle time is skipped. ⚠ Must be benchmarked in M0.
 - Rejected engine alternative: browser-native WASM + wasmtime on desktop. Faster, but two engines → divergent fuel/timing semantics and no cross-target determinism.
 
+**ESP32 classic fast-mode profile** (the only ESP32 path in Phase 1):
+- **FreeRTOS subset** (`xTaskCreate[PinnedToCore]`, `vTaskDelay`, queues, semaphores, mutexes, event groups, software timers, task notifications): each task is a separate pending wasmi resumable call on the same instance. Each task gets its own shadow-stack region in linear memory (sized from `xTaskCreate`'s stack argument); the host saves/restores the `__stack_pointer` global on every switch. Scheduling follows FreeRTOS rules (fixed priority, round-robin time slice of 1 tick = 1 ms) with two deterministic run queues for core 0/1, interleaved per quantum. ⚠ Verify that wasmi allows several suspended resumable calls on one store (M0 spike 1); fallback: Asyncify with one stack buffer per task.
+- **Wi-Fi model**: `WiFi.begin` joins a virtual access point (configurable delay/failure); a virtual LAN carries UDP/TCP between simulated boards at message level; `HTTPClient` goes through a host gateway (desktop: real HTTP via Rust, CORS-free; web: CORS-enabled endpoints only); `WebServer` sketches are reachable from a built-in request panel. Packet timing comes from a simple PHY-rate + latency model.
+- ESP-NOW, `ledc` PWM, ADC (with the ESP32's nonlinearity from part data), touch pins, `esp_sleep` power states, `Preferences`/NVS backed by a per-board virtual flash file.
+- MicroPython's WASM port runs with an ESP32 board profile (`machine.Pin`, `PWM`, `ADC`, `I2C`, `network` subset) as the zero-compiler path.
+
 ### 4.4 Accurate mode (hypothesis H2) — evaluation and design
 
-Verdict: **right for AVR, feasible for RP2040 and ESP32-C3, wrong for ESP32 classic (Xtensa) in Phase 1.**
+Verdict: **right for AVR (Phase 1); feasible for RP2040 and ESP32-C3 (deferred to Phase 2 per A3); wrong for ESP32 classic (Xtensa).**
 
 | Target | Clock | Expected RTF native / web ⚠ estimates | Notes |
 |---|---|---|---|
 | ATmega328P | 16 MHz | 10–30× / 3–10× | Straightforward; reference: datasheet + AVR Instruction Set Manual |
-| RP2040 | 125 MHz × 2 cores | 0.5–2× / 0.2–0.8× | PIO is the long pole; cores interleaved per quantum (e.g. 64 instructions) |
-| ESP32-C3 | 160 MHz | 0.5–2× / 0.2–1× | ROM HLE; no Wi-Fi |
+| RP2040 (Phase 2) | 125 MHz × 2 cores | 0.5–2× / 0.2–0.8× | PIO is the long pole; cores interleaved per quantum (e.g. 64 instructions) |
+| ESP32-C3 (Phase 2) | 160 MHz | 0.5–2× / 0.2–1× | ROM HLE; no Wi-Fi |
 | ESP32 (Xtensa) | 240 MHz × 2 | — | Out of scope (would need QEMU-level work; GPL) |
 
 Design rules:
@@ -398,7 +404,7 @@ Sound, with constraints:
 ### 4.7 Determinism, snapshot and replay
 
 - Requirements (enforced by lint/review + tests §10.6): no `HashMap` iteration in sim paths (`BTreeMap`/`IndexMap`), seeded `rand_chacha`, `libm` for transcendental math, canonicalized NaNs at boundaries, no `f32` FMA, no wall-clock, no threads in core.
-- **Snapshot**: every `Device` serializes to `postcard`; a snapshot = document hash + all device states + scheduler queue + net state. Target size: < 1 MB for typical projects (RP2040 RAM 264 KB dominates).
+- **Snapshot**: every `Device` serializes to `postcard`; a snapshot = document hash + all device states + scheduler queue + net state. Target size: < 4 MB for typical projects (fast-mode ESP32 linear memory dominates; snapshots store only touched pages).
 - **Input log**: every external stimulus (button press, slider move, serial input, fault injection) is recorded as `(SimTime, StimulusCommand)`.
 - **Replay/rewind**: keyframe snapshots every 1 s virtual (ring buffer, memory-capped), seek = restore nearest keyframe + replay log. Replays are bit-identical across native and web (CI-tested).
 - **Trace**: per-net value change recording on demand → VCD export (extension point for logic analyzer/scope, §11.5).
@@ -696,8 +702,8 @@ Rationale for OPFS over IndexedDB for projects: same folder semantics as desktop
 | Arduino cores (avr, rp2040, esp32) used by arduino-cli | LGPL/GPL/Apache mix | Users' builds; we don't redistribute. |
 | Fast-mode HAL (`toolchain/`) | Ours, MIT, clean-room from public API docs | Must not copy ArduinoCore-API (LGPL) source; API names/signatures are interoperable interface. |
 | MicroPython | MIT | Bundle the WASM port. |
-| RP2040 bootrom | BSD-3 | Bundle. |
-| ESP32-C3 ROM | ⚠ Unverified redistribution terms | HLE by default. |
+| RP2040 bootrom (Phase 2) | BSD-3 | Bundle. |
+| ESP32-C3 ROM (Phase 2) | ⚠ Unverified redistribution terms | HLE by default. |
 | Part packs | In-house: **CC-BY-4.0** (art) / CC0 (electrical data, facts) | Datasheet values are facts; artwork drawn in-house. |
 | KiCad libraries | CC-BY-SA-4.0 with design exception | Optional separate import pack; share-alike applies to the pack, not projects. Kept out of the core pack. |
 | Fritzing parts | CC-BY-SA-3.0 | Not bundled (share-alike on art, and "other products" clean-room rule). |
@@ -751,7 +757,7 @@ flowchart LR
 | 10.1 Unit | Every crate; device models; HAL imports | `cargo test`, `vitest` |
 | 10.2 Property-based | Solver: KCL residual < 1e-9 on random resistor/source networks; superposition on linear circuits; Newton converges for random diode/LED/resistor graphs; union-find netlist equals brute-force; sketch solver satisfies constraints after solve; project round-trip `read(write(p)) == p`; migrations idempotent | `proptest` |
 | 10.3 Golden | Operating points for a circuit corpus (closed-form + cross-checked once against ngspice offline, values committed); diagnostics snapshots; canonical JSON output; CAD mass properties/volumes of a feature corpus (tolerance) | `insta` snapshots |
-| 10.4 Emulator conformance | AVR: per-instruction tests (flags, cycles) from the ISA manual; differential traces vs simavr/avr8js (black-box, CI-only). ARMv6-M: instruction tests + pico-sdk examples (blink, PWM, PIO, UART) with expected GPIO traces. RV32IMC: `riscv-arch-test` suite. Firmware corpus: Arduino examples (Blink, Fade, Button, AnalogReadSerial, Servo Sweep, Wire scanner) in **both modes** with expected pin/serial traces within tolerance (fast-mode timing ±5%) | `lt-cli test`, VCD diff |
+| 10.4 Emulator conformance | AVR: per-instruction tests (flags, cycles) from the ISA manual; differential traces vs simavr/avr8js (black-box, CI-only). ESP32 fast mode: FreeRTOS corpus (task priorities, queues, two-core pinning) with expected scheduling traces, ESP-NOW/UDP multi-board examples, timing vs real-hardware calibration data. Phase 2: ARMv6-M/pico-sdk examples and `riscv-arch-test`. Firmware corpus: Arduino examples (Blink, Fade, Button, AnalogReadSerial, Servo Sweep, Wire scanner) in **both modes** with expected pin/serial traces within tolerance (fast-mode timing ±5%) | `lt-cli test`, VCD diff |
 | 10.5 CAD | Native vs web executor: same OpProgram → volumes/areas equal within 1e-6 relative; STEP round-trip | `lt-cli`, Playwright |
 | 10.6 Determinism | Same project + stimuli → identical trace hash native vs `wasm32` (Node/wasm-bindgen-test) vs desktop-forced-WASM-backend; snapshot → restore → continue equals uninterrupted run | CI job "determinism" |
 | 10.7 WASM | Core crates under `wasm-bindgen-test` in headless Chrome + Firefox | `wasm-bindgen-test-runner` |
@@ -767,12 +773,14 @@ flowchart LR
 
 | Milestone | Content | Acceptance criteria | Effort (ew) ⚠ ±40% |
 |---|---|---|---|
-| **M0 Vertical slice** | Uno + breadboard + LED + resistor + button + potentiometer; fast mode via clang (desktop sidecar, web clang-wasm) **and** MicroPython on Pico fast mode; DC solver (digital + MNA); 4 rules (LED overcurrent, pin overcurrent, floating input, short); serial monitor; circuit canvas (WebGL2); project save/load (folder + OPFS); undo/redo; both backends; CI to Pages + desktop artifacts | Blink/Button/AnalogReadSerial run on web and desktop with **identical trace hash**; LED without resistor → error within 100 ms of wiring; RTF budgets of §7.7 met for Uno fast mode; Pages deploy at `/<repo>/` works from a clean browser; installers build on 3 OSes | 30–40 |
-| **M1a Electronics** | Part library v1 (≥ 150 in-house parts, schema v1, pack tooling); accurate AVR; accurate RP2040 (incl. PIO); accurate ESP32-C3; ESP32 classic + C3 fast with Wi-Fi stubs/ESP-NOW; multi-board (pins, UART, ESP-NOW); all §5.4 rules; probes, OP view, power budget, battery life, thermal; snapshot/rewind; arduino-cli sidecar; flashing (STK500 serial, ESP via espflash/esptool-js, RP2040 UF2/PICOBOOT); user components (Rhai) | Firmware corpus passes in both modes; two ESP32 exchange ESP-NOW packets deterministically; Uno + Pico over UART; battery-life estimate within 10% of hand calculation for corpus cases; flash a real Uno from desktop and Chromium; user component with script budget overrun faults gracefully | 90–110 |
+| **M0 Vertical slice** | Uno + breadboard + LED + resistor + button + potentiometer; fast mode via clang (desktop sidecar, web clang-wasm) **and** MicroPython on ESP32 fast mode; DC solver (digital + MNA); 4 rules (LED overcurrent, pin overcurrent, floating input, short); serial monitor; circuit canvas (WebGL2); project save/load (folder + OPFS); undo/redo; both backends; CI to Pages + desktop artifacts | Blink/Button/AnalogReadSerial run on web and desktop with **identical trace hash**; LED without resistor → error within 100 ms of wiring; RTF budgets of §7.7 met for Uno fast mode; Pages deploy at `/<repo>/` works from a clean browser; installers build on 3 OSes | 30–40 |
+| **M1a Electronics** | Part library v1 (≥ 150 in-house parts, schema v1, pack tooling); accurate AVR; ESP32 classic fast mode with FreeRTOS subset, Wi-Fi model and ESP-NOW; multi-board (pins, UART, ESP-NOW); all §5.4 rules; probes, OP view, power budget, battery life, thermal; snapshot/rewind; arduino-cli sidecar; flashing (STK500 serial, ESP via espflash/esptool-js); user components (Rhai) | Firmware corpus passes in both modes; two ESP32 exchange ESP-NOW packets deterministically; Uno + ESP32 over UART; FreeRTOS corpus matches expected scheduling traces; flash a real ESP32 from desktop and Chromium; battery-life estimate within 10% of hand calculation for corpus cases; flash a real Uno from desktop and Chromium; user component with script budget overrun faults gracefully | 65–80 |
 | **M1b 3D / CAD / mechanics** | OCCT executor (native + web); sketch solver; all phase-1 features; parameters; timeline + rollback; assemblies + joints; gears/transmissions with speed/torque; 3D bench + flat layout; STEP/IGES import; STEP/STL/DXF export | Corpus of 30 reference parts regenerates identically native vs web; edit early feature → downstream regen without lost references on corpus; gearbox example reports correct output speed/torque; STEP round-trip volume error < 1e-6 | 100–120 |
 | **M1c Robots / drones** | URDF import/export; Rapier co-sim with servos/motors; collision checks (static, swept, self); drone and hexapod check/test modes | Imported reference URDF arm moves within limits under sketch control; collision detected in seeded interference cases; quad example: T/W, hover current, flight time within 10% of reference calc; hexapod tripod gait stable on flat ground | 40–60 |
 
-Total Phase 1 ≈ **260–330 ew** (≈ 1.3–1.6 years for 4–5 engineers). Order: M0 → M1a ∥ M1b (separate engineers) → M1c.
+Total Phase 1 ≈ **235–300 ew** → **≈ 2.0–2.6 years** for 2–3 engineers (≈ 115 ew/year). Order: M0 → M1a → M1b → M1c; with a third engineer, CAD spikes (OCCT build, sketch solver) start during M1a.
+
+Descoping option (recommendation, not applied): move sweep/loft/shell, IGES import and the hexapod mode to Phase 2 (≈ −35 ew), and ship M1c with drones + URDF arms only. That brings Phase 1 to ≈ 200–265 ew (≈ 1.7–2.3 years).
 
 ### 11.2 M0 spikes (week 1–4, de-risk ⚠ items)
 
@@ -788,14 +796,14 @@ Total Phase 1 ≈ **260–330 ew** (≈ 1.3–1.6 years for 4–5 engineers). Or
 |---|---|
 | sim-core, app-core, project-format | 25 |
 | circuit-solver + checks | 22 |
-| mcu-fast + HAL + toolchain bundles | 28 |
-| mcu-accurate (AVR 12, RP2040 23, ESP32-C3 15) | 50 |
+| mcu-fast + HAL + toolchain bundles (incl. ESP32 FreeRTOS + Wi-Fi model) | 34 |
+| mcu-accurate (AVR only; RP2040/ESP32-C3 ≈ 38 ew in Phase 2) | 12 |
 | devices + part library content | 28 |
 | CAD (solver, timeline, executor, naming, I/O) | 62 |
 | physics, robots, drones, hexapods | 30 |
 | frontend (viewports, panels, editor) | 40 |
-| CI/CD, testing infra, flashing | 15 |
-| **Total (mid of §11.1 range)** | **~300** |
+| CI/CD, testing infra, flashing | 13 |
+| **Total (mid of §11.1 range)** | **~266** |
 
 (Numbers are rough planning figures; re-estimate after M0.)
 
@@ -805,7 +813,7 @@ Total Phase 1 ≈ **260–330 ew** (≈ 1.3–1.6 years for 4–5 engineers). Or
 |---|---|---|---|
 | R1 | OCCT WASM too big/slow or build breaks with Emscripten updates | M / H | Pin Emscripten; trim modules; lazy load; build in separate workflow; fallback: desktop-only CAD with web "view/import only" |
 | R2 | Topological naming breaks user models on edit | H / H | History-based refs + fingerprint fallback; explicit "reference lost" UX; regression corpus; avoid face-based refs in templates (prefer sketch/datum refs) |
-| R3 | RP2040 accurate too slow on web | H / M | Predecoded dispatch, PIO state-machine fast paths, idle-loop detection (WFI/WFE skip); clearly mark RTF; fast mode default for Pico |
+| R3 | ESP32 fast mode misses behavior users rely on (FreeRTOS timing, dual-core races, Wi-Fi edge cases) and there is no accurate fallback | H / M | FreeRTOS conformance corpus; real-hardware timing calibration; clear "API-level simulation" badge; Wi-Fi failure injection; ESP32-C3 accurate in Phase 2 as the high-fidelity ESP option |
 | R4 | Fast-mode fidelity gap | H / M | Register proxy shims, library compatibility list with CI corpus, compile-time detection of asm/timing code → suggest accurate mode |
 | R5 | Cross-target nondeterminism | M / M | Rules in §4.7, CI determinism job from M0 |
 | R6 | wasmi lacks needed resumability/re-entrancy | L–M / H | Spike in week 1; fallback Asyncify |
@@ -840,7 +848,7 @@ Format: Context → Decision → Alternatives → Consequences. Status of all: *
 
 **ADR-003 — Fast mode = clang→wasm32 + in-house HAL + wasmi.** *Decision*: compile real C++ against our HAL; run in wasmi with fuel-based virtual time, resumable host calls, back-edge tick instrumentation; MicroPython as zero-compiler path. *Alternatives*: C++ subset interpreter/transpiler (incompatible with real code); browser WASM engine + wasmtime (faster but non-identical timing, needs Asyncify/JSPI). *Consequences*: needs a lazily loaded compiler on web; fidelity gap for register-level code (shims + accurate mode).
 
-**ADR-004 — Accurate mode: in-house interpreters for AVR, ARMv6-M/RP2040, RV32IMC/ESP32-C3; no Xtensa.** *Decision*: clean-room Rust cores, predecoded dispatch, batch-until-I/O; ESP32 classic fast mode only; Wi-Fi/ESP-NOW only in fast mode. *Alternatives*: wrap avr8js/rp2040js (JS, outside Rust core), QEMU/unicorn (GPL, not WASM-friendly). *Consequences*: ~50 ew; conformance suites mandatory.
+**ADR-004 — Accurate mode: in-house interpreters; AVR in Phase 1, ARMv6-M/RP2040 and RV32IMC/ESP32-C3 in Phase 2; no Xtensa.** *Decision*: clean-room Rust cores, predecoded dispatch, batch-until-I/O; ESP32 classic fast mode only (with FreeRTOS + Wi-Fi API models); Wi-Fi/ESP-NOW only in fast mode. *Alternatives*: wrap avr8js/rp2040js (JS, outside Rust core), QEMU/unicorn (GPL, not WASM-friendly). *Consequences*: ~12 ew in Phase 1, ~38 ew in Phase 2; conformance suites mandatory.
 
 **ADR-005 — Hybrid DC circuit solver.** *Decision*: island partitioning; digital strength resolution for pure-digital islands; MNA + Newton + sparse LU (`faer`) otherwise; event-driven re-solve; two-state PWM; rule engine on results; `TransientSolver` trait reserved. *Alternatives*: full SPICE transient (ngspice) always on (too slow for interactive co-sim, convergence UX). *Consequences*: RC/inductive dynamics flagged, not simulated, in Phase 1.
 
@@ -866,4 +874,4 @@ Format: Context → Decision → Alternatives → Consequences. Status of all: *
 
 **ADR-016 — Determinism rules.** *Decision*: picosecond `u64` time, `(time, seq)` ordering, ordered maps, seeded ChaCha RNG, `libm`, canonical NaNs, no clocks/threads in core; CI determinism job. *Consequences*: replay, rewind, golden tests and cross-target parity become possible; small perf cost of `libm`.
 
-**ADR-017 — Sans-IO flashing protocols.** *Decision*: STK500v1 and PICOBOOT implemented as pure Rust state machines over a byte-stream port provided by the platform (native serial/USB or WebSerial/WebUSB); ESP flashing reuses espflash (desktop) and esptool-js (web) because the protocol and stub loaders are large. *Consequences*: two ESP flashing implementations to test; acceptable.
+**ADR-017 — Sans-IO flashing protocols.** *Decision*: STK500v1 (Phase 1) and PICOBOOT (Phase 2) implemented as pure Rust state machines over a byte-stream port provided by the platform (native serial/USB or WebSerial/WebUSB); ESP flashing reuses espflash (desktop) and esptool-js (web) because the protocol and stub loaders are large. *Consequences*: two ESP flashing implementations to test; acceptable.
