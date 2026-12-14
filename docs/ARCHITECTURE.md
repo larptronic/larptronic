@@ -1,6 +1,6 @@
 # Workbench Architecture (Phase 1)
 
-Status: **Draft v0.2**, 2026-12-14 (v0.2: A1–A3 and toolchain question answered, scope and estimates updated). Owner: architecture. No implementation code exists yet.
+Status: **Draft v0.3**, 2026-12-14 (v0.2: A1–A3 and toolchain question answered; v0.3: descoping applied, see §11.1 "Deferred to Phase 2"). Owner: architecture. No implementation code exists yet.
 Scope: desktop-first (Tauri) electronics + mechanics/robotics simulation and design workbench, also shipped as a static web app on GitHub Pages. Everything runs client-side.
 
 Reading guide: §1 frames the problem, §2–§9 are the design, §10–§11 cover verification and delivery plan, §12 collects the Architecture Decision Records (ADRs). Items marked **⚠ Unverified** are claims I am not certain of; each one has an owner task in the M0 spike list (§11.2).
@@ -147,7 +147,7 @@ Detection: `const isTauri = '__TAURI_INTERNALS__' in globalThis;` Desktop may al
 │  ├─ devices/                # behavioral models: LED, button, pot, servo, DC motor, SSD1306, NeoPixel, sensors…
 │  ├─ mcu-fast/               # wasmi host for sketch.wasm, HAL ABI, API-level peripherals, radio (ESP-NOW)
 │  ├─ mcu-accurate/           # avr/, armv6m/ + rp2040/, rv32/ + esp32c3/ (features per family)
-│  ├─ physics/                # rapier3d wrapper, kinematics, joint graph, gears, drone/hexapod analyzers
+│  ├─ physics/                # rapier3d wrapper, kinematics, joint graph, gears, drone analyzers (hexapod in Phase 2)
 │  ├─ cad-kernel/             # feature timeline, sketch constraint solver, regen planner, kernel op IR
 │  ├─ occt-bridge/            # C++ executor over OCCT + cxx bindings (native) + Emscripten build (web)
 │  ├─ part-library/           # part schema types, loader, validation, index, built-in parts (data dir)
@@ -215,7 +215,7 @@ Rule: every crate except `occt-bridge` and `src-tauri` is **pure Rust, `no_std`-
 | `mcu-accurate` | Instruction-level cores + on-chip peripherals; ELF/HEX/UF2 loaders | `AvrBoard`, `Rp2040Board`, `Esp32c3Board`, all `impl Device`; `Firmware::load(bytes)` |
 | `physics` | Rigid bodies, multibody joints, collisions, kinematics (FK/IK), gear/transmission graph, analyzers | `World::step(dt)`, `JointGraph::propagate()`, `analyze_drone(&Robot) -> DroneReport`, `analyze_hexapod(..)` |
 | `cad-kernel` | Feature timeline, parameters/expressions, sketch solver, regen planning → kernel op IR, persistent naming references | `Timeline::regen_plan(from) -> OpProgram`, `SketchSolver::solve(&Sketch) -> SolveResult`, `ParamTable::eval` |
-| `occt-bridge` | C++ executor for `OpProgram` on OCCT; tessellation; STEP/IGES/STL import/export; naming map | C ABI: `execute(program_bytes) -> result_bytes`; `import_step(bytes)`, `export(shape_ids, format)` |
+| `occt-bridge` | C++ executor for `OpProgram` on OCCT; tessellation; STEP/STL import, STEP/STL export (IGES in Phase 2); naming map | C ABI: `execute(program_bytes) -> result_bytes`; `import_step(bytes)`, `export(shape_ids, format)` |
 | `part-library` | Part schema, validation, indexing, pack loading | `PartDef`, `PartIndex::search`, `Pack::load(bytes)` |
 | `project-format` | Versioned folder/zip format, canonical JSON writer, migrations, URL codec | `Project::{read, write}`, `migrate(json) -> json`, `encode_share_url`, `decode_share_url` |
 | `app-core` | **The authority.** Document model, command bus, undo/redo log, netlist compilation, orchestrates sim and CAD regen | `Core::execute(Command) -> Result<CommandResult>`, `Core::query`, `Core::tick(wall_budget) -> Option<FrameBytes>` |
@@ -251,7 +251,7 @@ Rule: every crate except `occt-bridge` and `src-tauri` is **pure Rust, `no_std`-
 | Avian | MIT/Apache | Bevy-coupled | Yes | Yes | Reject (ECS coupling) |
 | Bullet/MuJoCo via C | zlib/Apache | Platform-dependent | Excellent (MuJoCo) | Emscripten only | Reject for core; MuJoCo noted as future "high-fidelity robot" plugin |
 
-Kinematics: **`urdf-rs`** (parse) + in-house FK/IK (DLS Jacobian IK, analytic 3-DOF leg IK for hexapods). The `k` crate is an option but adds `nalgebra` version coupling with Rapier; decide in M1c spike.
+Kinematics: **`urdf-rs`** (parse) + in-house FK/IK (DLS Jacobian IK, analytic 3-DOF leg IK for hexapods in Phase 2). The `k` crate is an option but adds `nalgebra` version coupling with Rapier; decide in M1c spike.
 
 **MCU emulation** (ADR-004)
 
@@ -496,7 +496,8 @@ sequenceDiagram
   UI->>Core: RegenResult (naming map, mass props, hulls)
 ```
 
-- **Feature types (phase 1)**: sketch, extrude, revolve, sweep, loft, fillet, chamfer, shell, linear/circular pattern, mirror, boolean, datum plane/axis, import (STEP/IGES body).
+- **Feature types (phase 1)**: sketch, extrude, revolve, fillet, chamfer, linear/circular pattern, mirror, boolean, datum plane/axis, import (STEP body).
+- **Deferred to Phase 2**: sweep, loft, shell, IGES import. The `OpProgram` IR reserves their op variants so adding them needs no format migration.
 - **Parameters**: global and per-part tables, expressions with units (`mm`, `deg`), evaluated in `cad-kernel` with dependency ordering and cycle detection.
 - **Rollback marker** is document state (a command), distinct from undo. Features after the marker are suppressed, not deleted.
 - **OpProgram** is a small serializable IR (`postcard` bytes): `Extrude {profile: SketchRef, dir, extent, op: Fuse|Cut|New}`, `Fillet {edges: [TopoRef], r}`… The C++ executor is the **same code** on desktop (linked via `cxx`) and web (Emscripten), so geometry results are identical modulo compiler float differences (tolerance-based tests, §10.5).
@@ -517,14 +518,14 @@ sequenceDiagram
 - **Gears/transmissions**: coupling edges with ratio (`gear_pair {z1, z2, module}`, `belt {d1, d2}`, `rack_pinion`, `lead_screw {lead}`, `worm`). Speed propagation is a graph traversal; torque = input torque × ratio × efficiency (per stage, from part data); loops/over-constraint detected. Checks: module mismatch, center distance ≠ `m(z1+z2)/2`, motor stall torque vs required torque, output speed vs requirement.
 - Gear geometry generator (involute profile) is a parametric feature producing a sketch → extrude, so it stays editable.
 
-### 6.5 Robots, collisions, drones, hexapods
+### 6.5 Robots, collisions, drones (hexapods in Phase 2)
 
 - **URDF import**: `urdf-rs` → links (visual/collision meshes: STL/OBJ/glTF in phase 1; COLLADA ⚠ later), joints with limits/effort/velocity. `package://` resolved against the imported folder/zip.
 - **CAD assembly → robot**: assembly joint graph exported as an internal robot model (and URDF export as a bonus).
 - **Collision checks**: parry3d broad/narrow phase on convex decompositions; modes: static interference (assembly), swept check along a joint trajectory, self-collision with adjacency filtering.
 - **Co-simulation**: servo device receives pulse width (fast or accurate) → target angle → Rapier joint motor (PD with torque limit from servo stall torque, speed limit from datasheet, supply-voltage scaled). Current draw goes back to the circuit as a load (`I = I_idle + k·|τ|`).
 - **Drone mode**: rigid body + per-motor thrust `T = k_T ω²`, torque `Q = k_Q ω²`, motor model from KV and battery voltage sag (battery model shared with §5.5). Checks: thrust-to-weight (warn < 2:1), hover throttle, hover current and flight time, CG offset vs motor geometry, arm/prop clearance (collision). Test mode: hover/step response using either user firmware or a built-in reference PID controller.
-- **Hexapod mode**: leg IK (analytic 3-DOF), gait generator (tripod/wave/ripple) as built-in or user firmware; checks: static stability margin (CoM projection inside support polygon), joint limit violations along gait, servo torque margin per phase, foot slip (friction cone).
+- **Hexapod mode (Phase 2)**: leg IK (analytic 3-DOF), gait generator (tripod/wave/ripple) as built-in or user firmware; checks: static stability margin (CoM projection inside support polygon), joint limit violations along gait, servo torque margin per phase, foot slip (friction cone).
 
 ### 6.6 Views
 
@@ -542,7 +543,7 @@ Electronic parts with a 3D model can appear in both circuit canvas and 3D bench:
 | Format | Import | Export | Implementation |
 |---|---|---|---|
 | STEP (AP203/214/242) | ✓ | ✓ | OCCT `STEPControl` / `STEPCAFControl` (colors, names) |
-| IGES | ✓ | — (phase 1) | OCCT `IGESControl` |
+| IGES | Phase 2 | — | OCCT `IGESControl` |
 | STL | ✓ (as mesh body, non-parametric) | ✓ (binary, per body or merged, user tolerance) | OCCT tessellation → own writer |
 | DXF | — (phase 1; later for sketch import) | ✓ (sketches, planar faces, projected views) | `dxf` crate (Rust) from sketch geometry or OCCT HLR output |
 | URDF | ✓ | ✓ | `urdf-rs` |
@@ -712,7 +713,7 @@ Rationale for OPFS over IndexedDB for projects: same folder semantics as desktop
 
 ### 8.6 Import/export and sharing
 
-- Import: `.ltp`, folder, Arduino `.ino` (+ folder), `.hex/.elf/.uf2`, STEP/IGES/STL/URDF(zip), part packs (`.ltpack` = zip of parts).
+- Import: `.ltp`, folder, Arduino `.ino` (+ folder), `.hex/.elf/.uf2`, STEP/STL/URDF(zip) (IGES in Phase 2), part packs (`.ltpack` = zip of parts).
 - Export: `.ltp`, STEP/STL/DXF/URDF/glTF, VCD traces, CSV operating point, firmware binaries.
 - **Shareable links without a server**: `https://<user>.github.io/<repo>/#p=<base64url(deflate(canonical project))>` using `CompressionStream`. Fragments never reach the server. Practical limit ~ 32 KB fragment ⚠ (browser-dependent); larger projects: `#url=<https URL>` loads any CORS-enabled file (e.g. a GitHub raw/Gist URL the user hosts). Links open read-only with "Save copy".
 - Library/board index on web: curated library bundle hosted with the Pages site (no runtime fetch from third-party hosts whose CORS headers we can't rely on ⚠).
@@ -775,12 +776,12 @@ flowchart LR
 |---|---|---|---|
 | **M0 Vertical slice** | Uno + breadboard + LED + resistor + button + potentiometer; fast mode via clang (desktop sidecar, web clang-wasm) **and** MicroPython on ESP32 fast mode; DC solver (digital + MNA); 4 rules (LED overcurrent, pin overcurrent, floating input, short); serial monitor; circuit canvas (WebGL2); project save/load (folder + OPFS); undo/redo; both backends; CI to Pages + desktop artifacts | Blink/Button/AnalogReadSerial run on web and desktop with **identical trace hash**; LED without resistor → error within 100 ms of wiring; RTF budgets of §7.7 met for Uno fast mode; Pages deploy at `/<repo>/` works from a clean browser; installers build on 3 OSes | 30–40 |
 | **M1a Electronics** | Part library v1 (≥ 150 in-house parts, schema v1, pack tooling); accurate AVR; ESP32 classic fast mode with FreeRTOS subset, Wi-Fi model and ESP-NOW; multi-board (pins, UART, ESP-NOW); all §5.4 rules; probes, OP view, power budget, battery life, thermal; snapshot/rewind; arduino-cli sidecar; flashing (STK500 serial, ESP via espflash/esptool-js); user components (Rhai) | Firmware corpus passes in both modes; two ESP32 exchange ESP-NOW packets deterministically; Uno + ESP32 over UART; FreeRTOS corpus matches expected scheduling traces; flash a real ESP32 from desktop and Chromium; battery-life estimate within 10% of hand calculation for corpus cases; flash a real Uno from desktop and Chromium; user component with script budget overrun faults gracefully | 65–80 |
-| **M1b 3D / CAD / mechanics** | OCCT executor (native + web); sketch solver; all phase-1 features; parameters; timeline + rollback; assemblies + joints; gears/transmissions with speed/torque; 3D bench + flat layout; STEP/IGES import; STEP/STL/DXF export | Corpus of 30 reference parts regenerates identically native vs web; edit early feature → downstream regen without lost references on corpus; gearbox example reports correct output speed/torque; STEP round-trip volume error < 1e-6 | 100–120 |
-| **M1c Robots / drones** | URDF import/export; Rapier co-sim with servos/motors; collision checks (static, swept, self); drone and hexapod check/test modes | Imported reference URDF arm moves within limits under sketch control; collision detected in seeded interference cases; quad example: T/W, hover current, flight time within 10% of reference calc; hexapod tripod gait stable on flat ground | 40–60 |
+| **M1b 3D / CAD / mechanics** | OCCT executor (native + web); sketch solver; all phase-1 features; parameters; timeline + rollback; assemblies + joints; gears/transmissions with speed/torque; 3D bench + flat layout; STEP import; STEP/STL/DXF export | Corpus of 30 reference parts regenerates identically native vs web; edit early feature → downstream regen without lost references on corpus; gearbox example reports correct output speed/torque; STEP round-trip volume error < 1e-6 | 80–98 |
+| **M1c Robots / drones** | URDF import/export; Rapier co-sim with servos/motors; collision checks (static, swept, self); drone check/test modes | Imported reference URDF arm moves within limits under sketch control; collision detected in seeded interference cases; quad example: T/W, hover current, flight time within 10% of reference calc | 28–45 |
 
-Total Phase 1 ≈ **235–300 ew** → **≈ 2.0–2.6 years** for 2–3 engineers (≈ 115 ew/year). Order: M0 → M1a → M1b → M1c; with a third engineer, CAD spikes (OCCT build, sketch solver) start during M1a.
+Total Phase 1 ≈ **203–263 ew** → **≈ 1.8–2.3 years** for 2–3 engineers (≈ 115 ew/year). Order: M0 → M1a → M1b → M1c; with a third engineer, CAD spikes (OCCT build, sketch solver) start during M1a.
 
-Descoping option (recommendation, not applied): move sweep/loft/shell, IGES import and the hexapod mode to Phase 2 (≈ −35 ew), and ship M1c with drones + URDF arms only. That brings Phase 1 to ≈ 200–265 ew (≈ 1.7–2.3 years).
+**Deferred to Phase 2** (descoping applied in v0.3, ≈ −33 ew): sweep, loft and shell features; IGES import; hexapod mode (leg IK, gait generator, stability checks). RP2040 and ESP32-C3 accurate emulation and PICOBOOT flashing were already deferred in v0.2. M1c ships drones + URDF/CAD-assembly arms. Design sections for deferred items stay in this document so extension points remain valid.
 
 ### 11.2 M0 spikes (week 1–4, de-risk ⚠ items)
 
@@ -799,11 +800,11 @@ Descoping option (recommendation, not applied): move sweep/loft/shell, IGES impo
 | mcu-fast + HAL + toolchain bundles (incl. ESP32 FreeRTOS + Wi-Fi model) | 34 |
 | mcu-accurate (AVR only; RP2040/ESP32-C3 ≈ 38 ew in Phase 2) | 12 |
 | devices + part library content | 28 |
-| CAD (solver, timeline, executor, naming, I/O) | 62 |
-| physics, robots, drones, hexapods | 30 |
+| CAD (solver, timeline, executor, naming, STEP/STL/DXF I/O) | 42 |
+| physics, robots, drones | 17 |
 | frontend (viewports, panels, editor) | 40 |
 | CI/CD, testing infra, flashing | 13 |
-| **Total (mid of §11.1 range)** | **~266** |
+| **Total (mid of §11.1 range)** | **~233** |
 
 (Numbers are rough planning figures; re-estimate after M0.)
 
