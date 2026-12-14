@@ -1,5 +1,6 @@
 import type { SimBackend } from './api';
 import type { FromWorker, ToWorker } from './protocol';
+import type { FromToolchain } from './toolchain.worker';
 import type { Action, Command, Project, RunReport } from './types';
 
 type Req = ToWorker extends infer T ? (T extends { id: number } ? Omit<T, 'id'> : never) : never;
@@ -9,6 +10,10 @@ export class WasmBackend implements SimBackend {
   private worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
   private nextId = 1;
   private waiting = new Map<number, { resolve: (p: Project) => void; reject: (e: Error) => void }>();
+  private toolchain: Worker | null = null;
+  private builds = new Map<number, { resolve: (w: Uint8Array) => void; reject: (e: Error) => void }>();
+  /** Download progress of the compiler (0–1), reported while it loads. */
+  onCompilerProgress: (fraction: number) => void = () => {};
   private frameCb: (r: RunReport) => void = () => {};
   private errorCb: (m: string) => void = () => {};
 
@@ -63,6 +68,24 @@ export class WasmBackend implements SimBackend {
   }
   setFirmware(board: string, wasm: Uint8Array) {
     this.worker.postMessage({ type: 'firmware', board, wasm } satisfies ToWorker);
+  }
+  compile(source: string): Promise<Uint8Array> {
+    if (!this.toolchain) {
+      this.toolchain = new Worker(new URL('./toolchain.worker.ts', import.meta.url), { type: 'module' });
+      this.toolchain.onmessage = (ev: MessageEvent<FromToolchain>) => {
+        const m = ev.data;
+        if ('progress' in m) return this.onCompilerProgress(m.progress);
+        const b = this.builds.get(m.id);
+        this.builds.delete(m.id);
+        if ('wasm' in m) b?.resolve(m.wasm);
+        else b?.reject(new Error(m.error));
+      };
+    }
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      this.builds.set(id, { resolve, reject });
+      this.toolchain!.postMessage({ id, source });
+    });
   }
   onFrame(cb: (r: RunReport) => void) {
     this.frameCb = cb;

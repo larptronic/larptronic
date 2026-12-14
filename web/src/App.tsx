@@ -35,6 +35,7 @@ export function App() {
     createBackend().then((b) => {
       b.onFrame(setReport);
       b.onError(setError);
+      if ('onCompilerProgress' in b) (b as { onCompilerProgress: (f: number) => void }).onCompilerProgress = setProgress;
       setBackend(b);
     });
     fetchOk(`${BASE}examples/index.json`).then((r) => r.json()).then(setExamples, (e) => setError(String(e)));
@@ -111,6 +112,7 @@ export function App() {
   };
 
   const [building, setBuilding] = useState(false);
+  const [progress, setProgress] = useState(1);
   const build = async () => {
     const board = project?.parts.find((p) => p.kind === 'uno');
     if (!backend?.compile || !board) return;
@@ -209,7 +211,7 @@ export function App() {
             ) : (
               <pre data-testid={tab}>{tab === 'serial' ? serial : sketch || '(no sketch)'}</pre>
             )}
-            {tab === 'sketch' && !backend?.compile && <p className="muted">Web build runs precompiled firmware; in-browser compilation arrives with the clang-wasm toolchain.</p>}
+            {tab === 'sketch' && building && progress < 1 && <p className="muted">Downloading compiler… {Math.round(progress * 100)}% (first build only)</p>}
           </section>
         </aside>
       </main>

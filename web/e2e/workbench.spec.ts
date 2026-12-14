@@ -53,3 +53,26 @@ test('edits go through commands and undo restores the circuit', async ({ page })
   await page.getByTitle('Undo (Ctrl+Z)').click();
   await expect(page.getByTestId('diagnostics')).toContainText('LED_OVERCURRENT');
 });
+
+test('a sketch edited in the browser is compiled in-browser and runs', async ({ page }) => {
+  test.setTimeout(180_000);
+  await open(page, 'blink');
+  await page.getByRole('button', { name: 'Sketch' }).click();
+  const editor = page.getByLabel('Sketch source');
+  await editor.fill((await editor.inputValue()).replace('blink start', 'hello from the browser compiler'));
+  await page.getByRole('button', { name: 'Build & run' }).click();
+  // On success the UI switches back to the serial monitor.
+  await expect(page.getByTestId('serial')).toBeVisible({ timeout: 150_000 });
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByTestId('serial')).toContainText('hello from the browser compiler');
+});
+
+test('compile errors are shown to the user', async ({ page }) => {
+  test.setTimeout(180_000);
+  await open(page, 'blink');
+  await page.getByRole('button', { name: 'Sketch' }).click();
+  await page.getByLabel('Sketch source').fill('void setup() { nope(); }\nvoid loop() {}\n');
+  await page.getByRole('button', { name: 'Build & run' }).click();
+  await expect(page.getByRole('alert')).toContainText("use of undeclared identifier 'nope'", { timeout: 150_000 });
+});
