@@ -785,15 +785,19 @@ Total Phase 1 ≈ **203–263 ew** → **≈ 1.8–2.3 years** for 2–3 enginee
 
 ### 11.1.1 Implementation status (2026-12-14)
 
-M0 in progress. Done and tested:
+M0 nearly done (MicroPython open, see below). Done and tested:
 - `sim-core` (virtual time, trace hash), `circuit-solver` (Newton nodal DC solver), `mcu-fast` (sketch.wasm in wasmi with resumable I/O traps and fuel-based time and preemption: **spike 1 validated** with wasmi 2.0.6; needs the `auto-dispatch` feature or debug builds overflow the stack), `app-core` (project, commands, undo/redo, netlist, simulator, checks), `sim-wasm`, `lt` CLI.
 - Clean-room fast-mode HAL (`toolchain/`), 4 example projects, acceptance tests, native-vs-wasm32 determinism check (identical reports on every example).
 - Desktop app (`src-tauri`, Tauri 2): same core linked natively, commands over `invoke`, frames over a `Channel` from a pacing thread; "Build & run" compiles the sketch with the system clang (sidecar path). Verified running under Xvfb on Linux; release workflow (tauri-action, unsigned) not yet exercised.
 - Web app (Vite + React + three.js, core in a Web Worker): run/pause/speed, serial monitor, live diagnostics, button press on canvas, drag/wire/add/delete parts, inspector, undo/redo; Playwright e2e; CI and GitHub Pages workflows.
+- In-browser compiler: clang/lld compiled to WebAssembly (`@yowasp/clang`, ISC + Apache-2.0-with-LLVM-exception), loaded lazily in its own worker on the first "Build & run" (~27 MB gzip, cached by the browser). Same flags as desktop (`toolchain/flags.json`). Web (clang 22) and desktop (system clang) can emit different wasm for the same sketch, so trace hashes are identical only for identical firmware.
+- Save/load: the §8.1 tree reduced to `project.json`, `firmware/<board>/sketch.ino` and `.build/<board>.wasm` (compiled firmware as cache, so reopening runs without recompiling). Desktop: a folder chosen with the native dialog, written by Rust commands that refuse paths outside that tree. Web: one OPFS directory per project (`navigator.storage.persist()` requested). Both: `.ltp` import; web: `.ltp` export (plain zip, stored entries; deflated entries accepted on import).
 
-Deviations from the design, on purpose for M0: no separate `project-format`/`part-library` crates yet (format in `app-core`, built-in part kinds hard-coded); checks live in `app-core`; dense solver without island partitioning; one PWM pin per circuit in the two-state solve; no interrupts in fast mode; no serial input; web firmware is precompiled (in-browser clang not yet).
+Deviations from the design, on purpose for M0: no separate `project-format`/`part-library` crates yet (format in `app-core`, built-in part kinds hard-coded); checks live in `app-core`; dense solver without island partitioning; one PWM pin per circuit in the two-state solve; no interrupts in fast mode; no serial input; project JSON is pretty-printed, not yet the canonical sorted writer; no `.autosave/`, no share links, no `.ltp` export on desktop (Save writes the folder).
 
-Not started in M0: toolchain download on demand (desktop uses the system clang), in-browser compiler, MicroPython, OPFS persistence/save-load in the UI, perf budgets in CI.
+Not started in M0: toolchain download on demand (desktop uses the system clang), MicroPython, perf budgets in CI.
+
+⚠ **MicroPython on wasmi is blocked as designed.** wasmi 2.0 does not implement the wasm exception-handling proposal, so MicroPython's NLR (setjmp/longjmp, used for every Python exception) cannot use wasm EH. The Emscripten-style `invoke_*` lowering would work through nested host calls, but a trap inside a nested call cannot be resumed, which breaks the I/O and `time.sleep` yielding fast mode relies on. Separately, MicroPython's conservative GC scans the C stack, which in wasm cannot see values held in locals (needs Binaryen `--spill-pointers` or Asyncify-style stack spilling). Options: (a) Asyncify the interpreter and use Asyncify unwind/rewind for both NLR and yielding; (b) run MicroPython in instruction-accurate mode once the Xtensa core exists (Phase 1 later); (c) wait for wasm EH in wasmi. Decision pending; not part of M0 exit until resolved.
 
 ### 11.2 M0 spikes (week 1–4, de-risk ⚠ items)
 

@@ -5,7 +5,7 @@
 use app_core::{Command, Document, Project, Simulator, sim::Action};
 use sim_core::PS_PER_MS;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::Manager;
@@ -169,6 +169,59 @@ async fn compile(app: tauri::AppHandle, source: String) -> Result<Vec<u8>, Strin
     .map_err(|e| e.to_string())?
 }
 
+/// Project tree files the app reads and writes (§8.1); everything else in the folder is left alone.
+const PROJECT_DIRS: [&str; 2] = ["firmware", ".build"];
+
+/// Accepts only `project.json` or a plain relative path under one of `PROJECT_DIRS`.
+fn project_path(dir: &Path, rel: &str) -> Result<PathBuf, String> {
+    let p = Path::new(rel);
+    let mut parts = p.components();
+    let ok = rel == "project.json"
+        || (matches!(parts.next(), Some(Component::Normal(d)) if PROJECT_DIRS.iter().any(|x| d == *x))
+            && parts.all(|c| matches!(c, Component::Normal(_))));
+    let depth = p.components().count();
+    if !ok || (rel != "project.json" && !(2..=4).contains(&depth)) {
+        return Err(format!(
+            "refusing to write `{rel}` outside the project tree"
+        ));
+    }
+    Ok(dir.join(p))
+}
+
+#[tauri::command]
+fn write_project(dir: PathBuf, files: BTreeMap<String, Vec<u8>>) -> Result<(), String> {
+    for (rel, bytes) in &files {
+        let path = project_path(&dir, rel)?;
+        std::fs::create_dir_all(path.parent().expect("joined path has a parent"))
+            .map_err(|e| e.to_string())?;
+        std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn read_project(dir: PathBuf) -> Result<BTreeMap<String, Vec<u8>>, String> {
+    fn walk(root: &Path, rel: &str, out: &mut BTreeMap<String, Vec<u8>>) -> std::io::Result<()> {
+        for entry in std::fs::read_dir(root.join(rel))? {
+            let entry = entry?;
+            let name = format!("{rel}/{}", entry.file_name().to_string_lossy());
+            if entry.file_type()?.is_dir() {
+                walk(root, &name, out)?;
+            } else {
+                out.insert(name, std::fs::read(entry.path())?);
+            }
+        }
+        Ok(())
+    }
+    let main = std::fs::read(dir.join("project.json"))
+        .map_err(|_| format!("{} has no project.json", dir.display()))?;
+    let mut out = BTreeMap::from([("project.json".to_string(), main)]);
+    for d in PROJECT_DIRS.into_iter().filter(|d| dir.join(d).is_dir()) {
+        walk(&dir, d, &mut out).map_err(|e| e.to_string())?;
+    }
+    Ok(out)
+}
+
 fn main() {
     let core: Shared = Arc::new(Mutex::new(Core {
         speed: 1.0,
@@ -186,6 +239,7 @@ fn main() {
         }
     });
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(core)
         .invoke_handler(tauri::generate_handler![
             subscribe,
@@ -195,8 +249,34 @@ fn main() {
             control,
             set_firmware,
             inject,
-            compile
+            compile,
+            write_project,
+            read_project
         ])
         .run(tauri::generate_context!())
         .expect("error while running the desktop app");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::project_path;
+    use std::path::Path;
+
+    #[test]
+    fn writes_stay_inside_the_project_tree() {
+        let d = Path::new("/p");
+        assert!(project_path(d, "project.json").is_ok());
+        assert!(project_path(d, "firmware/uno/sketch.ino").is_ok());
+        assert!(project_path(d, ".build/uno.wasm").is_ok());
+        for bad in [
+            "../x",
+            "/etc/passwd",
+            "firmware/../../x",
+            "src/main.rs",
+            "firmware",
+            ".build/a/b/c/d",
+        ] {
+            assert!(project_path(d, bad).is_err(), "{bad}");
+        }
+    }
 }

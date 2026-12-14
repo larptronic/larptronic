@@ -14,3 +14,4 @@ lt-cli = { path = "../crates/lt-cli" }
 serde.workspace = true
 serde_json.workspace = true
 tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"

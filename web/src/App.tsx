@@ -3,6 +3,7 @@ import { createBackend, type SimBackend } from './backend/api';
 import type { Command, Project, RunReport } from './backend/types';
 import { ADDABLE, LAYOUTS } from './parts';
 import { CircuitView } from './render/CircuitView';
+import { folder, fromFiles, opfs, toFiles, unzip, zip, type Files } from './storage';
 
 const BASE = import.meta.env.BASE_URL;
 const PARAM_LABELS: Record<string, string> = { ohms: 'Resistance (Ω)', watts: 'Power rating (W)', vf: 'Forward voltage (V)', if_ref: 'Reference current (A)', n: 'Ideality', rs: 'Series R (Ω)', if_max: 'Max current (A)', pos: 'Position (0–1)' };
@@ -14,12 +15,31 @@ async function fetchOk(url: string) {
   return r;
 }
 
+/** Bundled examples are served flat (`<board>.ino`, `<board>.wasm`); map them onto the project tree. */
+async function exampleFiles(name: string): Promise<Files> {
+  const dir = `${BASE}examples/${name}/`;
+  const json = new Uint8Array(await (await fetchOk(`${dir}project.json`)).arrayBuffer());
+  const files: Files = { 'project.json': json };
+  for (const part of (JSON.parse(new TextDecoder().decode(json)) as Project).parts.filter((x) => x.kind === 'uno')) {
+    for (const [url, path] of [[`${part.id}.ino`, `firmware/${part.id}/sketch.ino`], [`${part.id}.wasm`, `.build/${part.id}.wasm`]]) {
+      const r = await fetch(dir + url);
+      if (r.ok) files[path] = new Uint8Array(await r.arrayBuffer());
+    }
+  }
+  return files;
+}
+
+const desktop = '__TAURI_INTERNALS__' in globalThis;
+
 export function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const viewRef = useRef<CircuitView | null>(null);
   const [backend, setBackend] = useState<SimBackend | null>(null);
   const [examples, setExamples] = useState<string[]>([]);
-  const [example, setExample] = useState('button');
+  const [saved, setSaved] = useState<string[]>([]);
+  const [source, setSource] = useState('example:button');
+  const [folderPath, setFolderPath] = useState<string | null>(null);
+  const firmwareRef = useRef<Record<string, Uint8Array>>({});
   const [project, setProject] = useState<Project | null>(null);
   const [report, setReport] = useState<RunReport | null>(null);
   const [sketch, setSketch] = useState('');
@@ -39,30 +59,87 @@ export function App() {
       setBackend(b);
     });
     fetchOk(`${BASE}examples/index.json`).then((r) => r.json()).then(setExamples, (e) => setError(String(e)));
+    if (!desktop && opfs.available()) opfs.list().then(setSaved, () => {});
   }, []);
 
   const apply = (p: Promise<Project>) => p.then(setProject, (e: Error) => setError(e.message));
   const exec = (cmd: Command) => backend && apply(backend.execute(cmd));
 
+  const openFiles = async (files: Files) => {
+    if (!backend) return;
+    const { project: p, sketches, firmware } = fromFiles(files);
+    firmwareRef.current = firmware;
+    // shortcut: the editor shows the first board's sketch only; per-board tabs come with multi-board UI.
+    setSketch(Object.values(sketches)[0] ?? '');
+    setSelected(null);
+    setError('');
+    await apply(backend.load(p, firmware));
+  };
+
   useEffect(() => {
     if (!backend) return;
-    (async () => {
-      const dir = `${BASE}examples/${example}/`;
-      const p: Project = await (await fetchOk(`${dir}project.json`)).json();
-      const firmware: Record<string, Uint8Array> = {};
-      let src = '';
-      for (const part of p.parts.filter((x) => x.kind === 'uno')) {
-        const r = await fetch(`${dir}${part.id}.wasm`);
-        if (r.ok) firmware[part.id] = new Uint8Array(await r.arrayBuffer());
-        const s = await fetch(`${dir}${part.id}.ino`);
-        if (s.ok) src += await s.text();
+    const [kind, name] = [source.slice(0, source.indexOf(':')), source.slice(source.indexOf(':') + 1)];
+    if (kind === 'folder') return; // opened explicitly
+    (kind === 'saved' ? opfs.load(name) : exampleFiles(name)).then(openFiles).catch((e) => setError(String(e)));
+  }, [backend, source]);
+
+  const currentFiles = (p: Project = project!) => {
+    const board = p.parts.find((x) => x.kind === 'uno');
+    return toFiles(p, board ? { [board.id]: sketch } : {}, firmwareRef.current);
+  };
+
+  const save = async () => {
+    if (!project) return;
+    try {
+      if (desktop) {
+        const dir = folderPath ?? (await folder.pick());
+        if (!dir) return;
+        await folder.save(dir, currentFiles());
+        setFolderPath(dir);
+        return;
       }
-      setSketch(src);
-      setSelected(null);
-      setError('');
-      await apply(backend.load(p, firmware));
-    })().catch((e) => setError(String(e)));
-  }, [backend, example]);
+      const name = prompt('Save project in this browser as', source.startsWith('saved:') ? source.slice(6) : project.name)?.trim();
+      if (!name) return;
+      if (/[/\\]/.test(name)) throw new Error('project names cannot contain / or \\');
+      await opfs.save(name, currentFiles({ ...project, name }));
+      setSaved(await opfs.list());
+      setSource(`saved:${name}`);
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  const openFolder = async () => {
+    const dir = await folder.pick();
+    if (!dir) return;
+    try {
+      await openFiles(await folder.load(dir));
+      setFolderPath(dir);
+      setSource(`folder:${dir}`);
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  const exportLtp = () => {
+    if (!project) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([zip(currentFiles()) as BlobPart], { type: 'application/zip' }));
+    a.download = `${project.name || 'project'}.ltp`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+
+  const importLtp = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      await openFiles(await unzip(new Uint8Array(await file.arrayBuffer())));
+      setFolderPath(null);
+      setSource(`folder:${file.name}`);
+    } catch (e) {
+      setError(String(e));
+    }
+  };
 
   useEffect(() => {
     if (!canvasRef.current || !backend) return;
@@ -118,7 +195,9 @@ export function App() {
     if (!backend?.compile || !board) return;
     setBuilding(true);
     try {
-      backend.setFirmware(board.id, await backend.compile(sketch));
+      const wasm = await backend.compile(sketch);
+      firmwareRef.current = { ...firmwareRef.current, [board.id]: wasm };
+      backend.setFirmware(board.id, wasm);
       setError('');
       setTab('serial');
     } catch (e) {
@@ -135,11 +214,29 @@ export function App() {
     <div className="app">
       <header>
         <strong>Workbench</strong>
-        <select value={example} onChange={(e) => setExample(e.target.value)} aria-label="Example">
-          {examples.map((x) => (
-            <option key={x}>{x}</option>
-          ))}
+        <select value={source} onChange={(e) => (setFolderPath(null), setSource(e.target.value))} aria-label="Project">
+          {source.startsWith('folder:') && <option value={source}>{source.split(/[/\\]/).at(-1)}</option>}
+          <optgroup label="Examples">
+            {examples.map((x) => (
+              <option key={x} value={`example:${x}`}>{x}</option>
+            ))}
+          </optgroup>
+          {saved.length > 0 && (
+            <optgroup label="Saved in this browser">
+              {saved.map((x) => (
+                <option key={x} value={`saved:${x}`}>{x}</option>
+              ))}
+            </optgroup>
+          )}
         </select>
+        <button onClick={save} title={desktop ? 'Save to the project folder' : 'Save in this browser (OPFS)'}>Save</button>
+        {desktop && <button onClick={openFolder}>Open…</button>}
+        {!desktop && <button onClick={exportLtp}>Export .ltp</button>}
+        <label className="button">
+          Import .ltp
+          <input type="file" accept=".ltp,.zip" hidden onChange={(e) => (importLtp(e.target.files?.[0]), (e.target.value = ''))} />
+        </label>
+        <span className="sep" />
         <button onClick={toggleRun} aria-label={running ? 'Pause' : 'Run'}>{running ? '⏸ Pause' : '▶ Run'}</button>
         <button onClick={() => backend?.reset()}>⟲ Reset</button>
         <label>

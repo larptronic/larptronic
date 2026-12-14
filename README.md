@@ -32,6 +32,10 @@ TAURI_APP_PATH=$PWD/src-tauri pnpm --dir web tauri dev
 
 The desktop "Build & run" button compiles sketches with the system `clang++` (wasm32 target + `lld`);
 set `LT_CLANG` to use another compiler. Downloading the toolchain on demand comes later (ADR-014).
+On the web the same button downloads clang/lld compiled to WebAssembly once (~27 MB) and compiles in a worker.
+
+Projects: desktop saves to a folder; the web build saves in browser storage (OPFS) and exports/imports
+`.ltp` files (a zip of the project folder). Browser storage can be cleared: export what you want to keep.
 
 Example projects live in `examples/<name>/` (`project.json`, `firmware/<board>/sketch.ino`,
 optional `stimuli/default.json`).

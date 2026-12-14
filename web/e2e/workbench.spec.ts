@@ -8,7 +8,7 @@ async function toScreen(page: Page, wx: number, wy: number): Promise<[number, nu
 
 async function open(page: Page, example: string) {
   await page.goto('/');
-  await page.getByLabel('Example').selectOption(example);
+  await page.getByLabel('Project').selectOption(`example:${example}`);
   await expect(page.getByTestId('diagnostics')).toBeAttached();
 }
 
@@ -75,4 +75,34 @@ test('compile errors are shown to the user', async ({ page }) => {
   await page.getByLabel('Sketch source').fill('void setup() { nope(); }\nvoid loop() {}\n');
   await page.getByRole('button', { name: 'Build & run' }).click();
   await expect(page.getByRole('alert')).toContainText("use of undeclared identifier 'nope'", { timeout: 150_000 });
+});
+
+test('projects persist in browser storage and round-trip through .ltp files', async ({ page }) => {
+  await open(page, 'led-no-resistor');
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByTestId('diagnostics')).toContainText('LED_OVERCURRENT'); // loaded
+  await page.mouse.click(...(await toScreen(page, 416, 38))); // led1
+  await page.getByLabel('Max current (A)').fill('0.2');
+  await page.getByLabel('Max current (A)').blur();
+  await page.getByRole('button', { name: 'Sketch' }).click();
+  const editor = page.getByLabel('Sketch source');
+  await editor.fill('// saved marker\n' + (await editor.inputValue()));
+  page.once('dialog', (d) => d.accept('my-led'));
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByLabel('Project')).toHaveValue('saved:my-led');
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export .ltp' }).click();
+  const ltp = (await (await download).path())!;
+
+  for (const how of ['browser storage', '.ltp import']) {
+    await page.goto('/');
+    await expect(page.getByTestId('diagnostics')).toBeAttached();
+    if (how === '.ltp import') await page.locator('input[type=file]').setInputFiles({ name: 'my-led.ltp', mimeType: 'application/zip', buffer: (await import('node:fs')).readFileSync(ltp) });
+    else await page.getByLabel('Project').selectOption('saved:my-led');
+    await page.getByRole('button', { name: 'Run' }).click();
+    await expect(page.getByTestId('diagnostics'), how).toContainText('PIN_OVERCURRENT'); // firmware came back from .build/
+    await expect(page.getByTestId('diagnostics'), how).not.toContainText('LED_OVERCURRENT'); // the edit was saved
+    await page.getByRole('button', { name: 'Sketch' }).click();
+    await expect(page.getByLabel('Sketch source'), how).toHaveValue(/^\/\/ saved marker/);
+  }
 });
