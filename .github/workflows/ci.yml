@@ -30,6 +30,8 @@ jobs:
           cargo build -p sim-wasm --target wasm32-unknown-unknown --release
           wasm-bindgen --target nodejs --out-dir target/pkg-node target/wasm32-unknown-unknown/release/sim_wasm.wasm
           node scripts/determinism.mjs target/pkg-node target/release/lt
+      - name: Performance budgets (ARCHITECTURE.md §7.7)
+        run: node scripts/perf.mjs target/pkg-node target/release/lt
 
   web:
     runs-on: ubuntu-24.04

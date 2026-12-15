@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use sim_core::{PS_PER_MS, SimTime, Trace};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Drive {
     Input,
     Pullup,
@@ -122,6 +122,8 @@ pub struct Simulator {
     trace: Trace,
     serial: BTreeMap<String, Vec<u8>>,
     solved: Option<Solved>,
+    /// Solved circuits by pin-drive state: firmware toggling pins revisits a few states.
+    cache: BTreeMap<Vec<Drive>, Solved>,
     diagnostics: Vec<Diagnostic>,
     seen: BTreeSet<(String, String)>,
 }
@@ -189,6 +191,7 @@ impl Simulator {
             trace: Trace::default(),
             serial: BTreeMap::new(),
             solved: None,
+            cache: BTreeMap::new(),
             diagnostics: vec![],
             seen: BTreeSet::new(),
         })
@@ -345,6 +348,7 @@ impl Simulator {
         }
         self.trace.record(t, 7, s.part.as_bytes());
         self.solved = None;
+        self.cache.clear(); // switch or knob changed: every cached state is stale
     }
 
     fn service(&mut self, i: usize) {
@@ -459,10 +463,24 @@ impl Simulator {
 
     fn set_drive(&mut self, board: usize, pin: u8, d: Drive) {
         if self.boards[board].drives[pin as usize] != d {
+            const CACHE_MAX: usize = 64; // PWM duty changes can produce many states
+            if let Some(solved) = self.solved.take() {
+                if self.cache.len() >= CACHE_MAX {
+                    self.cache.clear();
+                }
+                self.cache.insert(self.drive_key(), solved);
+            }
             self.boards[board].drives[pin as usize] = d;
-            self.solved = None;
+            self.solved = self.cache.remove(&self.drive_key());
             self.ensure_solved();
         }
+    }
+
+    fn drive_key(&self) -> Vec<Drive> {
+        self.boards
+            .iter()
+            .flat_map(|b| b.drives.iter().copied())
+            .collect()
     }
 
     fn pin_name(&self, board: usize, pin: usize) -> String {

@@ -45,27 +45,57 @@ pub fn build_sketch(tc: &Path, src: &Path, out: &Path) -> Result<(), String> {
         std::process::id(),
         SEQ.fetch_add(1, Ordering::Relaxed)
     ));
-    // shortcut: no Arduino prototype generation; functions must be declared before use.
-    let output = Command::new(std::env::var("LT_CLANG").unwrap_or_else(|_| "clang++".into()))
-        .args(&flags.compile)
-        .arg("-I")
-        .arg(tc.join("include"))
-        .args(["-x", "c++"])
-        .arg(src)
-        .args(["-x", "none"])
-        .arg(tc.join("runtime/arduino.cpp"))
-        .args(&flags.link)
-        .arg("-o")
-        .arg(&tmp)
-        .output()
-        .map_err(|e| format!("cannot start clang++ (install clang + lld, or set LT_CLANG): {e}"))?;
-    if !output.status.success() {
+    let clang = std::env::var("LT_CLANG").unwrap_or_else(|_| "clang++".into());
+    let run = |cmd: &mut Command, what: &str| -> Result<(), String> {
+        let output = cmd.output().map_err(|e| {
+            format!("cannot start {clang} (install clang + lld, or set LT_CLANG): {e}")
+        })?;
+        if output.status.success() {
+            return Ok(());
+        }
         let _ = std::fs::remove_file(&tmp);
-        return Err(format!(
-            "compiling {} failed:\n{}",
-            src.display(),
+        Err(format!(
+            "{what} failed:\n{}",
             String::from_utf8_lossy(&output.stderr)
-        ));
-    }
+        ))
+    };
+    // Compile and link separately: with -O on the link line, clang's wasm driver runs any
+    // wasm-opt it finds in PATH, so the same sketch would build differently per machine.
+    let (sketch_o, runtime_o) = (tmp.with_extension("sketch.o"), tmp.with_extension("rt.o"));
+    // shortcut: no Arduino prototype generation; functions must be declared before use.
+    let compile = |src: &Path, obj: &Path| {
+        let mut cmd = Command::new(&clang);
+        cmd.args(&flags.compile)
+            .arg("-I")
+            .arg(tc.join("include"))
+            .args(["-x", "c++", "-c"])
+            .arg(src)
+            .arg("-o")
+            .arg(obj);
+        cmd
+    };
+    let result = run(
+        &mut compile(src, &sketch_o),
+        &format!("compiling {}", src.display()),
+    )
+    .and_then(|()| {
+        run(
+            &mut compile(&tc.join("runtime/arduino.cpp"), &runtime_o),
+            "compiling the runtime",
+        )
+    })
+    .and_then(|()| {
+        let mut link = Command::new(&clang);
+        link.args(["--target=wasm32", "-nostdlib"])
+            .arg(&sketch_o)
+            .arg(&runtime_o)
+            .args(&flags.link)
+            .arg("-o")
+            .arg(&tmp);
+        run(&mut link, "linking")
+    });
+    let _ = std::fs::remove_file(&sketch_o);
+    let _ = std::fs::remove_file(&runtime_o);
+    result?;
     std::fs::rename(&tmp, out).map_err(|e| format!("{}: {e}", out.display()))
 }
