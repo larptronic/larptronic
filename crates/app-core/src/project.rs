@@ -1,7 +1,7 @@
 //! Project document and the command log. Every mutation is a [`Command`]; applying one
 //! returns its inverse, which is what undo replays.
 
-use crate::parts;
+use crate::parts::{self, PartDef};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -17,6 +17,9 @@ pub struct Project {
     pub wires: Vec<Wire>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub probes: Vec<Probe>,
+    /// The project's own components (`user/<name>`, Rhai behavior), so the file is self-contained.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub components: Vec<PartDef>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -79,6 +82,13 @@ pub enum Command {
         x: f64,
         y: f64,
     },
+    /// Adds or replaces a project component.
+    DefineComponent {
+        def: Box<PartDef>,
+    },
+    RemoveComponent {
+        kind: String,
+    },
     Batch {
         cmds: Vec<Command>,
     },
@@ -92,6 +102,16 @@ impl Project {
             parts: vec![],
             wires: vec![],
             probes: vec![],
+            components: vec![],
+        }
+    }
+
+    /// Definition of `kind`: a project component (`user/...`) or a library part.
+    pub fn def(&self, kind: &str) -> Option<&PartDef> {
+        if kind.starts_with("user/") {
+            self.components.iter().find(|d| d.id == kind)
+        } else {
+            parts::def(kind)
         }
     }
 
@@ -119,7 +139,7 @@ impl Project {
     /// Parameter value or the kind's default.
     pub fn param(&self, part: &Part, key: &str) -> f64 {
         part.params.get(key).copied().unwrap_or_else(|| {
-            parts::def(&part.kind)
+            self.def(&part.kind)
                 .and_then(|d| d.model.params.get(key).copied())
                 .unwrap_or(0.0)
         })
@@ -132,7 +152,7 @@ impl Project {
         let part = self
             .part(id)
             .ok_or_else(|| format!("unknown part `{id}`"))?;
-        if !parts::def(&part.kind).expect("validated kind").has_pin(pin) {
+        if !self.def(&part.kind).expect("validated kind").has_pin(pin) {
             return Err(format!("part `{id}` ({}) has no pin `{pin}`", part.kind));
         }
         Ok(())
@@ -140,6 +160,15 @@ impl Project {
 
     fn validate(&self) -> Result<(), String> {
         let mut scratch = Project::new(&self.name);
+        // Structure only: a component whose script does not compile still loads (so it can be
+        // fixed in the editor); the simulator faults it with the compile error.
+        for def in &self.components {
+            part_library::validate_component(def).map_err(|e| e.join("; "))?;
+            if scratch.def(&def.id).is_some() {
+                return Err(format!("component `{}` is defined twice", def.id));
+            }
+            scratch.components.push(def.clone());
+        }
         for part in &self.parts {
             scratch.apply(Command::AddPart { part: part.clone() })?;
         }
@@ -164,7 +193,8 @@ impl Project {
                 if part.id.is_empty() || part.id.contains('.') {
                     return Err(format!("invalid part id `{}`", part.id));
                 }
-                let def = parts::def(&part.kind)
+                let def = self
+                    .def(&part.kind)
                     .ok_or_else(|| format!("unknown part kind `{}`", part.kind))?;
                 if let Some(k) = part
                     .params
@@ -247,19 +277,21 @@ impl Project {
                 }
             }
             Command::SetParam { part, key, value } => {
-                let p = self
-                    .parts
-                    .iter_mut()
-                    .find(|p| p.id == part)
-                    .ok_or_else(|| format!("unknown part `{part}`"))?;
-                if !parts::def(&p.kind)
+                let kind = self
+                    .part(&part)
+                    .ok_or_else(|| format!("unknown part `{part}`"))?
+                    .kind
+                    .clone();
+                if !self
+                    .def(&kind)
                     .expect("validated kind")
                     .model
                     .params
                     .contains_key(&key)
                 {
-                    return Err(format!("part kind `{}` has no parameter `{key}`", p.kind));
+                    return Err(format!("part kind `{kind}` has no parameter `{key}`"));
                 }
+                let p = self.parts.iter_mut().find(|p| p.id == part).expect("found");
                 if value.is_some_and(|v| !v.is_finite()) {
                     return Err("parameter must be finite".into());
                 }
@@ -282,6 +314,58 @@ impl Project {
                 let inv = Command::MovePart { id, x: p.x, y: p.y };
                 (p.x, p.y) = (x, y);
                 inv
+            }
+            Command::DefineComponent { def } => {
+                part_library::validate_component(&def).map_err(|e| e.join("; "))?;
+                script_host::ScriptHost::check(def.model.source.as_deref().unwrap_or(""))
+                    .map_err(|e| format!("{}: script: {e}", def.id))?;
+                // Instances keep working: every pin they are wired by and param they set must remain.
+                for p in self.parts.iter().filter(|p| p.kind == def.id) {
+                    if let Some(k) = p.params.keys().find(|k| !def.model.params.contains_key(*k)) {
+                        return Err(format!(
+                            "`{}` sets param `{k}`, which {} no longer has",
+                            p.id, def.id
+                        ));
+                    }
+                    let prefix = format!("{}.", p.id);
+                    let used = self.wires.iter().flat_map(|w| [&w.a, &w.b]).chain(
+                        self.probes
+                            .iter()
+                            .flat_map(|q| std::iter::once(&q.a).chain(&q.b)),
+                    );
+                    for ep in used {
+                        if let Some(pin) = ep.strip_prefix(&prefix).filter(|pin| !def.has_pin(pin))
+                        {
+                            return Err(format!(
+                                "pin `{pin}` of `{}` is wired, but {} no longer has it",
+                                p.id, def.id
+                            ));
+                        }
+                    }
+                }
+                match self.components.iter_mut().find(|d| d.id == def.id) {
+                    Some(old) => Command::DefineComponent {
+                        def: Box::new(std::mem::replace(old, *def)),
+                    },
+                    None => {
+                        let kind = def.id.clone();
+                        self.components.push(*def);
+                        Command::RemoveComponent { kind }
+                    }
+                }
+            }
+            Command::RemoveComponent { kind } => {
+                if let Some(p) = self.parts.iter().find(|p| p.kind == kind) {
+                    return Err(format!("`{}` still uses {kind}", p.id));
+                }
+                let idx = self
+                    .components
+                    .iter()
+                    .position(|d| d.id == kind)
+                    .ok_or_else(|| format!("unknown component `{kind}`"))?;
+                Command::DefineComponent {
+                    def: Box::new(self.components.remove(idx)),
+                }
             }
             Command::Batch { cmds } => {
                 let mut inverses = Vec::with_capacity(cmds.len());
@@ -366,6 +450,79 @@ mod tests {
             a: a.into(),
             b: b.into(),
         }
+    }
+
+    fn component(pins: &[&str], src: &str) -> Box<PartDef> {
+        let pins: Vec<_> = pins
+            .iter()
+            .map(|p| serde_json::json!({ "id": p, "electrical": { "kind": "io" } }))
+            .collect();
+        Box::new(
+            serde_json::from_value(serde_json::json!({
+                "schema": 1, "id": "user/gate", "name": "Gate", "version": "1.0.0",
+                "category": ["user"], "pins": pins,
+                "model": { "kind": "script", "id": "script", "params": { "k": 1.0 }, "source": src },
+                "visual": { "layout": "user" }
+            }))
+            .unwrap(),
+        )
+    }
+
+    #[test]
+    fn components_are_undoable_and_keep_instances_valid() {
+        let mut d = Document::new(Project::new("t"));
+        let err = d.execute(Command::DefineComponent {
+            def: component(&["A"], "fn init( {"),
+        });
+        assert!(
+            err.unwrap_err().contains("script"),
+            "syntax errors are refused when editing"
+        );
+        d.execute(Command::DefineComponent {
+            def: component(&["A", "Y"], "fn init() {}"),
+        })
+        .unwrap();
+        d.execute(Command::AddPart {
+            part: part("g1", "user/gate"),
+        })
+        .unwrap();
+        d.execute(Command::AddPart {
+            part: part("g2", "user/gate"),
+        })
+        .unwrap();
+        d.execute(Command::AddWire {
+            wire: wire("w1", "g1.Y", "g2.A"),
+        })
+        .unwrap();
+        d.execute(Command::SetParam {
+            part: "g1".into(),
+            key: "k".into(),
+            value: Some(2.0),
+        })
+        .unwrap();
+        // A redefinition must keep wired pins; a new script is fine.
+        let gone = d.execute(Command::DefineComponent {
+            def: component(&["A"], "fn init() {}"),
+        });
+        assert!(gone.unwrap_err().contains("pin `Y`"));
+        let before = d.project.clone();
+        d.execute(Command::DefineComponent {
+            def: component(&["A", "Y", "B"], "fn on_timer() {}"),
+        })
+        .unwrap();
+        assert!(d.project.def("user/gate").unwrap().has_pin("B"));
+        assert!(d.undo());
+        assert_eq!(d.project, before);
+        let used = d.execute(Command::RemoveComponent {
+            kind: "user/gate".into(),
+        });
+        assert!(used.unwrap_err().contains("still uses"));
+        let json = d.project.to_json();
+        assert_eq!(
+            Project::from_json(&json).unwrap(),
+            d.project,
+            "components round-trip"
+        );
     }
 
     #[test]

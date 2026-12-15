@@ -186,3 +186,23 @@ test('two ESP32 talk over ESP-NOW without wires', async ({ page }) => {
   await page.getByLabel('Serial monitor board').selectOption('remote');
   await expect(page.getByTestId('serial')).toContainText("reply b'ack off'");
 });
+
+test('a project component runs its Rhai behavior and is edited in the app', async ({ page }) => {
+  await open(page, 'user-component');
+  await page.getByRole('button', { name: 'Run' }).click();
+  await page.getByLabel('Speed').selectOption('10');
+  await expect(page.getByTestId('serial')).toContainText('3'); // Uno counts the blinker's edges
+  await page.getByLabel('Serial monitor board').selectOption('blink');
+  await expect(page.getByTestId('serial')).toContainText('enabled');
+
+  await page.getByLabel('Add part').selectOption('new');
+  await page.getByLabel('Component id').fill('inverter');
+  await page.getByLabel('Component source').fill('fn init( {');
+  await page.getByRole('button', { name: 'Save component' }).click();
+  await expect(page.getByRole('alert')).toBeVisible(); // syntax errors are refused when saving
+  await page.getByLabel('Component source').fill('fn on_pin_change(pin, high) { drive("OUT", if high { 0.0 } else { 5.0 }); }');
+  await page.getByRole('button', { name: 'Save component' }).click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.getByLabel('Add part').selectOption('user/inverter');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});

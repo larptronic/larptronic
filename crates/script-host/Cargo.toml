@@ -1,0 +1,10 @@
+[package]
+name = "script-host"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+# No default features: no runtime RNG (hashing stays fixed), no clock, no `import` (§8.3 sandbox).
+# `sync` keeps the simulator Send for the desktop backend.
+rhai = { version = "1.27", default-features = false, features = ["std", "sync", "no_time", "no_module"] }
