@@ -1,13 +1,14 @@
-// Visual layout of the built-in part kinds (clean-room, schematic-style artwork).
-// shortcut: drawn with Canvas2D into one texture per part; the data-driven library brings SVG artwork + atlas (M1a).
+// Canvas2D layouts named by a part's `visual.layout` (clean-room, schematic-style artwork).
+// shortcut: drawn with Canvas2D into one texture per part; SVG artwork + atlas come with the asset pipeline.
 import type { Part } from './backend/types';
+import { partDef } from './library';
 
 export interface PartLayout {
   w: number;
   h: number;
   pins: Record<string, [number, number]>;
-  /** Glow spots driven by `RunReport.leds_ma` keys, relative to the part origin. */
-  leds?: { key: (p: Part) => string; at: [number, number]; r: number; color: string }[];
+  /** Glow spots driven by `RunReport.leds_ma` keys, relative to the part origin; color defaults to `visual.color`. */
+  leds?: { key: (p: Part) => string; at: [number, number]; r: number; color?: string }[];
   draw(ctx: CanvasRenderingContext2D, part: Part): void;
 }
 
@@ -117,7 +118,7 @@ export const LAYOUTS: Record<string, PartLayout> = {
     w: 32,
     h: 56,
     pins: { A: [10, 52], K: [22, 52] },
-    leds: [{ key: (p) => p.id, at: [16, 18], r: 14, color: '#ff3b30' }],
+    leds: [{ key: (p) => p.id, at: [16, 18], r: 14 }],
     draw(ctx, part) {
       ctx.strokeStyle = '#aaa';
       ctx.lineWidth = 2;
@@ -127,10 +128,14 @@ export const LAYOUTS: Record<string, PartLayout> = {
       ctx.moveTo(22, 30);
       ctx.lineTo(22, 52);
       ctx.stroke();
-      ctx.fillStyle = '#7a1f1a';
       ctx.beginPath();
       ctx.arc(16, 18, 12, 0, Math.PI * 2);
+      ctx.fillStyle = '#222';
       ctx.fill();
+      ctx.globalAlpha = 0.45; // unlit lens: a dim tint of the emitted color
+      ctx.fillStyle = partDef(part.kind)?.visual.color ?? '#ff3b30';
+      ctx.fill();
+      ctx.globalAlpha = 1;
       ctx.fillStyle = '#ccc';
       ctx.font = '7px sans-serif';
       ctx.fillText('+', 3, 46);
@@ -182,4 +187,143 @@ export const LAYOUTS: Record<string, PartLayout> = {
   },
 };
 
-export const ADDABLE = ['resistor', 'led', 'button', 'pot'] as const;
+function label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, align: CanvasTextAlign = 'left') {
+  ctx.fillStyle = '#ccc';
+  ctx.font = '7px sans-serif';
+  ctx.textAlign = align;
+  ctx.fillText(text, x, y);
+}
+
+function leads(ctx: CanvasRenderingContext2D, segs: [number, number, number, number][]) {
+  ctx.strokeStyle = '#999';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (const [x1, y1, x2, y2] of segs) {
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+  }
+  ctx.stroke();
+}
+
+const mpn = (p: Part) => partDef(p.kind)?.mpn?.[0] ?? '';
+
+/** Axial two-lead body (diodes, sensors): pins 1/A left, 2/K right. */
+function axial(ids: [string, string], body: string, deco: (ctx: CanvasRenderingContext2D, p: Part) => void): PartLayout {
+  return {
+    w: 80,
+    h: 28,
+    pins: { [ids[0]]: [4, 14], [ids[1]]: [76, 14] },
+    draw(ctx, part) {
+      leads(ctx, [[4, 14, 76, 14]]);
+      ctx.fillStyle = body;
+      ctx.fillRect(22, 7, 36, 14);
+      deco(ctx, part);
+      label(ctx, part.id, 2, 6);
+      pinDots(ctx, this.pins);
+    },
+  };
+}
+
+/** Three-lead package; `order` lists pin ids left to right. */
+function package3(order: string[], tab: boolean): PartLayout {
+  const pins = Object.fromEntries(order.map((id, i) => [id, [10 + i * 16, 60] as [number, number]]));
+  return {
+    w: 52,
+    h: 64,
+    pins,
+    draw(ctx, part) {
+      leads(ctx, order.map((_, i) => [10 + i * 16, 36, 10 + i * 16, 60]));
+      ctx.fillStyle = '#222';
+      if (tab) {
+        ctx.fillStyle = '#9aa4ae';
+        ctx.fillRect(4, 0, 44, 12); // heatsink tab
+        ctx.fillStyle = '#222';
+        ctx.fillRect(4, 12, 44, 24);
+      } else {
+        ctx.beginPath();
+        ctx.moveTo(6, 36);
+        ctx.lineTo(6, 18);
+        ctx.arc(26, 18, 20, Math.PI, 0);
+        ctx.lineTo(46, 36);
+        ctx.fill();
+      }
+      label(ctx, mpn(part), 26, 28, 'center');
+      ctx.font = '6px sans-serif';
+      order.forEach((id, i) => ctx.fillText(id, 10 + i * 16 + 5, 52));
+      label(ctx, part.id, 26, 8, 'center');
+      pinDots(ctx, this.pins);
+    },
+  };
+}
+
+Object.assign(LAYOUTS, {
+  diode: axial(['A', 'K'], '#333', (ctx, p) => {
+    ctx.fillStyle = '#ddd';
+    ctx.fillRect(52, 7, 3, 14); // cathode band
+    label(ctx, mpn(p), 38, 17, 'center');
+  }),
+  zener: axial(['A', 'K'], '#c96a2b', (ctx, p) => {
+    ctx.fillStyle = '#222';
+    ctx.fillRect(52, 7, 3, 14);
+    label(ctx, `${p.params?.vz ?? partDef(p.kind)?.model.params.vz} V`, 38, 17, 'center');
+  }),
+  ldr: axial(['1', '2'], '#b5651d', (ctx, p) => {
+    ctx.strokeStyle = '#e8d38a';
+    ctx.beginPath();
+    for (let x = 24; x <= 56; x += 4) ctx.lineTo(x, x % 8 ? 10 : 18);
+    ctx.stroke();
+    label(ctx, `LDR ${p.params?.lux ?? partDef(p.kind)?.model.params.lux} lx`, 40, 27, 'center');
+  }),
+  ntc: axial(['1', '2'], '#1f4f9a', (ctx, p) => label(ctx, `NTC ${p.params?.temp_c ?? partDef(p.kind)?.model.params.temp_c} °C`, 40, 17, 'center')),
+  'to92-ebc': package3(['E', 'B', 'C'], false),
+  'to92-cbe': package3(['C', 'B', 'E'], false),
+  'to92-sgd': package3(['S', 'G', 'D'], false),
+  'to220-gds': package3(['G', 'D', 'S'], true),
+  switch: {
+    w: 52,
+    h: 32,
+    pins: { '1': [6, 26], '2': [46, 26] },
+    draw(ctx, part) {
+      const on = (part.params?.on ?? 0) > 0.5;
+      ctx.fillStyle = '#444';
+      ctx.fillRect(4, 10, 44, 12);
+      leads(ctx, [[14, 16, on ? 38 : 30, on ? 16 : 4]]);
+      label(ctx, part.id, 2, 6);
+      pinDots(ctx, this.pins);
+    },
+  },
+  spdt: {
+    w: 60,
+    h: 32,
+    pins: { '1': [8, 26], C: [30, 26], '2': [52, 26] },
+    draw(ctx, part) {
+      const on = (part.params?.on ?? 0) > 0.5;
+      ctx.fillStyle = '#444';
+      ctx.fillRect(4, 8, 52, 12);
+      ctx.fillStyle = '#ddd';
+      ctx.fillRect(on ? 32 : 14, 4, 14, 8); // slider knob
+      label(ctx, part.id, 2, 6);
+      ctx.font = '6px sans-serif';
+      ctx.fillText('C', 33, 22);
+      pinDots(ctx, this.pins);
+    },
+  },
+  battery: {
+    w: 72,
+    h: 36,
+    pins: { '+': [66, 30], '-': [6, 30] },
+    draw(ctx, part) {
+      ctx.fillStyle = '#2a2a2a';
+      ctx.fillRect(10, 6, 52, 18);
+      ctx.fillStyle = '#c9a227';
+      ctx.fillRect(62, 11, 4, 8); // positive terminal
+      label(ctx, `${part.params?.v ?? partDef(part.kind)?.model.params.v} V`, 36, 18, 'center');
+      label(ctx, '+', 60, 34);
+      label(ctx, '−', 10, 34);
+      label(ctx, part.id, 10, 4);
+      pinDots(ctx, this.pins);
+    },
+  },
+} satisfies Record<string, PartLayout>);
+
+export const layoutOf = (kind: string): PartLayout | undefined => LAYOUTS[partDef(kind)?.visual.layout ?? ''];

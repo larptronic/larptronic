@@ -35,6 +35,28 @@ pub enum Element {
         is: f64,
         n: f64,
     },
+    /// Bipolar transistor, Ebers–Moll transport model (emission coefficient 1, no Early effect).
+    /// `pnp` flips every polarity.
+    Bjt {
+        c: Node,
+        b: Node,
+        e: Node,
+        pnp: bool,
+        is: f64,
+        bf: f64,
+        br: f64,
+    },
+    /// MOSFET, level-1 square law; drain and source are symmetric, no body diode.
+    /// `pmos` flips every polarity; `vth` and `k` are magnitudes.
+    Mosfet {
+        d: Node,
+        g: Node,
+        s: Node,
+        pmos: bool,
+        vth: f64,
+        k: f64,
+        lambda: f64,
+    },
 }
 
 #[derive(Debug, Clone, Default)]
@@ -61,8 +83,8 @@ impl Circuit {
     pub fn solve(&self) -> Solution {
         let n = self.nodes.max(1);
         let mut v = vec![0.0; n];
-        // Junction voltages used for linearization; limited between iterations (SPICE pnjlim).
-        let mut vd: Vec<f64> = self.elements.iter().map(|_| 0.0).collect();
+        // Controlling voltages used for linearization, limited between iterations (SPICE pnjlim).
+        let mut vd: Vec<[f64; 2]> = self.elements.iter().map(|_| [0.0; 2]).collect();
         let mut converged = false;
         let mut iterations = 0;
         for it in 1..=200 {
@@ -75,12 +97,30 @@ impl Circuit {
             }
             let mut junction_moved = false;
             for (e, d) in self.elements.iter().zip(vd.iter_mut()) {
-                if let Element::Diode { a, k, is, n } = *e {
-                    let new = v[a] - v[k];
-                    let limited = pnjlim(new, *d, n * VT, is);
-                    junction_moved |= (limited - *d).abs() > 1e-9;
-                    *d = limited;
-                }
+                let limited = match *e {
+                    Element::Diode { a, k, is, n } => [pnjlim(v[a] - v[k], d[0], n * VT, is), 0.0],
+                    Element::Bjt {
+                        c, b, e, pnp, is, ..
+                    } => {
+                        let p = polarity(pnp);
+                        [
+                            pnjlim(p * (v[b] - v[e]), d[0], VT, is),
+                            pnjlim(p * (v[b] - v[c]), d[1], VT, is),
+                        ]
+                    }
+                    Element::Mosfet {
+                        d: dn, g, s, pmos, ..
+                    } => {
+                        let p = polarity(pmos);
+                        // Gate steps of at most 1 V keep the square law from overshooting.
+                        let vgs = p * (v[g] - v[s]);
+                        [d[0] + (vgs - d[0]).clamp(-1.0, 1.0), p * (v[dn] - v[s])]
+                    }
+                    _ => continue,
+                };
+                junction_moved |=
+                    (limited[0] - d[0]).abs() > 1e-9 || (limited[1] - d[1]).abs() > 1e-9;
+                *d = limited;
             }
             if !junction_moved && max_dv < 1e-9 && it > 1 {
                 converged = true;
@@ -94,7 +134,7 @@ impl Circuit {
         }
     }
 
-    fn newton_step(&self, vd: &[f64]) -> Vec<f64> {
+    fn newton_step(&self, vd: &[[f64; 2]]) -> Vec<f64> {
         let m = self.nodes.max(1) - 1;
         let mut g = vec![0.0; m * m];
         let mut rhs = vec![0.0; m];
@@ -122,7 +162,29 @@ impl Circuit {
         for i in 0..m {
             g[i * m + i] += GMIN;
         }
-        for (e, &d) in self.elements.iter().zip(vd) {
+        // Linearized current i0 + Σ g·(v[p] − v[q]) flowing `from` → `to` through the device.
+        let stamp_vccs = |from: Node,
+                          to: Node,
+                          i0: f64,
+                          terms: &[(Node, Node, f64)],
+                          g: &mut Vec<f64>,
+                          rhs: &mut Vec<f64>| {
+            for &(p, q, gk) in terms {
+                for (row, sign) in [(from, 1.0), (to, -1.0)] {
+                    if row == 0 {
+                        continue;
+                    }
+                    if p > 0 {
+                        g[(row - 1) * m + (p - 1)] += sign * gk;
+                    }
+                    if q > 0 {
+                        g[(row - 1) * m + (q - 1)] -= sign * gk;
+                    }
+                }
+            }
+            stamp_i(from, to, i0, rhs);
+        };
+        for (e, &[d, d2]) in self.elements.iter().zip(vd) {
             match *e {
                 Element::Resistor { a, b, r } => stamp_g(a, b, 1.0 / r, &mut g),
                 Element::Source { pos, neg, v, r } => {
@@ -134,6 +196,45 @@ impl Circuit {
                     let gd = gd + GMIN;
                     stamp_g(a, k, gd, &mut g);
                     stamp_i(a, k, id - gd * d, &mut rhs);
+                }
+                Element::Bjt {
+                    c,
+                    b,
+                    e,
+                    pnp,
+                    is,
+                    bf,
+                    br,
+                } => {
+                    let p = polarity(pnp);
+                    let (ic, ib, [cbe, cbc, bbe, bbc]) = bjt(d, d2, is, bf, br);
+                    stamp_g(b, e, GMIN, &mut g);
+                    stamp_g(b, c, GMIN, &mut g);
+                    let i0 = p * (ic - cbe * d - cbc * d2);
+                    stamp_vccs(c, e, i0, &[(b, e, cbe), (b, c, cbc)], &mut g, &mut rhs);
+                    let i0 = p * (ib - bbe * d - bbc * d2);
+                    stamp_vccs(b, e, i0, &[(b, e, bbe), (b, c, bbc)], &mut g, &mut rhs);
+                }
+                Element::Mosfet {
+                    d: dn,
+                    g: gate,
+                    s,
+                    pmos,
+                    vth,
+                    k,
+                    lambda,
+                } => {
+                    let p = polarity(pmos);
+                    // Conduction runs from the higher (for NMOS) terminal: swap so vds ≥ 0.
+                    let (dn, s, vgs, vds) = if d2 >= 0.0 {
+                        (dn, s, d, d2)
+                    } else {
+                        (s, dn, d - d2, -d2)
+                    };
+                    let (id, gm, gds) = mosfet(vgs, vds, vth, k, lambda);
+                    stamp_g(dn, s, GMIN, &mut g);
+                    let i0 = p * (id - gm * vgs - gds * vds);
+                    stamp_vccs(dn, s, i0, &[(gate, s, gm), (dn, s, gds)], &mut g, &mut rhs);
                 }
             }
         }
@@ -150,7 +251,102 @@ impl Solution {
             Element::Resistor { a, b, r } => (self.v[a] - self.v[b]) / r,
             Element::Source { pos, neg, v, r } => (v - (self.v[pos] - self.v[neg])) / r,
             Element::Diode { a, k, is, n } => diode(self.v[a] - self.v[k], is, n).0,
+            Element::Bjt { .. } => self.bjt(e).0,
+            Element::Mosfet { .. } => self.mosfet(e),
         }
+    }
+
+    /// Power dissipated in `e` (W); for a source, in its series resistance.
+    pub fn power(&self, e: &Element) -> f64 {
+        let v = &self.v;
+        let i = self.current(e);
+        match *e {
+            Element::Resistor { r, .. } | Element::Source { r, .. } => i * i * r,
+            Element::Diode { a, k, .. } => i * (v[a] - v[k]),
+            Element::Bjt { c, b, e: em, .. } => {
+                let (ic, ib) = self.bjt(e);
+                ic * (v[c] - v[em]) + ib * (v[b] - v[em])
+            }
+            Element::Mosfet { d, s, .. } => i * (v[d] - v[s]),
+        }
+    }
+
+    /// Collector and base current flowing into the BJT (negative for a conducting PNP).
+    fn bjt(&self, e: &Element) -> (f64, f64) {
+        let Element::Bjt {
+            c,
+            b,
+            e: em,
+            pnp,
+            is,
+            bf,
+            br,
+        } = *e
+        else {
+            return (0.0, 0.0);
+        };
+        let p = polarity(pnp);
+        let v = &self.v;
+        let (ic, ib, _) = bjt(p * (v[b] - v[em]), p * (v[b] - v[c]), is, bf, br);
+        (p * ic, p * ib)
+    }
+
+    /// Current flowing into the MOSFET drain (negative for a conducting PMOS).
+    fn mosfet(&self, e: &Element) -> f64 {
+        let Element::Mosfet {
+            d,
+            g,
+            s,
+            pmos,
+            vth,
+            k,
+            lambda,
+        } = *e
+        else {
+            return 0.0;
+        };
+        let p = polarity(pmos);
+        let v = &self.v;
+        let (vgs, vds) = (p * (v[g] - v[s]), p * (v[d] - v[s]));
+        if vds >= 0.0 {
+            p * mosfet(vgs, vds, vth, k, lambda).0
+        } else {
+            -p * mosfet(vgs - vds, -vds, vth, k, lambda).0
+        }
+    }
+}
+
+fn polarity(flipped: bool) -> f64 {
+    if flipped { -1.0 } else { 1.0 }
+}
+
+/// NPN-form Ebers–Moll: collector and base currents and their partial derivatives
+/// `[∂ic/∂vbe, ∂ic/∂vbc, ∂ib/∂vbe, ∂ib/∂vbc]`.
+fn bjt(vbe: f64, vbc: f64, is: f64, bf: f64, br: f64) -> (f64, f64, [f64; 4]) {
+    let (ef, er) = (exp((vbe / VT).min(80.0)), exp((vbc / VT).min(80.0)));
+    let (gf, gr) = (is * ef / VT, is * er / VT);
+    let ibr = is / br * (er - 1.0);
+    let ic = is * (ef - er) - ibr;
+    let ib = is / bf * (ef - 1.0) + ibr;
+    (ic, ib, [gf, -gr - gr / br, gf / bf, gr / br])
+}
+
+/// NMOS-form level-1 drain current for `vds` ≥ 0, with transconductance and output conductance.
+fn mosfet(vgs: f64, vds: f64, vth: f64, k: f64, lambda: f64) -> (f64, f64, f64) {
+    let vov = vgs - vth;
+    let clm = 1.0 + lambda * vds;
+    if vov <= 0.0 {
+        (0.0, 0.0, 0.0)
+    } else if vds < vov {
+        let core = vov * vds - vds * vds / 2.0;
+        (
+            k * core * clm,
+            k * vds * clm,
+            k * (vov - vds) * clm + k * core * lambda,
+        )
+    } else {
+        let core = vov * vov / 2.0;
+        (k * core * clm, k * vov * clm, k * core * lambda)
     }
 }
 
@@ -344,31 +540,224 @@ mod tests {
             }
             let s = c.solve();
             assert!(s.converged);
-            for node in 1..c.nodes {
-                let mut sum = -s.v[node] * GMIN;
-                for e in &c.elements {
-                    let i = s.current(e);
-                    match *e {
-                        Element::Resistor { a, b, .. } | Element::Diode { a, k: b, .. } => {
-                            if a == node {
-                                sum -= i
-                            }
-                            if b == node {
-                                sum += i
-                            }
-                        }
-                        Element::Source { pos, neg, .. } => {
-                            if pos == node {
-                                sum += i
-                            }
-                            if neg == node {
-                                sum -= i
-                            }
-                        }
-                    }
-                }
-                assert!(sum.abs() < 1e-9, "KCL residual {sum} at node {node}");
-            }
+            assert_kcl(&c, &s);
         }
+    }
+
+    /// Current leaving each terminal node into the element.
+    fn terminals(e: &Element, s: &Solution) -> Vec<(Node, f64)> {
+        let i = s.current(e);
+        match *e {
+            Element::Resistor { a, b, .. } | Element::Diode { a, k: b, .. } => {
+                vec![(a, i), (b, -i)]
+            }
+            Element::Source { pos, neg, .. } => vec![(pos, -i), (neg, i)],
+            Element::Bjt { c, b, e: em, .. } => {
+                let (ic, ib) = s.bjt(e);
+                vec![(c, ic), (b, ib), (em, -ic - ib)]
+            }
+            Element::Mosfet { d, s: src, .. } => vec![(d, i), (src, -i)],
+        }
+    }
+
+    fn assert_kcl(c: &Circuit, s: &Solution) {
+        for node in 1..c.nodes {
+            let mut sum = s.v[node] * GMIN;
+            for e in &c.elements {
+                sum += terminals(e, s)
+                    .iter()
+                    .filter(|t| t.0 == node)
+                    .map(|t| t.1)
+                    .sum::<f64>();
+            }
+            // Junction GMIN shunts are not in `terminals`; they carry ≤ 1e-12 S × a few volts.
+            assert!(sum.abs() < 1e-9, "KCL residual {sum} at node {node}");
+        }
+    }
+
+    fn circuit(nodes: usize) -> Circuit {
+        Circuit {
+            nodes,
+            elements: vec![],
+        }
+    }
+
+    const NPN: (f64, f64, f64) = (1e-14, 150.0, 4.0);
+
+    #[test]
+    fn npn_low_side_switch_saturates() {
+        // 5 V → 1 kΩ load → C; base from 5 V via 4.7 kΩ; emitter to ground.
+        let mut c = circuit(4);
+        let (is, bf, br) = NPN;
+        c.elements.push(Element::Source {
+            pos: 1,
+            neg: 0,
+            v: 5.0,
+            r: 0.01,
+        });
+        c.elements.push(Element::Resistor {
+            a: 1,
+            b: 2,
+            r: 1000.0,
+        });
+        c.elements.push(Element::Resistor {
+            a: 1,
+            b: 3,
+            r: 4700.0,
+        });
+        c.elements.push(Element::Bjt {
+            c: 2,
+            b: 3,
+            e: 0,
+            pnp: false,
+            is,
+            bf,
+            br,
+        });
+        let s = c.solve();
+        assert!(s.converged, "{} iterations", s.iterations);
+        assert!(s.v[2] < 0.2, "Vce(sat) {}", s.v[2]);
+        assert!((0.6..0.85).contains(&s.v[3]), "Vbe {}", s.v[3]);
+        let ic = s.current(&c.elements[3]);
+        assert!((0.0048..0.0051).contains(&ic), "{ic}");
+        assert_kcl(&c, &s);
+    }
+
+    #[test]
+    fn npn_active_region_gains_bf() {
+        // 10 µA into the base, collector held at 5 V: ic ≈ bf · ib.
+        let mut c = circuit(3);
+        let (is, bf, br) = NPN;
+        c.elements.push(Element::Source {
+            pos: 1,
+            neg: 0,
+            v: 5.0,
+            r: 0.01,
+        });
+        c.elements.push(Element::Source {
+            pos: 2,
+            neg: 0,
+            v: 100.0,
+            r: 1e7,
+        });
+        c.elements.push(Element::Bjt {
+            c: 1,
+            b: 2,
+            e: 0,
+            pnp: false,
+            is,
+            bf,
+            br,
+        });
+        let s = c.solve();
+        assert!(s.converged);
+        let ic = s.current(&c.elements[2]);
+        assert!((ic / 1e-5 - bf).abs() < 2.0, "gain {}", ic / 1e-5);
+    }
+
+    #[test]
+    fn pnp_high_side_switch() {
+        // Emitter at 5 V, base pulled to ground through 10 kΩ, load 470 Ω from C to ground.
+        let mut c = circuit(4);
+        let (is, bf, br) = NPN;
+        c.elements.push(Element::Source {
+            pos: 1,
+            neg: 0,
+            v: 5.0,
+            r: 0.01,
+        });
+        c.elements.push(Element::Resistor {
+            a: 3,
+            b: 0,
+            r: 10_000.0,
+        });
+        c.elements.push(Element::Resistor {
+            a: 2,
+            b: 0,
+            r: 470.0,
+        });
+        c.elements.push(Element::Bjt {
+            c: 2,
+            b: 3,
+            e: 1,
+            pnp: true,
+            is,
+            bf,
+            br,
+        });
+        let s = c.solve();
+        assert!(s.converged);
+        assert!(s.v[2] > 4.8, "load voltage {}", s.v[2]);
+        assert!(
+            s.current(&c.elements[3]) < -0.01,
+            "collector current flows out"
+        );
+        assert_kcl(&c, &s);
+    }
+
+    #[test]
+    fn mosfets_switch_and_respect_threshold() {
+        for (vg, on) in [(5.0, true), (1.0, false)] {
+            // NMOS low side: 12 V → 10 Ω → D; gate from an ideal-ish source.
+            let mut c = circuit(4);
+            c.elements.push(Element::Source {
+                pos: 1,
+                neg: 0,
+                v: 12.0,
+                r: 0.01,
+            });
+            c.elements.push(Element::Resistor {
+                a: 1,
+                b: 2,
+                r: 10.0,
+            });
+            c.elements.push(Element::Source {
+                pos: 3,
+                neg: 0,
+                v: vg,
+                r: 100.0,
+            });
+            c.elements.push(Element::Mosfet {
+                d: 2,
+                g: 3,
+                s: 0,
+                pmos: false,
+                vth: 1.5,
+                k: 13.0,
+                lambda: 0.01,
+            });
+            let s = c.solve();
+            assert!(s.converged, "{} iterations", s.iterations);
+            let id = s.current(&c.elements[3]);
+            assert_eq!(id > 1.0, on, "vg {vg}: id {id}");
+            assert_kcl(&c, &s);
+        }
+        // PMOS high side: source at 5 V, gate at 0 V → on; load 100 Ω to ground.
+        let mut c = circuit(3);
+        c.elements.push(Element::Source {
+            pos: 1,
+            neg: 0,
+            v: 5.0,
+            r: 0.01,
+        });
+        c.elements.push(Element::Resistor {
+            a: 2,
+            b: 0,
+            r: 100.0,
+        });
+        c.elements.push(Element::Mosfet {
+            d: 2,
+            g: 0,
+            s: 1,
+            pmos: true,
+            vth: 3.0,
+            k: 0.7,
+            lambda: 0.0,
+        });
+        let s = c.solve();
+        assert!(s.converged);
+        assert!(s.v[2] > 4.5, "load {}", s.v[2]);
+        assert!(s.current(&c.elements[2]) < -0.04);
+        assert_kcl(&c, &s);
     }
 }

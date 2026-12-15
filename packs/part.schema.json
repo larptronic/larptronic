@@ -1,0 +1,356 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Array_of_PartDef",
+  "type": "array",
+  "items": {
+    "$ref": "#/$defs/PartDef"
+  },
+  "$defs": {
+    "Board": {
+      "description": "Board electrical model: what firmware sees and how its pins drive the circuit.",
+      "type": "object",
+      "properties": {
+        "adc_max": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "adc_pins": {
+          "description": "Firmware pins accepted by analogRead after `analog_alias` mapping.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0
+          }
+        },
+        "analog_alias": {
+          "description": "`[count, first]`: analogRead(n) with n < count means pin `first + n` (Arduino A0..).",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "firmware": {
+          "$ref": "#/$defs/FirmwareKind"
+        },
+        "gpio": {
+          "description": "Firmware pin number → header pin id (`\"\"` where the GPIO is not broken out).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "i_pin_max": {
+          "type": "number",
+          "format": "double"
+        },
+        "i_pin_warn": {
+          "description": "Pin current: recommended and absolute max (A).",
+          "type": "number",
+          "format": "double"
+        },
+        "i_rail_short": {
+          "description": "Rail current treated as a short circuit (A).",
+          "type": "number",
+          "format": "double"
+        },
+        "led": {
+          "description": "Header pin driving the on-board LED (through 1 kΩ), reported as `<board>.L`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mcu": {
+          "type": "string"
+        },
+        "ps_per_fuel": {
+          "description": "Virtual picoseconds per unit of interpreter fuel (fast-mode speed calibration).",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "r_out": {
+          "description": "Output driver resistance (Ω), approximating the VOH/VOL curves.",
+          "type": "number",
+          "format": "double"
+        },
+        "r_pullup": {
+          "type": "number",
+          "format": "double"
+        },
+        "rails": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Rail"
+          }
+        },
+        "vcc": {
+          "description": "Logic supply: output high level and pull-up target (V).",
+          "type": "number",
+          "format": "double"
+        },
+        "vih": {
+          "type": "number",
+          "format": "double"
+        },
+        "vil": {
+          "description": "Input thresholds (V).",
+          "type": "number",
+          "format": "double"
+        },
+        "write_sets_pullup": {
+          "description": "digitalWrite on an input toggles its pull-up (AVR quirk).",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "mcu",
+        "firmware",
+        "ps_per_fuel",
+        "gpio",
+        "vcc",
+        "r_out",
+        "r_pullup",
+        "vil",
+        "vih",
+        "i_pin_warn",
+        "i_pin_max",
+        "i_rail_short",
+        "rails",
+        "adc_max",
+        "adc_pins",
+        "analog_alias",
+        "write_sets_pullup"
+      ]
+    },
+    "Electrical": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/PinKind"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ]
+    },
+    "FirmwareKind": {
+      "oneOf": [
+        {
+          "description": "Arduino-style sketch compiled to the fast-mode HAL.",
+          "type": "string",
+          "const": "arduino"
+        },
+        {
+          "description": "MicroPython interpreter + `main.py`.",
+          "type": "string",
+          "const": "micropython"
+        }
+      ]
+    },
+    "Model": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Builtin device id, see [`BUILTINS`].",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ModelKind"
+        },
+        "params": {
+          "description": "Every parameter of the builtin, with its default value.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id",
+        "params"
+      ]
+    },
+    "ModelKind": {
+      "description": "shortcut: only `builtin` in v1; `subcircuit` and `script` (Rhai, §8.3) come with their engines.",
+      "type": "string",
+      "enum": [
+        "builtin"
+      ]
+    },
+    "PartDef": {
+      "type": "object",
+      "properties": {
+        "aliases": {
+          "description": "Other `kind` strings that resolve to this part (kept for older projects).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "authors": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "board": {
+          "description": "Present on boards only (`model.id == \"mcu\"`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Board"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "category": {
+          "description": "Broad to narrow, e.g. `[\"output\", \"led\"]`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "id": {
+          "description": "`pack/name`, e.g. `core/led-5mm-red`.",
+          "type": "string"
+        },
+        "license": {
+          "description": "SPDX id; defaults to the pack license.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model": {
+          "$ref": "#/$defs/Model"
+        },
+        "mpn": {
+          "description": "Manufacturer part numbers, reserved for BOM export.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "type": "string"
+        },
+        "pins": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Pin"
+          }
+        },
+        "schema": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "version": {
+          "type": "string"
+        },
+        "visual": {
+          "$ref": "#/$defs/Visual"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "id",
+        "name",
+        "version",
+        "category",
+        "pins",
+        "model",
+        "visual"
+      ]
+    },
+    "Pin": {
+      "type": "object",
+      "properties": {
+        "electrical": {
+          "$ref": "#/$defs/Electrical"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "electrical"
+      ]
+    },
+    "PinKind": {
+      "type": "string",
+      "enum": [
+        "passive",
+        "io",
+        "power",
+        "ground"
+      ]
+    },
+    "Rail": {
+      "type": "object",
+      "properties": {
+        "pin": {
+          "type": "string"
+        },
+        "r": {
+          "type": "number",
+          "format": "double"
+        },
+        "v": {
+          "description": "Open-circuit voltage (V) and source resistance (Ω).",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "pin",
+        "v",
+        "r"
+      ]
+    },
+    "Visual": {
+      "description": "shortcut: names a Canvas2D layout in the web app; breadboard SVG + glTF come with the asset pipeline.",
+      "type": "object",
+      "properties": {
+        "color": {
+          "description": "CSS color, e.g. an LED's emitted color.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "layout": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "layout"
+      ]
+    }
+  }
+}

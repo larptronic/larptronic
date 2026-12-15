@@ -65,6 +65,20 @@ fn analog_read_follows_pot() {
 }
 
 #[test]
+fn night_light_switches_led_through_transistor() {
+    let r = run("night-light", "2s");
+    assert_eq!(r["serial"]["uno"], "night: light on\r\nday: light off\r\n");
+    assert_eq!(r["leds_ma"]["led1"], 0.0);
+    let night = run("night-light", "1s");
+    let ma = night["leds_ma"]["led1"].as_f64().unwrap();
+    assert!(
+        (15.0..19.0).contains(&ma),
+        "{ma} mA: (5 V − Vf 3.1 V − Vce,sat) / 100 Ω"
+    );
+    assert!(codes(&night).is_empty(), "{:?}", codes(&night));
+}
+
+#[test]
 fn mistakes_are_diagnosed() {
     let c = codes(&run("led-no-resistor", "500ms"));
     for code in ["LED_OVERCURRENT", "PIN_OVERCURRENT", "FLOATING_INPUT"] {

@@ -101,9 +101,8 @@ impl Project {
     /// Parameter value or the kind's default.
     pub fn param(&self, part: &Part, key: &str) -> f64 {
         part.params.get(key).copied().unwrap_or_else(|| {
-            parts::spec(&part.kind)
-                .and_then(|s| s.params.iter().find(|(k, _)| *k == key))
-                .map(|(_, v)| *v)
+            parts::def(&part.kind)
+                .and_then(|d| d.model.params.get(key).copied())
                 .unwrap_or(0.0)
         })
     }
@@ -115,8 +114,7 @@ impl Project {
         let part = self
             .part(id)
             .ok_or_else(|| format!("unknown part `{id}`"))?;
-        let spec = parts::spec(&part.kind).expect("validated kind");
-        if !spec.pins.contains(&pin) {
+        if !parts::def(&part.kind).expect("validated kind").has_pin(pin) {
             return Err(format!("part `{id}` ({}) has no pin `{pin}`", part.kind));
         }
         Ok(())
@@ -143,12 +141,12 @@ impl Project {
                 if part.id.is_empty() || part.id.contains('.') {
                     return Err(format!("invalid part id `{}`", part.id));
                 }
-                let spec = parts::spec(&part.kind)
+                let def = parts::def(&part.kind)
                     .ok_or_else(|| format!("unknown part kind `{}`", part.kind))?;
                 if let Some(k) = part
                     .params
                     .keys()
-                    .find(|k| !spec.params.iter().any(|(n, _)| n == k))
+                    .find(|k| !def.model.params.contains_key(*k))
                 {
                     return Err(format!("part kind `{}` has no parameter `{k}`", part.kind));
                 }
@@ -199,8 +197,12 @@ impl Project {
                     .iter_mut()
                     .find(|p| p.id == part)
                     .ok_or_else(|| format!("unknown part `{part}`"))?;
-                let spec = parts::spec(&p.kind).expect("validated kind");
-                if !spec.params.iter().any(|(n, _)| *n == key) {
+                if !parts::def(&p.kind)
+                    .expect("validated kind")
+                    .model
+                    .params
+                    .contains_key(&key)
+                {
                     return Err(format!("part kind `{}` has no parameter `{key}`", p.kind));
                 }
                 if value.is_some_and(|v| !v.is_finite()) {

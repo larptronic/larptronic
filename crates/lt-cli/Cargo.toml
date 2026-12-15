@@ -13,6 +13,8 @@ path = "src/main.rs"
 
 [dependencies]
 app-core.workspace = true
+part-library = { workspace = true, features = ["schema"] }
+schemars = "1"
 sim-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true

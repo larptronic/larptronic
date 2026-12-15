@@ -1,0 +1,461 @@
+[
+  {
+    "schema": 1,
+    "id": "core/npn-2n3904",
+    "name": "NPN transistor 2N3904 (TO-92)",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "bjt"
+    ],
+    "pins": [
+      {
+        "id": "C",
+        "name": "collector",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "B",
+        "name": "base",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "E",
+        "name": "emitter",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "npn",
+      "params": {
+        "bf": 150,
+        "br": 4,
+        "vbe": 0.7,
+        "ic_ref": 0.01,
+        "ic_max": 0.2,
+        "p_max": 0.625
+      }
+    },
+    "visual": {
+      "layout": "to92-ebc"
+    },
+    "mpn": [
+      "2N3904"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/npn-2n2222a",
+    "name": "NPN transistor 2N2222A (TO-92)",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "bjt"
+    ],
+    "pins": [
+      {
+        "id": "C",
+        "name": "collector",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "B",
+        "name": "base",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "E",
+        "name": "emitter",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "npn",
+      "params": {
+        "bf": 200,
+        "br": 4,
+        "vbe": 0.7,
+        "ic_ref": 0.01,
+        "ic_max": 0.6,
+        "p_max": 0.625
+      }
+    },
+    "visual": {
+      "layout": "to92-ebc"
+    },
+    "mpn": [
+      "PN2222A"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/npn-bc547",
+    "name": "NPN transistor BC547 (TO-92)",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "bjt"
+    ],
+    "pins": [
+      {
+        "id": "C",
+        "name": "collector",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "B",
+        "name": "base",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "E",
+        "name": "emitter",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "npn",
+      "params": {
+        "bf": 290,
+        "br": 5,
+        "vbe": 0.66,
+        "ic_ref": 0.002,
+        "ic_max": 0.1,
+        "p_max": 0.5
+      }
+    },
+    "visual": {
+      "layout": "to92-cbe"
+    },
+    "mpn": [
+      "BC547B"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/pnp-2n3906",
+    "name": "PNP transistor 2N3906 (TO-92)",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "bjt"
+    ],
+    "pins": [
+      {
+        "id": "C",
+        "name": "collector",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "B",
+        "name": "base",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "E",
+        "name": "emitter",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "pnp",
+      "params": {
+        "bf": 150,
+        "br": 4,
+        "vbe": 0.75,
+        "ic_ref": 0.01,
+        "ic_max": 0.2,
+        "p_max": 0.625
+      }
+    },
+    "visual": {
+      "layout": "to92-ebc"
+    },
+    "mpn": [
+      "2N3906"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/pnp-bc557",
+    "name": "PNP transistor BC557 (TO-92)",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "bjt"
+    ],
+    "pins": [
+      {
+        "id": "C",
+        "name": "collector",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "B",
+        "name": "base",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "E",
+        "name": "emitter",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "pnp",
+      "params": {
+        "bf": 250,
+        "br": 5,
+        "vbe": 0.65,
+        "ic_ref": 0.002,
+        "ic_max": 0.1,
+        "p_max": 0.5
+      }
+    },
+    "visual": {
+      "layout": "to92-cbe"
+    },
+    "mpn": [
+      "BC557B"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/nmos-2n7000",
+    "name": "N-MOSFET 2N7000 (TO-92)",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "mosfet"
+    ],
+    "pins": [
+      {
+        "id": "D",
+        "name": "drain",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "G",
+        "name": "gate",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "S",
+        "name": "source",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "nmos",
+      "params": {
+        "vth": 2.1,
+        "k": 0.07,
+        "lambda": 0.01,
+        "vgs_max": 20,
+        "id_max": 0.2,
+        "p_max": 0.4
+      }
+    },
+    "visual": {
+      "layout": "to92-sgd"
+    },
+    "mpn": [
+      "2N7000"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/nmos-irlz44n",
+    "name": "N-MOSFET IRLZ44N, logic level (TO-220)",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "mosfet"
+    ],
+    "pins": [
+      {
+        "id": "D",
+        "name": "drain",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "G",
+        "name": "gate",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "S",
+        "name": "source",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "nmos",
+      "params": {
+        "vth": 1.5,
+        "k": 13.0,
+        "lambda": 0.01,
+        "vgs_max": 16,
+        "id_max": 47,
+        "p_max": 2.0
+      }
+    },
+    "visual": {
+      "layout": "to220-gds"
+    },
+    "mpn": [
+      "IRLZ44N"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/nmos-irf520",
+    "name": "N-MOSFET IRF520, standard level (TO-220)",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "mosfet"
+    ],
+    "pins": [
+      {
+        "id": "D",
+        "name": "drain",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "G",
+        "name": "gate",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "S",
+        "name": "source",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "nmos",
+      "params": {
+        "vth": 3.0,
+        "k": 0.53,
+        "lambda": 0.01,
+        "vgs_max": 20,
+        "id_max": 9.2,
+        "p_max": 2.0
+      }
+    },
+    "visual": {
+      "layout": "to220-gds"
+    },
+    "mpn": [
+      "IRF520"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/pmos-irf9540n",
+    "name": "P-MOSFET IRF9540N (TO-220)",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "mosfet"
+    ],
+    "pins": [
+      {
+        "id": "D",
+        "name": "drain",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "G",
+        "name": "gate",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "S",
+        "name": "source",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "pmos",
+      "params": {
+        "vth": 3.0,
+        "k": 1.22,
+        "lambda": 0.01,
+        "vgs_max": 20,
+        "id_max": 23,
+        "p_max": 2.0
+      }
+    },
+    "visual": {
+      "layout": "to220-gds"
+    },
+    "mpn": [
+      "IRF9540N"
+    ]
+  }
+]

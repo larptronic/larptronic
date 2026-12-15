@@ -2,7 +2,8 @@
 // diagnostics outline) changes material uniforms only, never the DOM.
 import * as THREE from 'three';
 import type { Project, RunReport } from '../backend/types';
-import { LAYOUTS } from '../parts';
+import { modelOf, partDef } from '../library';
+import { layoutOf } from '../parts';
 
 export interface ViewCallbacks {
   select(id: string | null): void;
@@ -103,7 +104,7 @@ export class CircuitView {
   }
 
   private buildPart(part: Part0): PartNode {
-    const layout = LAYOUTS[part.kind];
+    const layout = layoutOf(part.kind)!;
     const group = new THREE.Group();
     group.position.set(part.x, -part.y, 0);
     const scale = 3; // rasterize above screen resolution so zoomed-in text stays crisp
@@ -119,7 +120,7 @@ export class CircuitView {
     body.position.set(layout.w / 2, -layout.h / 2, 0);
     group.add(body);
     const glows = (layout.leds ?? []).map((l) => {
-      const mat = new THREE.MeshBasicMaterial({ color: l.color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending });
+      const mat = new THREE.MeshBasicMaterial({ color: l.color ?? partDef(part.kind)?.visual.color ?? '#fff', transparent: true, opacity: 0, blending: THREE.AdditiveBlending });
       const m = new THREE.Mesh(new THREE.CircleGeometry(l.r * 1.6, 32), mat);
       m.position.set(l.at[0], -l.at[1], 0.1);
       group.add(m);
@@ -131,7 +132,7 @@ export class CircuitView {
     outline.visible = false;
     group.add(outline);
     let pressed: THREE.Mesh | undefined;
-    if (part.kind === 'button') {
+    if (modelOf(part.kind) === 'button') {
       pressed = new THREE.Mesh(new THREE.CircleGeometry(10, 24), new THREE.MeshBasicMaterial({ color: 0x5ac8fa, transparent: true, opacity: 0.6 }));
       pressed.position.set(22, -22, 0.1);
       pressed.visible = false;
@@ -143,7 +144,7 @@ export class CircuitView {
   private pinWorld(ref: string): [number, number] | null {
     const [id, pin] = ref.split('.');
     const part = this.project?.parts.find((p) => p.id === id);
-    const at = part && LAYOUTS[part.kind]?.pins[pin];
+    const at = part && layoutOf(part.kind)?.pins[pin];
     if (!part || !at) return null;
     const n = this.nodes.get(id)!;
     return [n.group.position.x + at[0], n.group.position.y - at[1]];
@@ -170,13 +171,13 @@ export class CircuitView {
   private hit(wx: number, wy: number): Hit {
     if (!this.project) return null;
     for (const part of [...this.project.parts].reverse()) {
-      for (const pin of Object.keys(LAYOUTS[part.kind].pins)) {
+      for (const pin of Object.keys(layoutOf(part.kind)!.pins)) {
         const p = this.pinWorld(`${part.id}.${pin}`)!;
         if (Math.hypot(p[0] - wx, p[1] - wy) <= PIN_HIT / Math.min(this.zoom, 1.5)) return { kind: 'pin', ref: `${part.id}.${pin}` };
       }
     }
     for (const part of [...this.project.parts].reverse()) {
-      const l = LAYOUTS[part.kind];
+      const l = layoutOf(part.kind)!;
       if (wx >= part.x && wx <= part.x + l.w && -wy >= part.y && -wy <= part.y + l.h) return { kind: 'part', id: part.id };
     }
     return null;
@@ -193,7 +194,7 @@ export class CircuitView {
       const part = this.project!.parts.find((p) => p.id === h.id)!;
       this.selected = h.id;
       this.cb.select(h.id);
-      if (part.kind === 'button' && this.cb.isRunning()) {
+      if (modelOf(part.kind) === 'button' && this.cb.isRunning()) {
         this.drag = { mode: 'press', id: h.id, ...base, ox: 0, oy: 0 };
         this.nodes.get(h.id)!.pressed!.visible = true;
         this.cb.press(h.id, true);

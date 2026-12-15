@@ -1,0 +1,507 @@
+[
+  {
+    "schema": 1,
+    "version": "1.0.0",
+    "id": "core/uno-compatible",
+    "name": "UNO R3-compatible board (ATmega328P, 5 V)",
+    "category": [
+      "board",
+      "avr"
+    ],
+    "aliases": [
+      "uno"
+    ],
+    "pins": [
+      {
+        "id": "D0",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "D1",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "D2",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "D3",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "D4",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "D5",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "D6",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "D7",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "D8",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "D9",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "D10",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "D11",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "D12",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "D13",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "A0",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "A1",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "A2",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "A3",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "A4",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "A5",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "5V",
+        "electrical": {
+          "kind": "power"
+        }
+      },
+      {
+        "id": "3V3",
+        "electrical": {
+          "kind": "power"
+        }
+      },
+      {
+        "id": "GND",
+        "electrical": {
+          "kind": "ground"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "mcu",
+      "params": {}
+    },
+    "visual": {
+      "layout": "uno"
+    },
+    "board": {
+      "mcu": "ATmega328P",
+      "firmware": "arduino",
+      "ps_per_fuel": 125000,
+      "gpio": [
+        "D0",
+        "D1",
+        "D2",
+        "D3",
+        "D4",
+        "D5",
+        "D6",
+        "D7",
+        "D8",
+        "D9",
+        "D10",
+        "D11",
+        "D12",
+        "D13",
+        "A0",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5"
+      ],
+      "vcc": 5.0,
+      "r_out": 25.0,
+      "r_pullup": 35000.0,
+      "vil": 1.5,
+      "vih": 3.0,
+      "i_pin_warn": 0.02,
+      "i_pin_max": 0.04,
+      "i_rail_short": 1.0,
+      "rails": [
+        {
+          "pin": "5V",
+          "v": 5.0,
+          "r": 0.05
+        },
+        {
+          "pin": "3V3",
+          "v": 3.3,
+          "r": 0.5
+        }
+      ],
+      "led": "D13",
+      "adc_max": 1023,
+      "adc_pins": [
+        14,
+        15,
+        16,
+        17,
+        18,
+        19
+      ],
+      "analog_alias": [
+        6,
+        14
+      ],
+      "write_sets_pullup": true
+    }
+  },
+  {
+    "schema": 1,
+    "version": "1.0.0",
+    "id": "core/esp32-devkit-30",
+    "name": "ESP32 DevKit, 30-pin (ESP32-WROOM, 3.3 V)",
+    "category": [
+      "board",
+      "esp32"
+    ],
+    "aliases": [
+      "esp32"
+    ],
+    "pins": [
+      {
+        "id": "VP",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "VN",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "D34",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "D35",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "D32",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "D33",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "D25",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "D26",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "D27",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "D14",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "D12",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "D13",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "D15",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "D2",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "D4",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "RX2",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "TX2",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "D5",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "D18",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "D19",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "D21",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "RX0",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "TX0",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "D22",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "D23",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "VIN",
+        "electrical": {
+          "kind": "power"
+        }
+      },
+      {
+        "id": "3V3",
+        "electrical": {
+          "kind": "power"
+        }
+      },
+      {
+        "id": "GND",
+        "electrical": {
+          "kind": "ground"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "mcu",
+      "params": {}
+    },
+    "visual": {
+      "layout": "esp32"
+    },
+    "board": {
+      "mcu": "ESP32",
+      "firmware": "micropython",
+      "ps_per_fuel": 500,
+      "gpio": [
+        "",
+        "TX0",
+        "D2",
+        "RX0",
+        "D4",
+        "D5",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "D12",
+        "D13",
+        "D14",
+        "D15",
+        "RX2",
+        "TX2",
+        "D18",
+        "D19",
+        "",
+        "D21",
+        "D22",
+        "D23",
+        "",
+        "D25",
+        "D26",
+        "D27",
+        "",
+        "",
+        "",
+        "",
+        "D32",
+        "D33",
+        "D34",
+        "D35",
+        "VP",
+        "",
+        "",
+        "VN"
+      ],
+      "vcc": 3.3,
+      "r_out": 30.0,
+      "r_pullup": 45000.0,
+      "vil": 0.825,
+      "vih": 2.475,
+      "i_pin_warn": 0.02,
+      "i_pin_max": 0.04,
+      "i_rail_short": 1.0,
+      "rails": [
+        {
+          "pin": "VIN",
+          "v": 5.0,
+          "r": 0.05
+        },
+        {
+          "pin": "3V3",
+          "v": 3.3,
+          "r": 0.1
+        }
+      ],
+      "led": "D2",
+      "adc_max": 4095,
+      "adc_pins": [
+        32,
+        33,
+        34,
+        35,
+        36,
+        39,
+        25,
+        26,
+        27,
+        12,
+        13,
+        14,
+        15,
+        2,
+        4
+      ],
+      "analog_alias": [
+        0,
+        0
+      ],
+      "write_sets_pullup": false
+    }
+  }
+]

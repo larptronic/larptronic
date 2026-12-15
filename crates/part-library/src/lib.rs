@@ -1,0 +1,558 @@
+//! Part definition schema v1 (ARCHITECTURE.md §8.2), pack loading and validation.
+//!
+//! A pack is a directory: `pack.json` (metadata) plus `parts/*.json`, each an array of
+//! part definitions. The core pack is embedded at build time; [`core`] returns it.
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::sync::OnceLock;
+
+#[cfg(feature = "schema")]
+use schemars::JsonSchema;
+
+pub const SCHEMA: u32 = 1;
+
+/// Licenses accepted in packs (SPDX ids). The core pack itself is CC-BY-4.0 (ADR-013).
+pub const LICENSES: &[&str] = &["CC0-1.0", "CC-BY-4.0", "CC-BY-SA-4.0", "MIT", "Apache-2.0"];
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct PackMeta {
+    pub schema: u32,
+    /// Lowercase `[a-z0-9-]+`; prefix of every part id in the pack.
+    pub id: String,
+    pub name: String,
+    /// `MAJOR.MINOR.PATCH`.
+    pub version: String,
+    /// SPDX id, default for the pack's parts.
+    pub license: String,
+    pub authors: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct PartDef {
+    pub schema: u32,
+    /// `pack/name`, e.g. `core/led-5mm-red`.
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    /// SPDX id; defaults to the pack license.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub authors: Vec<String>,
+    /// Broad to narrow, e.g. `["output", "led"]`.
+    pub category: Vec<String>,
+    /// Other `kind` strings that resolve to this part (kept for older projects).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<String>,
+    pub pins: Vec<Pin>,
+    pub model: Model,
+    pub visual: Visual,
+    /// Present on boards only (`model.id == "mcu"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board: Option<Board>,
+    /// Manufacturer part numbers, reserved for BOM export.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mpn: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Pin {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub electrical: Electrical,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Electrical {
+    pub kind: PinKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum PinKind {
+    Passive,
+    Io,
+    Power,
+    Ground,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Model {
+    pub kind: ModelKind,
+    /// Builtin device id, see [`BUILTINS`].
+    pub id: String,
+    /// Every parameter of the builtin, with its default value.
+    pub params: BTreeMap<String, f64>,
+}
+
+/// shortcut: only `builtin` in v1; `subcircuit` and `script` (Rhai, §8.3) come with their engines.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum ModelKind {
+    Builtin,
+}
+
+/// shortcut: names a Canvas2D layout in the web app; breadboard SVG + glTF come with the asset pipeline.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Visual {
+    pub layout: String,
+    /// CSS color, e.g. an LED's emitted color.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum FirmwareKind {
+    /// Arduino-style sketch compiled to the fast-mode HAL.
+    Arduino,
+    /// MicroPython interpreter + `main.py`.
+    Micropython,
+}
+
+/// Board electrical model: what firmware sees and how its pins drive the circuit.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Board {
+    pub mcu: String,
+    pub firmware: FirmwareKind,
+    /// Virtual picoseconds per unit of interpreter fuel (fast-mode speed calibration).
+    pub ps_per_fuel: u64,
+    /// Firmware pin number → header pin id (`""` where the GPIO is not broken out).
+    pub gpio: Vec<String>,
+    /// Logic supply: output high level and pull-up target (V).
+    pub vcc: f64,
+    /// Output driver resistance (Ω), approximating the VOH/VOL curves.
+    pub r_out: f64,
+    pub r_pullup: f64,
+    /// Input thresholds (V).
+    pub vil: f64,
+    pub vih: f64,
+    /// Pin current: recommended and absolute max (A).
+    pub i_pin_warn: f64,
+    pub i_pin_max: f64,
+    /// Rail current treated as a short circuit (A).
+    pub i_rail_short: f64,
+    pub rails: Vec<Rail>,
+    /// Header pin driving the on-board LED (through 1 kΩ), reported as `<board>.L`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub led: Option<String>,
+    pub adc_max: i32,
+    /// Firmware pins accepted by analogRead after `analog_alias` mapping.
+    pub adc_pins: Vec<u8>,
+    /// `[count, first]`: analogRead(n) with n < count means pin `first + n` (Arduino A0..).
+    pub analog_alias: [u8; 2],
+    /// digitalWrite on an input toggles its pull-up (AVR quirk).
+    pub write_sets_pullup: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Rail {
+    pub pin: String,
+    /// Open-circuit voltage (V) and source resistance (Ω).
+    pub v: f64,
+    pub r: f64,
+}
+
+/// Contract between part data and the simulator's builtin devices.
+pub struct Builtin {
+    pub id: &'static str,
+    /// Exact pin ids; `None` = declared by the part (boards).
+    pub pins: Option<&'static [&'static str]>,
+    pub params: &'static [&'static str],
+}
+
+pub const BUILTINS: &[Builtin] = &[
+    Builtin {
+        id: "mcu",
+        pins: None,
+        params: &[],
+    },
+    Builtin {
+        id: "resistor",
+        pins: Some(&["1", "2"]),
+        params: &["ohms", "watts"],
+    },
+    Builtin {
+        id: "led",
+        pins: Some(&["A", "K"]),
+        params: &["vf", "if_ref", "n", "rs", "if_max"],
+    },
+    Builtin {
+        id: "button",
+        pins: Some(&["1", "2"]),
+        params: &[],
+    },
+    Builtin {
+        id: "pot",
+        pins: Some(&["1", "W", "2"]),
+        params: &["ohms", "pos"],
+    },
+    Builtin {
+        id: "diode",
+        pins: Some(&["A", "K"]),
+        params: &["vf", "if_ref", "n", "rs", "if_max", "vr_max"],
+    },
+    Builtin {
+        id: "zener",
+        pins: Some(&["A", "K"]),
+        params: &["vz", "iz_ref", "rz", "p_max"],
+    },
+    Builtin {
+        id: "switch",
+        pins: Some(&["1", "2"]),
+        params: &["on"],
+    },
+    Builtin {
+        id: "spdt",
+        pins: Some(&["C", "1", "2"]),
+        params: &["on"],
+    },
+    Builtin {
+        id: "battery",
+        pins: Some(&["+", "-"]),
+        params: &["v", "r_int", "i_max"],
+    },
+    Builtin {
+        id: "ldr",
+        pins: Some(&["1", "2"]),
+        params: &["r10", "gamma", "r_dark", "lux"],
+    },
+    Builtin {
+        id: "ntc",
+        pins: Some(&["1", "2"]),
+        params: &["r25", "beta", "temp_c"],
+    },
+    Builtin {
+        id: "npn",
+        pins: Some(&["C", "B", "E"]),
+        params: &["bf", "br", "vbe", "ic_ref", "ic_max", "p_max"],
+    },
+    Builtin {
+        id: "pnp",
+        pins: Some(&["C", "B", "E"]),
+        params: &["bf", "br", "vbe", "ic_ref", "ic_max", "p_max"],
+    },
+    Builtin {
+        id: "nmos",
+        pins: Some(&["D", "G", "S"]),
+        params: &["vth", "k", "lambda", "vgs_max", "id_max", "p_max"],
+    },
+    Builtin {
+        id: "pmos",
+        pins: Some(&["D", "G", "S"]),
+        params: &["vth", "k", "lambda", "vgs_max", "id_max", "p_max"],
+    },
+];
+
+#[derive(Debug, Clone)]
+pub struct Pack {
+    pub meta: PackMeta,
+    pub parts: Vec<PartDef>,
+    /// Part id and aliases → index in `parts`.
+    index: BTreeMap<String, usize>,
+}
+
+impl PartDef {
+    pub fn has_pin(&self, id: &str) -> bool {
+        self.pins.iter().any(|p| p.id == id)
+    }
+}
+
+impl Pack {
+    /// Parses and validates a pack from `pack.json` and `(file name, contents)` of its part files.
+    /// Returns every problem found, each prefixed with where it is.
+    pub fn from_sources(meta: &str, files: &[(&str, &str)]) -> Result<Pack, Vec<String>> {
+        let mut errs = vec![];
+        let meta: PackMeta =
+            serde_json::from_str(meta).map_err(|e| vec![format!("pack.json: {e}")])?;
+        let mut parts = vec![];
+        for (name, src) in files {
+            match serde_json::from_str::<Vec<PartDef>>(src) {
+                Ok(p) => parts.extend(p),
+                Err(e) => errs.push(format!("parts/{name}: {e}")),
+            }
+        }
+        validate_meta(&meta, &mut errs);
+        let mut index = BTreeMap::new();
+        for (i, def) in parts.iter().enumerate() {
+            validate_part(&meta, def, &mut errs);
+            for key in std::iter::once(&def.id).chain(&def.aliases) {
+                if index.insert(key.clone(), i).is_some() {
+                    errs.push(format!("{}: id or alias `{key}` is already used", def.id));
+                }
+            }
+        }
+        if errs.is_empty() {
+            Ok(Pack { meta, parts, index })
+        } else {
+            Err(errs)
+        }
+    }
+
+    /// Loads a pack directory (`pack.json` + `parts/*.json`).
+    pub fn load_dir(dir: &std::path::Path) -> Result<Pack, Vec<String>> {
+        let read = |p: &std::path::Path| {
+            std::fs::read_to_string(p).map_err(|e| vec![format!("{}: {e}", p.display())])
+        };
+        let meta = read(&dir.join("pack.json"))?;
+        let mut names = vec![];
+        let entries = std::fs::read_dir(dir.join("parts"))
+            .map_err(|e| vec![format!("{}: {e}", dir.join("parts").display())])?;
+        for e in entries.flatten() {
+            let p = e.path();
+            if p.extension().is_some_and(|x| x == "json") {
+                names.push(p);
+            }
+        }
+        names.sort();
+        let mut files = vec![];
+        for p in &names {
+            files.push((
+                p.file_name().unwrap().to_string_lossy().into_owned(),
+                read(p)?,
+            ));
+        }
+        let files: Vec<(&str, &str)> = files
+            .iter()
+            .map(|(n, s)| (n.as_str(), s.as_str()))
+            .collect();
+        Pack::from_sources(&meta, &files)
+    }
+
+    /// Resolves a project `kind`: a part id or one of its aliases.
+    pub fn get(&self, kind: &str) -> Option<&PartDef> {
+        self.index.get(kind).map(|&i| &self.parts[i])
+    }
+}
+
+mod embedded {
+    include!(concat!(env!("OUT_DIR"), "/core_pack.rs"));
+}
+
+/// The built-in core pack (`packs/core`).
+pub fn core() -> &'static Pack {
+    static CORE: OnceLock<Pack> = OnceLock::new();
+    CORE.get_or_init(|| {
+        Pack::from_sources(embedded::META, embedded::FILES)
+            .unwrap_or_else(|e| panic!("core pack invalid:\n{}", e.join("\n")))
+    })
+}
+
+fn is_slug(s: &str) -> bool {
+    !s.is_empty()
+        && s.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+fn is_semver(s: &str) -> bool {
+    let parts: Vec<_> = s.split('.').collect();
+    parts.len() == 3
+        && parts
+            .iter()
+            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn validate_meta(m: &PackMeta, errs: &mut Vec<String>) {
+    let mut err = |msg: String| errs.push(format!("pack.json: {msg}"));
+    if m.schema != SCHEMA {
+        err(format!("schema {} (supported: {SCHEMA})", m.schema));
+    }
+    if !is_slug(&m.id) {
+        err(format!("id `{}` must be lowercase [a-z0-9-]", m.id));
+    }
+    if !is_semver(&m.version) {
+        err(format!("version `{}` is not MAJOR.MINOR.PATCH", m.version));
+    }
+    if !LICENSES.contains(&m.license.as_str()) {
+        err(format!("license `{}` not in {LICENSES:?}", m.license));
+    }
+    if m.authors.is_empty() {
+        err("authors is empty".into());
+    }
+}
+
+fn validate_part(meta: &PackMeta, d: &PartDef, errs: &mut Vec<String>) {
+    let mut err = |msg: String| errs.push(format!("{}: {msg}", d.id));
+    if d.schema != SCHEMA {
+        err(format!("schema {} (supported: {SCHEMA})", d.schema));
+    }
+    match d.id.split_once('/') {
+        Some((pack, name)) if pack == meta.id && is_slug(name) => {}
+        _ => err(format!("id must be `{}/<lowercase [a-z0-9-]>`", meta.id)),
+    }
+    if !is_semver(&d.version) {
+        err(format!("version `{}` is not MAJOR.MINOR.PATCH", d.version));
+    }
+    if let Some(l) = &d.license
+        && !LICENSES.contains(&l.as_str())
+    {
+        err(format!("license `{l}` not in {LICENSES:?}"));
+    }
+    if d.name.trim().is_empty() || d.category.is_empty() || d.visual.layout.is_empty() {
+        err("name, category and visual.layout are required".into());
+    }
+    if let Some(a) = d.aliases.iter().find(|a| !is_slug(a)) {
+        err(format!("alias `{a}` must be lowercase [a-z0-9-]"));
+    }
+    let mut ids = std::collections::BTreeSet::new();
+    for p in &d.pins {
+        if p.id.is_empty() || p.id.contains('.') || !ids.insert(&p.id) {
+            err(format!(
+                "pin id `{}` is empty, contains `.` or is repeated",
+                p.id
+            ));
+        }
+    }
+    let Some(b) = BUILTINS.iter().find(|b| b.id == d.model.id) else {
+        let known: Vec<_> = BUILTINS.iter().map(|b| b.id).collect();
+        return err(format!(
+            "unknown builtin model `{}` (known: {known:?})",
+            d.model.id
+        ));
+    };
+    if let Some(pins) = b.pins {
+        let mut want: Vec<_> = pins.to_vec();
+        let mut have: Vec<_> = d.pins.iter().map(|p| p.id.as_str()).collect();
+        want.sort();
+        have.sort();
+        if want != have {
+            err(format!("model `{}` needs pins {pins:?}", b.id));
+        }
+    }
+    let mut want: Vec<_> = b.params.to_vec();
+    want.sort();
+    if d.model
+        .params
+        .keys()
+        .map(String::as_str)
+        .ne(want.iter().copied())
+    {
+        err(format!(
+            "model `{}` needs exactly the params {want:?}",
+            b.id
+        ));
+    }
+    if let Some((k, _)) = d.model.params.iter().find(|(_, v)| !v.is_finite()) {
+        err(format!("param `{k}` is not finite"));
+    }
+    match (&d.board, b.id == "mcu") {
+        (Some(board), true) => validate_board(d, board, &mut err),
+        (None, true) => err("model `mcu` needs a `board` section".into()),
+        (Some(_), false) => err("only model `mcu` takes a `board` section".into()),
+        (None, false) => {}
+    }
+}
+
+fn validate_board(d: &PartDef, b: &Board, err: &mut impl FnMut(String)) {
+    let named = b.gpio.iter().filter(|g| !g.is_empty());
+    let rails = b.rails.iter().map(|r| &r.pin);
+    for pin in named
+        .chain(rails)
+        .chain(&b.led)
+        .chain(std::iter::once(&"GND".to_string()))
+    {
+        if !d.has_pin(pin) {
+            err(format!("board pin `{pin}` is not in pins"));
+        }
+    }
+    if let Some(&p) = b.adc_pins.iter().find(|&&p| p as usize >= b.gpio.len()) {
+        err(format!("adc pin {p} is beyond gpio"));
+    }
+    let positive = [
+        b.vcc,
+        b.r_out,
+        b.r_pullup,
+        b.i_pin_warn,
+        b.i_pin_max,
+        b.i_rail_short,
+    ];
+    if b.ps_per_fuel == 0 || b.adc_max <= 0 || positive.iter().any(|v| !(*v > 0.0 && v.is_finite()))
+    {
+        err("ps_per_fuel, adc_max, vcc, resistances and current limits must be > 0".into());
+    }
+    if !(0.0 < b.vil && b.vil < b.vih && b.vih <= b.vcc) {
+        err("thresholds must satisfy 0 < vil < vih <= vcc".into());
+    }
+    if b.i_pin_warn > b.i_pin_max {
+        err("i_pin_warn exceeds i_pin_max".into());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const META: &str =
+        r#"{"schema":1,"id":"t","name":"T","version":"1.0.0","license":"CC0-1.0","authors":["x"]}"#;
+
+    fn res(id: &str, extra: &str) -> String {
+        format!(
+            r#"[{{"schema":1,"id":"{id}","name":"R","version":"1.0.0","category":["passive"],{extra}
+            "pins":[{{"id":"1","electrical":{{"kind":"passive"}}}},{{"id":"2","electrical":{{"kind":"passive"}}}}],
+            "model":{{"kind":"builtin","id":"resistor","params":{{"ohms":220,"watts":0.25}}}},
+            "visual":{{"layout":"resistor"}}}}]"#
+        )
+    }
+
+    #[test]
+    fn core_pack_loads_and_resolves_aliases() {
+        let core = core();
+        for kind in ["uno", "esp32", "resistor", "led", "button", "pot"] {
+            assert!(core.get(kind).is_some(), "{kind}");
+        }
+        assert_eq!(core.get("led").unwrap().id, "core/led-5mm-red");
+    }
+
+    #[test]
+    fn valid_pack_passes() {
+        let p =
+            Pack::from_sources(META, &[("r.json", &res("t/r", r#""aliases":["r"],"#))]).unwrap();
+        assert_eq!(p.get("r").unwrap().id, "t/r");
+    }
+
+    #[test]
+    fn errors_are_collected() {
+        let bad =
+            res("other/R", r#""license":"GPL-3.0","#).replace("\"watts\":0.25", "\"wats\":0.25");
+        let dup = res("t/r", r#""aliases":["t-r"],"#) + "";
+        let dup2 = res("t/x", r#""aliases":["t-r"],"#);
+        let errs = Pack::from_sources(
+            META,
+            &[("a.json", &bad), ("b.json", &dup), ("c.json", &dup2)],
+        )
+        .unwrap_err();
+        let all = errs.join("\n");
+        for want in [
+            "id must be",
+            "license `GPL-3.0`",
+            "exactly the params",
+            "`t-r` is already used",
+        ] {
+            assert!(all.contains(want), "{want} missing in:\n{all}");
+        }
+        let typo = res("t/r", r#""colour":"red","#);
+        let errs = Pack::from_sources(META, &[("a.json", &typo)]).unwrap_err();
+        assert!(errs[0].contains("unknown field `colour`"), "{errs:?}");
+    }
+}

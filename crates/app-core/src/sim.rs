@@ -7,13 +7,13 @@
 use crate::parts::{self, BoardModel};
 use crate::project::Project;
 use circuit_solver::{Circuit, Element, Node, Solution, VT};
-use libm::exp;
+use libm::{exp, log, pow};
 use mcu_fast::{FastBoard, Request, Step};
 use serde::{Deserialize, Serialize};
 use sim_core::{PS_PER_MS, SimTime, Trace};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Drive {
     Input,
     Pullup,
@@ -81,7 +81,7 @@ impl From<Vec<u8>> for Firmware {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum Role {
     Body,
     Pin(usize, usize),
@@ -122,6 +122,8 @@ pub struct Simulator {
     trace: Trace,
     serial: BTreeMap<String, Vec<u8>>,
     solved: Option<Solved>,
+    /// Solved circuits by pin-drive state: firmware toggling pins revisits a few states.
+    cache: BTreeMap<Vec<Drive>, Solved>,
     diagnostics: Vec<Diagnostic>,
     seen: BTreeSet<(String, String)>,
 }
@@ -141,7 +143,9 @@ impl Simulator {
                     Some(f) => Some(
                         FastBoard::with_script(
                             &f.wasm,
-                            model.profile,
+                            mcu_fast::BoardProfile {
+                                ps_per_fuel: model.ps_per_fuel,
+                            },
                             f.script.as_deref().map(str::as_bytes),
                         )
                         .map_err(|e| format!("{}: {e}", part.id))?,
@@ -189,6 +193,7 @@ impl Simulator {
             trace: Trace::default(),
             serial: BTreeMap::new(),
             solved: None,
+            cache: BTreeMap::new(),
             diagnostics: vec![],
             seen: BTreeSet::new(),
         })
@@ -257,7 +262,8 @@ impl Simulator {
         let mut leds_ma = BTreeMap::new();
         for (e, tag) in s.circuit.elements.iter().zip(&s.tags) {
             let part = &self.project.parts[tag.part];
-            if let (Role::Body, Element::Diode { .. }) = (tag.role, e) {
+            let model = parts::model(&part.kind);
+            if let (Role::Body, Element::Diode { .. }, "led" | "mcu") = (tag.role, e, model) {
                 let i_on = s.on.current(e);
                 let i = match &s.off {
                     Some(off) => {
@@ -266,7 +272,7 @@ impl Simulator {
                     }
                     None => i_on,
                 };
-                let name = if part.kind == "led" {
+                let name = if model == "led" {
                     part.id.clone()
                 } else {
                     format!("{}.L", part.id)
@@ -345,6 +351,7 @@ impl Simulator {
         }
         self.trace.record(t, 7, s.part.as_bytes());
         self.solved = None;
+        self.cache.clear(); // switch or knob changed: every cached state is stale
     }
 
     fn service(&mut self, i: usize) {
@@ -415,7 +422,7 @@ impl Simulator {
                 Some(level)
             }
             Request::AnalogRead { pin } => {
-                let (aliases, first) = model.analog_alias;
+                let [aliases, first] = model.analog_alias;
                 let pin = if pin < aliases { pin + first } else { pin };
                 if model.adc_pins.contains(&pin) {
                     let v = self.read_pin(i, pin as usize);
@@ -459,10 +466,24 @@ impl Simulator {
 
     fn set_drive(&mut self, board: usize, pin: u8, d: Drive) {
         if self.boards[board].drives[pin as usize] != d {
+            const CACHE_MAX: usize = 64; // PWM duty changes can produce many states
+            if let Some(solved) = self.solved.take() {
+                if self.cache.len() >= CACHE_MAX {
+                    self.cache.clear();
+                }
+                self.cache.insert(self.drive_key(), solved);
+            }
             self.boards[board].drives[pin as usize] = d;
-            self.solved = None;
+            self.solved = self.cache.remove(&self.drive_key());
             self.ensure_solved();
         }
+    }
+
+    fn drive_key(&self) -> Vec<Drive> {
+        self.boards
+            .iter()
+            .flat_map(|b| b.drives.iter().copied())
+            .collect()
     }
 
     fn pin_name(&self, board: usize, pin: usize) -> String {
@@ -537,19 +558,19 @@ impl Simulator {
         };
         for (idx, part) in self.project.parts.iter().enumerate() {
             let id = part.id.as_str();
-            match part.kind.as_str() {
-                kind if parts::board(kind).is_some() => {
-                    let model = parts::board(kind).expect("board");
-                    for &(pin, v, r) in model.rails {
+            match parts::model(&part.kind) {
+                "mcu" => {
+                    let model = parts::board(&part.kind).expect("board");
+                    for rail in &model.rails {
                         let el = Element::Source {
-                            pos: node(id, pin),
+                            pos: node(id, &rail.pin),
                             neg: 0,
-                            v,
-                            r,
+                            v: rail.v,
+                            r: rail.r,
                         };
                         push(&mut c, el, idx, Role::Rail);
                     }
-                    if let Some(led_pin) = model.led {
+                    if let Some(led_pin) = &model.led {
                         // On-board LED through 1 kΩ.
                         let mid = c.add_node();
                         let (is, n) = led_model(2.0, 0.02, 2.0);
@@ -576,7 +597,7 @@ impl Simulator {
                         if matches!(d, Drive::Input) {
                             continue;
                         }
-                        let pos = node(id, model.gpio[pin]);
+                        let pos = node(id, &model.gpio[pin]);
                         let src = |v: f64, r: f64| Element::Source { pos, neg: 0, v, r };
                         let el = match *d {
                             Drive::Input => unreachable!(),
@@ -597,7 +618,7 @@ impl Simulator {
                     idx,
                     Role::Body,
                 ),
-                "led" => {
+                "led" | "diode" => {
                     let mid = c.add_node();
                     let (is, n) = led_model(
                         self.param(idx, "vf"),
@@ -625,6 +646,106 @@ impl Simulator {
                         idx,
                         Role::Body,
                     );
+                }
+                "zener" => {
+                    // Forward: a silicon junction. Reverse: a second junction in series with
+                    // a source and `rz`, sized so V(K→A) = vz at iz_ref.
+                    let (is, n) = led_model(0.7, 0.01, 1.0);
+                    let (vz, iz, rz) = (
+                        self.param(idx, "vz"),
+                        self.param(idx, "iz_ref"),
+                        self.param(idx, "rz").max(1e-3),
+                    );
+                    let (a, k) = (node(id, "A"), node(id, "K"));
+                    push(&mut c, Element::Diode { a, k, is, n }, idx, Role::Body);
+                    let mid = c.add_node();
+                    push(
+                        &mut c,
+                        Element::Diode {
+                            a: k,
+                            k: mid,
+                            is,
+                            n,
+                        },
+                        idx,
+                        Role::Body,
+                    );
+                    let v = vz - n * VT * log(iz / is) - iz * rz;
+                    let el = Element::Source {
+                        pos: mid,
+                        neg: a,
+                        v,
+                        r: rz,
+                    };
+                    push(&mut c, el, idx, Role::Body);
+                }
+                "switch" | "spdt" => {
+                    let on = self.param(idx, "on") > 0.5;
+                    let (a, b) = match (parts::model(&part.kind), on) {
+                        ("switch", false) => continue,
+                        ("switch", true) => ("1", "2"),
+                        (_, false) => ("C", "1"),
+                        (_, true) => ("C", "2"),
+                    };
+                    let el = Element::Resistor {
+                        a: node(id, a),
+                        b: node(id, b),
+                        r: 0.05,
+                    };
+                    push(&mut c, el, idx, Role::Body);
+                }
+                "battery" => {
+                    let el = Element::Source {
+                        pos: node(id, "+"),
+                        neg: node(id, "-"),
+                        v: self.param(idx, "v"),
+                        r: self.param(idx, "r_int").max(1e-3),
+                    };
+                    push(&mut c, el, idx, Role::Body);
+                }
+                "ldr" | "ntc" => {
+                    let r = if parts::model(&part.kind) == "ldr" {
+                        // Power law R = r10·(lux/10)^−γ, capped at the dark resistance.
+                        let lux = self.param(idx, "lux").max(1e-3);
+                        let r = self.param(idx, "r10") * pow(lux / 10.0, -self.param(idx, "gamma"));
+                        r.min(self.param(idx, "r_dark"))
+                    } else {
+                        // Beta equation around 25 °C.
+                        let t = self.param(idx, "temp_c") + 273.15;
+                        let beta = self.param(idx, "beta");
+                        self.param(idx, "r25") * exp(beta * (1.0 / t - 1.0 / 298.15))
+                    };
+                    let el = Element::Resistor {
+                        a: node(id, "1"),
+                        b: node(id, "2"),
+                        r: r.max(1e-3),
+                    };
+                    push(&mut c, el, idx, Role::Body);
+                }
+                m @ ("npn" | "pnp") => {
+                    let (is, _) = led_model(self.param(idx, "vbe"), self.param(idx, "ic_ref"), 1.0);
+                    let el = Element::Bjt {
+                        c: node(id, "C"),
+                        b: node(id, "B"),
+                        e: node(id, "E"),
+                        pnp: m == "pnp",
+                        is,
+                        bf: self.param(idx, "bf").max(1.0),
+                        br: self.param(idx, "br").max(0.01),
+                    };
+                    push(&mut c, el, idx, Role::Body);
+                }
+                m @ ("nmos" | "pmos") => {
+                    let el = Element::Mosfet {
+                        d: node(id, "D"),
+                        g: node(id, "G"),
+                        s: node(id, "S"),
+                        pmos: m == "pmos",
+                        vth: self.param(idx, "vth").abs(),
+                        k: self.param(idx, "k").max(1e-9),
+                        lambda: self.param(idx, "lambda").max(0.0),
+                    };
+                    push(&mut c, el, idx, Role::Body);
                 }
                 "button" => {
                     if self.closed.contains(&idx) {
@@ -673,11 +794,95 @@ impl Simulator {
     }
 
     fn check(&mut self, c: &Circuit, tags: &[Tagged], s: &Solution) {
+        // Dissipation summed per part: some parts are built from several elements.
+        let mut power: BTreeMap<usize, f64> = BTreeMap::new();
         for (e, tag) in c.elements.iter().zip(tags) {
             let part = &self.project.parts[tag.part];
             let i = s.current(e);
+            if tag.role == Role::Body {
+                *power.entry(tag.part).or_default() += s.power(e);
+            }
+            let model = parts::model(&part.kind);
+            let id = part.id.clone();
             match (tag.role, e) {
-                (Role::Body, Element::Diode { .. }) if part.kind == "led" => {
+                (Role::Body, &Element::Diode { a, k, .. }) if model == "diode" => {
+                    let (max, vr) = (
+                        self.param(tag.part, "if_max"),
+                        self.param(tag.part, "vr_max"),
+                    );
+                    if i > max {
+                        self.diag(
+                            "DIODE_OVERCURRENT",
+                            Severity::Error,
+                            &id,
+                            format!(
+                                "forward current {:.0} mA exceeds {:.0} mA",
+                                i * 1e3,
+                                max * 1e3
+                            ),
+                        );
+                    }
+                    if s.v[k] - s.v[a] > vr {
+                        self.diag(
+                            "DIODE_REVERSE_VOLTAGE",
+                            Severity::Error,
+                            &id,
+                            format!("reverse voltage {:.1} V exceeds {vr:.0} V", s.v[k] - s.v[a]),
+                        );
+                    }
+                }
+                (Role::Body, Element::Bjt { .. } | Element::Mosfet { .. }) => {
+                    let key = if model.ends_with("mos") {
+                        "id_max"
+                    } else {
+                        "ic_max"
+                    };
+                    let max = self.param(tag.part, key);
+                    if i.abs() > max {
+                        self.diag(
+                            "TRANSISTOR_OVERCURRENT",
+                            Severity::Error,
+                            &id,
+                            format!(
+                                "{} current {:.0} mA exceeds {:.0} mA",
+                                if key == "id_max" {
+                                    "drain"
+                                } else {
+                                    "collector"
+                                },
+                                i.abs() * 1e3,
+                                max * 1e3
+                            ),
+                        );
+                    }
+                    if let &Element::Mosfet { g, s: src, .. } = e {
+                        let (vgs, max) = (s.v[g] - s.v[src], self.param(tag.part, "vgs_max"));
+                        if vgs.abs() > max {
+                            self.diag(
+                                "MOSFET_VGS_EXCEEDED",
+                                Severity::Error,
+                                &id,
+                                format!("|Vgs| {:.1} V exceeds {max:.0} V", vgs.abs()),
+                            );
+                        }
+                    }
+                }
+                (Role::Body, Element::Source { .. }) if model == "battery" => {
+                    let max = self.param(tag.part, "i_max");
+                    if i.abs() > max {
+                        self.diag(
+                            "BATTERY_OVERCURRENT",
+                            Severity::Warning,
+                            &id,
+                            format!(
+                                "draws {:.0} mA, rated {:.0} mA continuous",
+                                i.abs() * 1e3,
+                                max * 1e3
+                            ),
+                        );
+                    }
+                }
+                (Role::Body, Element::Diode { .. }) if parts::model(&part.kind) == "led" => {
                     let max = self.param(tag.part, "if_max");
                     if i > max {
                         self.diag(
@@ -692,7 +897,9 @@ impl Simulator {
                         );
                     }
                 }
-                (Role::Body, Element::Resistor { r, .. }) if part.kind == "resistor" => {
+                (Role::Body, Element::Resistor { r, .. })
+                    if parts::model(&part.kind) == "resistor" =>
+                {
                     let (p, max) = (i * i * r, self.param(tag.part, "watts"));
                     if p > max {
                         self.diag(
@@ -743,6 +950,20 @@ impl Simulator {
                 _ => {}
             }
         }
+        for (idx, p) in power {
+            let part = &self.project.parts[idx];
+            let has_rating =
+                parts::def(&part.kind).is_some_and(|d| d.model.params.contains_key("p_max"));
+            let max = self.param(idx, "p_max");
+            if has_rating && p > max {
+                self.diag(
+                    "PART_OVERPOWER",
+                    Severity::Error,
+                    &part.id.clone(),
+                    format!("dissipates {p:.2} W, rated {max:.2} W"),
+                );
+            }
+        }
     }
 
     fn diag(&mut self, code: &str, severity: Severity, entity: &str, message: String) {
@@ -768,7 +989,8 @@ fn build_nets(project: &Project) -> (BTreeMap<String, Node>, usize) {
     let mut names = vec![];
     let mut index = BTreeMap::new();
     for part in &project.parts {
-        for pin in parts::spec(&part.kind).map(|s| s.pins).unwrap_or(&[]) {
+        for pin in parts::def(&part.kind).map_or(&[][..], |d| &d.pins) {
+            let pin = &pin.id;
             let name = format!("{}.{pin}", part.id);
             index.insert(name.clone(), names.len());
             names.push(name);
@@ -794,7 +1016,7 @@ fn build_nets(project: &Project) -> (BTreeMap<String, Node>, usize) {
     let grounds: Vec<usize> = project
         .parts
         .iter()
-        .filter(|p| parts::spec(&p.kind).is_some_and(|s| s.is_board))
+        .filter(|p| parts::board(&p.kind).is_some())
         .map(|p| index[&format!("{}.GND", p.id)])
         .collect();
     for g in grounds.windows(2) {
@@ -819,7 +1041,7 @@ fn build_nets(project: &Project) -> (BTreeMap<String, Node>, usize) {
     (out, next)
 }
 
-/// True if no resistive/source path connects `node` to ground (diodes count as open).
+/// True if no resistive/source path connects `node` to ground (junctions and gates count as open).
 fn is_floating(c: &Circuit, node: Node) -> bool {
     let mut parent: Vec<usize> = (0..c.nodes.max(1)).collect();
     fn find(p: &mut [usize], mut x: usize) -> usize {
@@ -833,7 +1055,7 @@ fn is_floating(c: &Circuit, node: Node) -> bool {
         let (a, b) = match *e {
             Element::Resistor { a, b, .. } => (a, b),
             Element::Source { pos, neg, .. } => (pos, neg),
-            Element::Diode { .. } => continue,
+            Element::Diode { .. } | Element::Bjt { .. } | Element::Mosfet { .. } => continue,
         };
         let (ra, rb) = (find(&mut parent, a), find(&mut parent, b));
         parent[ra] = rb;
@@ -859,5 +1081,219 @@ mod tests {
         assert!((10.0..15.0).contains(&ma), "{ma}");
         assert_eq!(sim.report().leds_ma["uno.L"], 0.0);
         assert!(sim.inject("nope", Action::Press).is_err());
+    }
+
+    #[test]
+    fn led_color_comes_from_part_data() {
+        let ma = |led: &str| {
+            let project = Project::from_json(&format!(
+                r#"{{"format":1,"name":"t","parts":[{{"id":"esp","kind":"core/esp32-devkit-30"}},
+                {{"id":"r","kind":"core/resistor-0w25"}},{{"id":"l","kind":"{led}"}}],
+                "wires":[{{"id":"1","a":"esp.VIN","b":"r.1"}},{{"id":"2","a":"r.2","b":"l.A"}},
+                         {{"id":"3","a":"l.K","b":"esp.GND"}}]}}"#
+            ))
+            .unwrap();
+            let mut sim = Simulator::new(project, &BTreeMap::new(), vec![]).unwrap();
+            sim.report().leds_ma["l"]
+        };
+        // Same 220 Ω from 5 V: the InGaN blue LED (Vf 3.1 V) draws less than the red one (2.0 V).
+        let (red, blue) = (ma("led"), ma("core/led-5mm-blue"));
+        assert!(red > 12.0 && blue < 9.0, "red {red} blue {blue}");
+    }
+
+    /// Builds a simulator from `id=kind` parts and `a-b` wires.
+    fn bench(parts: &[(&str, &str)], wires: &[(&str, &str)]) -> Simulator {
+        let parts: Vec<_> = parts
+            .iter()
+            .map(|(id, kind)| serde_json::json!({"id": id, "kind": kind}))
+            .collect();
+        let wires: Vec<_> = wires
+            .iter()
+            .enumerate()
+            .map(|(i, (a, b))| serde_json::json!({"id": i.to_string(), "a": a, "b": b}))
+            .collect();
+        let json = serde_json::json!({"format": 1, "name": "t", "parts": parts, "wires": wires});
+        Simulator::new(
+            Project::from_json(&json.to_string()).unwrap(),
+            &BTreeMap::new(),
+            vec![],
+        )
+        .unwrap()
+    }
+
+    fn volts(sim: &mut Simulator, pin: &str) -> f64 {
+        sim.ensure_solved();
+        sim.solved.as_ref().unwrap().on.v[sim.pin_node[pin]]
+    }
+
+    fn codes(sim: &mut Simulator) -> Vec<String> {
+        sim.report()
+            .diagnostics
+            .into_iter()
+            .map(|d| d.code)
+            .collect()
+    }
+
+    #[test]
+    fn npn_switches_an_led() {
+        let mut sim = bench(
+            &[
+                ("uno", "uno"),
+                ("rb", "resistor"),
+                ("rc", "resistor"),
+                ("l", "led"),
+                ("q", "core/npn-2n3904"),
+            ],
+            &[
+                ("uno.5V", "rb.1"),
+                ("rb.2", "q.B"),
+                ("uno.5V", "rc.1"),
+                ("rc.2", "l.A"),
+                ("l.K", "q.C"),
+                ("q.E", "uno.GND"),
+            ],
+        );
+        let ma = sim.report().leds_ma["l"];
+        assert!((11.0..14.0).contains(&ma), "{ma}");
+        assert!(volts(&mut sim, "q.C") < 0.2, "saturated");
+        sim.inject(
+            "rb",
+            Action::Set {
+                key: "ohms".into(),
+                value: 1e9,
+            },
+        )
+        .unwrap();
+        assert!(sim.report().leds_ma["l"] < 0.01, "base open: off");
+    }
+
+    #[test]
+    fn standard_mosfet_on_a_logic_gate_overheats_logic_level_does_not() {
+        for (kind, hot) in [("core/nmos-irf520", true), ("core/nmos-irlz44n", false)] {
+            let mut sim = bench(
+                &[
+                    ("uno", "uno"),
+                    ("bat", "core/battery-9v"),
+                    ("load", "core/resistor-1w"),
+                    ("m", kind),
+                ],
+                &[
+                    ("bat.+", "load.1"),
+                    ("load.2", "m.D"),
+                    ("m.S", "uno.GND"),
+                    ("bat.-", "uno.GND"),
+                    ("uno.5V", "m.G"),
+                ],
+            );
+            sim.inject(
+                "load",
+                Action::Set {
+                    key: "ohms".into(),
+                    value: 4.7,
+                },
+            )
+            .unwrap();
+            let c = codes(&mut sim);
+            assert_eq!(
+                c.contains(&"PART_OVERPOWER".to_string()),
+                hot,
+                "{kind}: {c:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn zener_regulates_and_battery_needs_no_board() {
+        let mut sim = bench(
+            &[
+                ("bat", "core/battery-9v"),
+                ("r", "resistor"),
+                ("z", "core/zener-5v1-0w5"),
+            ],
+            &[("bat.+", "r.1"), ("r.2", "z.K"), ("z.A", "bat.-")],
+        );
+        sim.inject(
+            "r",
+            Action::Set {
+                key: "ohms".into(),
+                value: 470.0,
+            },
+        )
+        .unwrap();
+        let v = volts(&mut sim, "z.K") - volts(&mut sim, "z.A");
+        assert!((5.0..5.35).contains(&v), "{v}");
+        assert!(codes(&mut sim).is_empty());
+        // A 1N4148 straight across 9 V conducts far beyond its rating.
+        let mut sim = bench(
+            &[("bat", "core/battery-9v"), ("d", "core/diode-1n4148")],
+            &[("bat.+", "d.A"), ("d.K", "bat.-")],
+        );
+        assert!(codes(&mut sim).contains(&"DIODE_OVERCURRENT".to_string()));
+        let mut sim = bench(
+            &[("bat", "core/battery-cr2032"), ("l", "led")],
+            &[("bat.+", "l.A"), ("l.K", "bat.-")],
+        );
+        assert!(codes(&mut sim).contains(&"BATTERY_OVERCURRENT".to_string()));
+    }
+
+    #[test]
+    fn spdt_and_sensors_follow_live_values() {
+        let mut sim = bench(
+            &[
+                ("uno", "uno"),
+                ("sw", "core/switch-slide-spdt"),
+                ("r1", "resistor"),
+                ("r2", "resistor"),
+                ("l1", "led"),
+                ("l2", "led"),
+                ("ldr", "core/ldr-5528"),
+                ("rd", "resistor"),
+            ],
+            &[
+                ("uno.5V", "sw.C"),
+                ("sw.1", "r1.1"),
+                ("r1.2", "l1.A"),
+                ("sw.2", "r2.1"),
+                ("r2.2", "l2.A"),
+                ("l1.K", "uno.GND"),
+                ("l2.K", "uno.GND"),
+                ("uno.5V", "ldr.1"),
+                ("ldr.2", "rd.1"),
+                ("rd.2", "uno.GND"),
+            ],
+        );
+        let leds = |sim: &mut Simulator| {
+            let r = sim.report().leds_ma;
+            (r["l1"] > 5.0, r["l2"] > 5.0)
+        };
+        assert_eq!(leds(&mut sim), (true, false));
+        sim.inject(
+            "sw",
+            Action::Set {
+                key: "on".into(),
+                value: 1.0,
+            },
+        )
+        .unwrap();
+        assert_eq!(leds(&mut sim), (false, true));
+        sim.inject(
+            "rd",
+            Action::Set {
+                key: "ohms".into(),
+                value: 10_000.0,
+            },
+        )
+        .unwrap();
+        let bright = volts(&mut sim, "rd.1");
+        sim.inject(
+            "ldr",
+            Action::Set {
+                key: "lux".into(),
+                value: 1.0,
+            },
+        )
+        .unwrap();
+        let dark = volts(&mut sim, "rd.1");
+        assert!(bright > 2.5 && dark < 1.0, "bright {bright} dark {dark}");
     }
 }

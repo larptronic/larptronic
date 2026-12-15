@@ -1,0 +1,80 @@
+[
+  {
+    "schema": 1,
+    "id": "core/ldr-5528",
+    "name": "Photoresistor (LDR), 10–20 kΩ at 10 lux",
+    "version": "1.0.0",
+    "category": [
+      "input",
+      "sensor",
+      "light"
+    ],
+    "pins": [
+      {
+        "id": "1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "2",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "ldr",
+      "params": {
+        "r10": 15000,
+        "gamma": 0.7,
+        "r_dark": 1000000.0,
+        "lux": 100
+      }
+    },
+    "visual": {
+      "layout": "ldr"
+    },
+    "mpn": [
+      "GL5528"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/ntc-10k-3950",
+    "name": "NTC thermistor 10 kΩ, B 3950",
+    "version": "1.0.0",
+    "category": [
+      "input",
+      "sensor",
+      "temperature"
+    ],
+    "pins": [
+      {
+        "id": "1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "2",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "ntc",
+      "params": {
+        "r25": 10000,
+        "beta": 3950,
+        "temp_c": 25
+      }
+    },
+    "visual": {
+      "layout": "ntc"
+    }
+  }
+]
