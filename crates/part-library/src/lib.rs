@@ -52,6 +52,9 @@ pub struct PartDef {
     pub pins: Vec<Pin>,
     pub model: Model,
     pub visual: Visual,
+    /// Junction-to-ambient thermal model, for parts that can overheat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thermal: Option<Thermal>,
     /// Present on boards only (`model.id == "mcu"`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub board: Option<Board>,
@@ -117,6 +120,17 @@ pub struct Visual {
     pub color: Option<String>,
 }
 
+/// `T_j = T_a + P·rth_ja`, free air (no heatsink).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Thermal {
+    /// Junction-to-ambient thermal resistance (°C/W).
+    pub rth_ja: f64,
+    /// Maximum junction temperature (°C).
+    pub tj_max: f64,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(rename_all = "snake_case")]
@@ -172,6 +186,8 @@ pub struct Rail {
     /// Open-circuit voltage (V) and source resistance (Ω).
     pub v: f64,
     pub r: f64,
+    /// Continuous current the supply can deliver (A): USB fuse, regulator rating.
+    pub i_max: f64,
 }
 
 /// Contract between part data and the simulator's builtin devices.
@@ -231,7 +247,7 @@ pub const BUILTINS: &[Builtin] = &[
     Builtin {
         id: "battery",
         pins: Some(&["+", "-"]),
-        params: &["v", "r_int", "i_max"],
+        params: &["v", "r_int", "i_max", "capacity_mah"],
     },
     Builtin {
         id: "ldr",
@@ -453,6 +469,11 @@ fn validate_part(meta: &PackMeta, d: &PartDef, errs: &mut Vec<String>) {
             b.id
         ));
     }
+    if let Some(t) = &d.thermal
+        && !(t.rth_ja > 0.0 && t.tj_max > 25.0)
+    {
+        err("thermal needs rth_ja > 0 and tj_max > 25 °C".into());
+    }
     if let Some((k, _)) = d.model.params.iter().find(|(_, v)| !v.is_finite()) {
         err(format!("param `{k}` is not finite"));
     }
@@ -478,6 +499,9 @@ fn validate_board(d: &PartDef, b: &Board, err: &mut impl FnMut(String)) {
     }
     if let Some(&p) = b.adc_pins.iter().find(|&&p| p as usize >= b.gpio.len()) {
         err(format!("adc pin {p} is beyond gpio"));
+    }
+    if b.rails.iter().any(|r| !(r.i_max > 0.0 && r.r > 0.0)) {
+        err("rails need r > 0 and i_max > 0".into());
     }
     let positive = [
         b.vcc,

@@ -15,6 +15,8 @@ pub struct Project {
     pub parts: Vec<Part>,
     #[serde(default)]
     pub wires: Vec<Wire>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub probes: Vec<Probe>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -37,6 +39,15 @@ pub struct Wire {
     pub b: String,
 }
 
+/// Voltmeter: voltage of endpoint `a` relative to `b` (ground when absent).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Probe {
+    pub id: String,
+    pub a: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub b: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "cmd", rename_all = "camelCase")]
 pub enum Command {
@@ -50,6 +61,12 @@ pub enum Command {
         wire: Wire,
     },
     RemoveWire {
+        id: String,
+    },
+    AddProbe {
+        probe: Probe,
+    },
+    RemoveProbe {
         id: String,
     },
     SetParam {
@@ -74,6 +91,7 @@ impl Project {
             name: name.into(),
             parts: vec![],
             wires: vec![],
+            probes: vec![],
         }
     }
 
@@ -128,6 +146,11 @@ impl Project {
         for wire in &self.wires {
             scratch.apply(Command::AddWire { wire: wire.clone() })?;
         }
+        for probe in &self.probes {
+            scratch.apply(Command::AddProbe {
+                probe: probe.clone(),
+            })?;
+        }
         Ok(())
     }
 
@@ -167,8 +190,15 @@ impl Project {
                     .drain(..)
                     .partition(|w| w.a.starts_with(&prefix) || w.b.starts_with(&prefix));
                 self.wires = kept;
+                let touches = |ep: &str| ep.starts_with(&prefix);
+                let (lost, kept): (Vec<Probe>, Vec<Probe>) = self
+                    .probes
+                    .drain(..)
+                    .partition(|p| touches(&p.a) || p.b.as_deref().is_some_and(touches));
+                self.probes = kept;
                 let mut cmds = vec![Command::AddPart { part }];
                 cmds.extend(gone.into_iter().map(|wire| Command::AddWire { wire }));
+                cmds.extend(lost.into_iter().map(|probe| Command::AddProbe { probe }));
                 Command::Batch { cmds }
             }
             Command::AddWire { wire } => {
@@ -189,6 +219,31 @@ impl Project {
                     .ok_or_else(|| format!("unknown wire `{id}`"))?;
                 Command::AddWire {
                     wire: self.wires.remove(idx),
+                }
+            }
+            Command::AddProbe { probe } => {
+                if probe.id.is_empty() || self.probes.iter().any(|p| p.id == probe.id) {
+                    return Err(format!(
+                        "probe id `{}` is empty or already exists",
+                        probe.id
+                    ));
+                }
+                self.check_endpoint(&probe.a)?;
+                if let Some(b) = &probe.b {
+                    self.check_endpoint(b)?;
+                }
+                let id = probe.id.clone();
+                self.probes.push(probe);
+                Command::RemoveProbe { id }
+            }
+            Command::RemoveProbe { id } => {
+                let idx = self
+                    .probes
+                    .iter()
+                    .position(|p| p.id == id)
+                    .ok_or_else(|| format!("unknown probe `{id}`"))?;
+                Command::AddProbe {
+                    probe: self.probes.remove(idx),
                 }
             }
             Command::SetParam { part, key, value } => {
@@ -334,20 +389,29 @@ mod tests {
             value: Some(1000.0),
         })
         .unwrap();
+        d.execute(Command::AddProbe {
+            probe: Probe {
+                id: "p1".into(),
+                a: "r1.2".into(),
+                b: None,
+            },
+        })
+        .unwrap();
         let full = d.project.clone();
         d.execute(Command::RemovePart { id: "r1".into() }).unwrap();
-        assert!(d.project.wires.is_empty());
+        assert!(d.project.wires.is_empty() && d.project.probes.is_empty());
         assert!(d.undo());
         assert_eq!(d.project, full);
-        for _ in 0..4 {
+        for _ in 0..5 {
             assert!(d.undo());
         }
         assert!(!d.undo());
         assert_eq!(d.project, Project::new("t"));
-        for _ in 0..5 {
+        for _ in 0..6 {
             assert!(d.redo());
         }
         assert!(d.project.wires.is_empty() && d.project.parts.len() == 1);
+        assert!(d.project.probes.is_empty());
     }
 
     #[test]
