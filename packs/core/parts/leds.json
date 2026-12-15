@@ -1,0 +1,251 @@
+[
+  {
+    "schema": 1,
+    "version": "1.0.0",
+    "id": "core/led-5mm-red",
+    "name": "LED 5 mm, red",
+    "category": [
+      "output",
+      "led"
+    ],
+    "aliases": [
+      "led"
+    ],
+    "pins": [
+      {
+        "id": "A",
+        "name": "anode",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "K",
+        "name": "cathode",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "led",
+      "params": {
+        "vf": 2.0,
+        "if_ref": 0.02,
+        "n": 2.0,
+        "rs": 5.0,
+        "if_max": 0.03
+      }
+    },
+    "visual": {
+      "layout": "led",
+      "color": "#ff3b30"
+    }
+  },
+  {
+    "schema": 1,
+    "version": "1.0.0",
+    "id": "core/led-5mm-orange",
+    "name": "LED 5 mm, orange",
+    "category": [
+      "output",
+      "led"
+    ],
+    "pins": [
+      {
+        "id": "A",
+        "name": "anode",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "K",
+        "name": "cathode",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "led",
+      "params": {
+        "vf": 2.0,
+        "if_ref": 0.02,
+        "n": 2.0,
+        "rs": 5.0,
+        "if_max": 0.03
+      }
+    },
+    "visual": {
+      "layout": "led",
+      "color": "#ff9500"
+    }
+  },
+  {
+    "schema": 1,
+    "version": "1.0.0",
+    "id": "core/led-5mm-yellow",
+    "name": "LED 5 mm, yellow",
+    "category": [
+      "output",
+      "led"
+    ],
+    "pins": [
+      {
+        "id": "A",
+        "name": "anode",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "K",
+        "name": "cathode",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "led",
+      "params": {
+        "vf": 2.1,
+        "if_ref": 0.02,
+        "n": 2.0,
+        "rs": 5.0,
+        "if_max": 0.03
+      }
+    },
+    "visual": {
+      "layout": "led",
+      "color": "#ffd60a"
+    }
+  },
+  {
+    "schema": 1,
+    "version": "1.0.0",
+    "id": "core/led-5mm-green",
+    "name": "LED 5 mm, green",
+    "category": [
+      "output",
+      "led"
+    ],
+    "pins": [
+      {
+        "id": "A",
+        "name": "anode",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "K",
+        "name": "cathode",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "led",
+      "params": {
+        "vf": 3.0,
+        "if_ref": 0.02,
+        "n": 2.0,
+        "rs": 10.0,
+        "if_max": 0.03
+      }
+    },
+    "visual": {
+      "layout": "led",
+      "color": "#34c759"
+    }
+  },
+  {
+    "schema": 1,
+    "version": "1.0.0",
+    "id": "core/led-5mm-blue",
+    "name": "LED 5 mm, blue",
+    "category": [
+      "output",
+      "led"
+    ],
+    "pins": [
+      {
+        "id": "A",
+        "name": "anode",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "K",
+        "name": "cathode",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "led",
+      "params": {
+        "vf": 3.1,
+        "if_ref": 0.02,
+        "n": 2.0,
+        "rs": 10.0,
+        "if_max": 0.03
+      }
+    },
+    "visual": {
+      "layout": "led",
+      "color": "#3b8cff"
+    }
+  },
+  {
+    "schema": 1,
+    "version": "1.0.0",
+    "id": "core/led-5mm-white",
+    "name": "LED 5 mm, white",
+    "category": [
+      "output",
+      "led"
+    ],
+    "pins": [
+      {
+        "id": "A",
+        "name": "anode",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "K",
+        "name": "cathode",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "led",
+      "params": {
+        "vf": 3.1,
+        "if_ref": 0.02,
+        "n": 2.0,
+        "rs": 10.0,
+        "if_max": 0.03
+      }
+    },
+    "visual": {
+      "layout": "led",
+      "color": "#f2f2f7"
+    }
+  }
+]

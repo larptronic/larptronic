@@ -5,7 +5,7 @@ Architecture and roadmap: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Status
 
-M0 vertical slice in progress (see "Implementation status" in the architecture document).
+M0 done, M1a in progress (see "Implementation status" in the architecture document).
 
 ## Develop
 
@@ -22,6 +22,17 @@ cargo run -p lt-cli --bin lt -- run examples/button --for 2s
 
 ```bash
 ./scripts/build-web.sh && cd web && pnpm install && pnpm dev
+```
+
+Parts live in `packs/core/` (`pack.json` + `parts/*.json`, schema v1, ARCHITECTURE.md §8.2).
+After editing a pack, validate it; after changing the schema types, regenerate the JSON Schema:
+
+```bash
+cargo run -p lt-cli --bin lt -- pack validate packs/core
+```
+
+```bash
+cargo run -p lt-cli --bin lt -- pack schema > packs/part.schema.json
 ```
 
 Desktop app (needs the Tauri Linux libraries on Linux, see `.github/workflows/release.yml`):

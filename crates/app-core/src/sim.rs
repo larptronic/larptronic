@@ -143,7 +143,9 @@ impl Simulator {
                     Some(f) => Some(
                         FastBoard::with_script(
                             &f.wasm,
-                            model.profile,
+                            mcu_fast::BoardProfile {
+                                ps_per_fuel: model.ps_per_fuel,
+                            },
                             f.script.as_deref().map(str::as_bytes),
                         )
                         .map_err(|e| format!("{}: {e}", part.id))?,
@@ -269,7 +271,7 @@ impl Simulator {
                     }
                     None => i_on,
                 };
-                let name = if part.kind == "led" {
+                let name = if parts::model(&part.kind) == "led" {
                     part.id.clone()
                 } else {
                     format!("{}.L", part.id)
@@ -419,7 +421,7 @@ impl Simulator {
                 Some(level)
             }
             Request::AnalogRead { pin } => {
-                let (aliases, first) = model.analog_alias;
+                let [aliases, first] = model.analog_alias;
                 let pin = if pin < aliases { pin + first } else { pin };
                 if model.adc_pins.contains(&pin) {
                     let v = self.read_pin(i, pin as usize);
@@ -555,19 +557,19 @@ impl Simulator {
         };
         for (idx, part) in self.project.parts.iter().enumerate() {
             let id = part.id.as_str();
-            match part.kind.as_str() {
-                kind if parts::board(kind).is_some() => {
-                    let model = parts::board(kind).expect("board");
-                    for &(pin, v, r) in model.rails {
+            match parts::model(&part.kind) {
+                "mcu" => {
+                    let model = parts::board(&part.kind).expect("board");
+                    for rail in &model.rails {
                         let el = Element::Source {
-                            pos: node(id, pin),
+                            pos: node(id, &rail.pin),
                             neg: 0,
-                            v,
-                            r,
+                            v: rail.v,
+                            r: rail.r,
                         };
                         push(&mut c, el, idx, Role::Rail);
                     }
-                    if let Some(led_pin) = model.led {
+                    if let Some(led_pin) = &model.led {
                         // On-board LED through 1 kΩ.
                         let mid = c.add_node();
                         let (is, n) = led_model(2.0, 0.02, 2.0);
@@ -594,7 +596,7 @@ impl Simulator {
                         if matches!(d, Drive::Input) {
                             continue;
                         }
-                        let pos = node(id, model.gpio[pin]);
+                        let pos = node(id, &model.gpio[pin]);
                         let src = |v: f64, r: f64| Element::Source { pos, neg: 0, v, r };
                         let el = match *d {
                             Drive::Input => unreachable!(),
@@ -695,7 +697,7 @@ impl Simulator {
             let part = &self.project.parts[tag.part];
             let i = s.current(e);
             match (tag.role, e) {
-                (Role::Body, Element::Diode { .. }) if part.kind == "led" => {
+                (Role::Body, Element::Diode { .. }) if parts::model(&part.kind) == "led" => {
                     let max = self.param(tag.part, "if_max");
                     if i > max {
                         self.diag(
@@ -710,7 +712,9 @@ impl Simulator {
                         );
                     }
                 }
-                (Role::Body, Element::Resistor { r, .. }) if part.kind == "resistor" => {
+                (Role::Body, Element::Resistor { r, .. })
+                    if parts::model(&part.kind) == "resistor" =>
+                {
                     let (p, max) = (i * i * r, self.param(tag.part, "watts"));
                     if p > max {
                         self.diag(
@@ -786,7 +790,8 @@ fn build_nets(project: &Project) -> (BTreeMap<String, Node>, usize) {
     let mut names = vec![];
     let mut index = BTreeMap::new();
     for part in &project.parts {
-        for pin in parts::spec(&part.kind).map(|s| s.pins).unwrap_or(&[]) {
+        for pin in parts::def(&part.kind).map_or(&[][..], |d| &d.pins) {
+            let pin = &pin.id;
             let name = format!("{}.{pin}", part.id);
             index.insert(name.clone(), names.len());
             names.push(name);
@@ -812,7 +817,7 @@ fn build_nets(project: &Project) -> (BTreeMap<String, Node>, usize) {
     let grounds: Vec<usize> = project
         .parts
         .iter()
-        .filter(|p| parts::spec(&p.kind).is_some_and(|s| s.is_board))
+        .filter(|p| parts::board(&p.kind).is_some())
         .map(|p| index[&format!("{}.GND", p.id)])
         .collect();
     for g in grounds.windows(2) {
@@ -877,5 +882,23 @@ mod tests {
         assert!((10.0..15.0).contains(&ma), "{ma}");
         assert_eq!(sim.report().leds_ma["uno.L"], 0.0);
         assert!(sim.inject("nope", Action::Press).is_err());
+    }
+
+    #[test]
+    fn led_color_comes_from_part_data() {
+        let ma = |led: &str| {
+            let project = Project::from_json(&format!(
+                r#"{{"format":1,"name":"t","parts":[{{"id":"esp","kind":"core/esp32-devkit-30"}},
+                {{"id":"r","kind":"core/resistor-0w25"}},{{"id":"l","kind":"{led}"}}],
+                "wires":[{{"id":"1","a":"esp.VIN","b":"r.1"}},{{"id":"2","a":"r.2","b":"l.A"}},
+                         {{"id":"3","a":"l.K","b":"esp.GND"}}]}}"#
+            ))
+            .unwrap();
+            let mut sim = Simulator::new(project, &BTreeMap::new(), vec![]).unwrap();
+            sim.report().leds_ma["l"]
+        };
+        // Same 220 Ω from 5 V: the InGaN blue LED (Vf 3.1 V) draws less than the red one (2.0 V).
+        let (red, blue) = (ma("led"), ma("core/led-5mm-blue"));
+        assert!(red > 12.0 && blue < 9.0, "red {red} blue {blue}");
     }
 }

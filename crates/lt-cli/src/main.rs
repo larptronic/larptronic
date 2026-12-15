@@ -2,6 +2,8 @@
 //!
 //!   lt build <sketch.ino> [-o out.wasm]
 //!   lt run <project-dir> [--for 2s] [--stim file.json] [--json]
+//!   lt pack validate <pack-dir>
+//!   lt pack schema
 
 use app_core::{Firmware, Project, Simulator, Stimulus};
 use sim_core::PS_PER_MS;
@@ -15,7 +17,8 @@ fn main() -> ExitCode {
     let result = match args.first().map(String::as_str) {
         Some("build") => build_cmd(&args[1..]),
         Some("run") => run_cmd(&args[1..]),
-        _ => Err("usage:\n  lt build <sketch.ino> [-o out.wasm]\n  lt run <project-dir> [--for 2s] [--stim file.json] [--json]".into()),
+        Some("pack") => pack_cmd(&args[1..]),
+        _ => Err("usage:\n  lt build <sketch.ino> [-o out.wasm]\n  lt run <project-dir> [--for 2s] [--stim file.json] [--json]\n  lt pack validate <pack-dir>\n  lt pack schema".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -31,6 +34,32 @@ fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
         .position(|a| a == name)
         .and_then(|i| args.get(i + 1))
         .map(String::as_str)
+}
+
+fn pack_cmd(args: &[String]) -> Result<(), String> {
+    match (args.first().map(String::as_str), args.get(1)) {
+        (Some("validate"), Some(dir)) => {
+            let pack = part_library::Pack::load_dir(Path::new(dir))
+                .map_err(|e| format!("{} problem(s):\n  {}", e.len(), e.join("\n  ")))?;
+            println!(
+                "{} {}: {} parts ok",
+                pack.meta.id,
+                pack.meta.version,
+                pack.parts.len()
+            );
+            Ok(())
+        }
+        // JSON Schema of one part file (an array of part definitions), for editors and authors.
+        (Some("schema"), None) => {
+            let schema = schemars::schema_for!(Vec<part_library::PartDef>);
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&schema).expect("schema serializes")
+            );
+            Ok(())
+        }
+        _ => Err("usage: lt pack validate <pack-dir> | lt pack schema".into()),
+    }
 }
 
 fn build_cmd(args: &[String]) -> Result<(), String> {

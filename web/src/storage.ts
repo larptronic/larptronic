@@ -1,6 +1,7 @@
 // Project persistence (§8.1, ADR-012): a project is a tree of files, kept in a real folder on
 // desktop, in OPFS on the web, and exported/imported as a `.ltp` zip anywhere.
 import type { Project } from './backend/types';
+import { sketchFile } from './library';
 
 /** Relative path ("project.json", "firmware/uno/sketch.ino", ".build/uno.wasm") → bytes. */
 export type Files = Record<string, Uint8Array>;
@@ -8,10 +9,6 @@ export type Files = Record<string, Uint8Array>;
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
-/** Board kinds whose firmware is a MicroPython script instead of a compiled sketch. */
-export const PYTHON_BOARDS = ['esp32'];
-export const BOARD_KINDS = ['uno', ...PYTHON_BOARDS];
-export const sketchFile = (kind: string) => (PYTHON_BOARDS.includes(kind) ? 'main.py' : 'sketch.ino');
 
 /** The project tree for one project; `.build/` holds compiled firmware as a cache. */
 export function toFiles(project: Project, sketches: Record<string, string>, firmware: Record<string, Uint8Array>): Files {

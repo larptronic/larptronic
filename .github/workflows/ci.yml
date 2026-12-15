@@ -32,6 +32,10 @@ jobs:
           node scripts/determinism.mjs target/pkg-node target/release/lt
       - name: Performance budgets (ARCHITECTURE.md §7.7)
         run: node scripts/perf.mjs target/pkg-node target/release/lt
+      - name: Part packs (schema v1)
+        run: |
+          target/release/lt pack validate packs/core
+          target/release/lt pack schema | diff -u packs/part.schema.json - || { echo "packs/part.schema.json is stale: run lt pack schema > packs/part.schema.json"; exit 1; }
 
   web:
     runs-on: ubuntu-24.04

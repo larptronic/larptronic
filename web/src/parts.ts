@@ -1,13 +1,14 @@
-// Visual layout of the built-in part kinds (clean-room, schematic-style artwork).
-// shortcut: drawn with Canvas2D into one texture per part; the data-driven library brings SVG artwork + atlas (M1a).
+// Canvas2D layouts named by a part's `visual.layout` (clean-room, schematic-style artwork).
+// shortcut: drawn with Canvas2D into one texture per part; SVG artwork + atlas come with the asset pipeline.
 import type { Part } from './backend/types';
+import { partDef } from './library';
 
 export interface PartLayout {
   w: number;
   h: number;
   pins: Record<string, [number, number]>;
-  /** Glow spots driven by `RunReport.leds_ma` keys, relative to the part origin. */
-  leds?: { key: (p: Part) => string; at: [number, number]; r: number; color: string }[];
+  /** Glow spots driven by `RunReport.leds_ma` keys, relative to the part origin; color defaults to `visual.color`. */
+  leds?: { key: (p: Part) => string; at: [number, number]; r: number; color?: string }[];
   draw(ctx: CanvasRenderingContext2D, part: Part): void;
 }
 
@@ -117,7 +118,7 @@ export const LAYOUTS: Record<string, PartLayout> = {
     w: 32,
     h: 56,
     pins: { A: [10, 52], K: [22, 52] },
-    leds: [{ key: (p) => p.id, at: [16, 18], r: 14, color: '#ff3b30' }],
+    leds: [{ key: (p) => p.id, at: [16, 18], r: 14 }],
     draw(ctx, part) {
       ctx.strokeStyle = '#aaa';
       ctx.lineWidth = 2;
@@ -127,10 +128,14 @@ export const LAYOUTS: Record<string, PartLayout> = {
       ctx.moveTo(22, 30);
       ctx.lineTo(22, 52);
       ctx.stroke();
-      ctx.fillStyle = '#7a1f1a';
       ctx.beginPath();
       ctx.arc(16, 18, 12, 0, Math.PI * 2);
+      ctx.fillStyle = '#222';
       ctx.fill();
+      ctx.globalAlpha = 0.45; // unlit lens: a dim tint of the emitted color
+      ctx.fillStyle = partDef(part.kind)?.visual.color ?? '#ff3b30';
+      ctx.fill();
+      ctx.globalAlpha = 1;
       ctx.fillStyle = '#ccc';
       ctx.font = '7px sans-serif';
       ctx.fillText('+', 3, 46);
@@ -182,4 +187,4 @@ export const LAYOUTS: Record<string, PartLayout> = {
   },
 };
 
-export const ADDABLE = ['resistor', 'led', 'button', 'pot'] as const;
+export const layoutOf = (kind: string): PartLayout | undefined => LAYOUTS[partDef(kind)?.visual.layout ?? ''];

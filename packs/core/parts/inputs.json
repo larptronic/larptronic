@@ -1,0 +1,82 @@
+[
+  {
+    "schema": 1,
+    "version": "1.0.0",
+    "id": "core/button-6mm",
+    "name": "Tactile push button, 6×6 mm",
+    "category": [
+      "input",
+      "switch"
+    ],
+    "aliases": [
+      "button"
+    ],
+    "pins": [
+      {
+        "id": "1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "2",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "button",
+      "params": {}
+    },
+    "visual": {
+      "layout": "button"
+    }
+  },
+  {
+    "schema": 1,
+    "version": "1.0.0",
+    "id": "core/pot-10k",
+    "name": "Rotary potentiometer, 10 kΩ linear",
+    "category": [
+      "input",
+      "potentiometer"
+    ],
+    "aliases": [
+      "pot"
+    ],
+    "pins": [
+      {
+        "id": "1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "W",
+        "name": "wiper",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "2",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "pot",
+      "params": {
+        "ohms": 10000.0,
+        "pos": 0.5
+      }
+    },
+    "visual": {
+      "layout": "pot"
+    }
+  }
+]

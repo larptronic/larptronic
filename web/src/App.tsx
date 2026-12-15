@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { createBackend, type SimBackend } from './backend/api';
 import type { Command, Firmware, Project, RunReport } from './backend/types';
-import { ADDABLE, LAYOUTS } from './parts';
+import { isBoard, isPython, modelOf, partDef, PARTS, sketchFile } from './library';
+import { layoutOf } from './parts';
 import { CircuitView } from './render/CircuitView';
-import { BOARD_KINDS, PYTHON_BOARDS, folder, fromFiles, opfs, sketchFile, toFiles, unzip, zip, type Files } from './storage';
+import { folder, fromFiles, opfs, toFiles, unzip, zip, type Files } from './storage';
 
 const BASE = import.meta.env.BASE_URL;
 const PARAM_LABELS: Record<string, string> = { ohms: 'Resistance (Ω)', watts: 'Power rating (W)', vf: 'Forward voltage (V)', if_ref: 'Reference current (A)', n: 'Ideality', rs: 'Series R (Ω)', if_max: 'Max current (A)', pos: 'Position (0–1)' };
-const DEFAULTS: Record<string, Record<string, number>> = { resistor: { ohms: 220, watts: 0.25 }, led: { vf: 2, if_ref: 0.02, n: 2, rs: 5, if_max: 0.03 }, pot: { ohms: 10000, pos: 0.5 } };
 
 async function fetchOk(url: string) {
   const r = await fetch(url);
@@ -20,9 +20,9 @@ async function exampleFiles(name: string): Promise<Files> {
   const dir = `${BASE}examples/${name}/`;
   const json = new Uint8Array(await (await fetchOk(`${dir}project.json`)).arrayBuffer());
   const files: Files = { 'project.json': json };
-  for (const part of (JSON.parse(new TextDecoder().decode(json)) as Project).parts.filter((x) => BOARD_KINDS.includes(x.kind))) {
+  for (const part of (JSON.parse(new TextDecoder().decode(json)) as Project).parts.filter((x) => isBoard(x.kind))) {
     // Ask only for files that exist: static hosts may answer a missing path with index.html.
-    const py = PYTHON_BOARDS.includes(part.kind);
+    const py = isPython(part.kind);
     const wanted = [[`${part.id}.${py ? 'py' : 'ino'}`, `firmware/${part.id}/${sketchFile(part.kind)}`]];
     if (!py) wanted.push([`${part.id}.wasm`, `.build/${part.id}.wasm`]);
     for (const [url, path] of wanted) {
@@ -35,8 +35,8 @@ async function exampleFiles(name: string): Promise<Files> {
 
 const desktop = '__TAURI_INTERNALS__' in globalThis;
 
-const firstBoard = (p: Project) => p.parts.find((x) => BOARD_KINDS.includes(x.kind));
-const isPython = (p: Project | null) => PYTHON_BOARDS.includes((p && firstBoard(p)?.kind) ?? '');
+const firstBoard = (p: Project) => p.parts.find((x) => isBoard(x.kind));
+const pythonProject = (p: Project | null) => isPython((p && firstBoard(p)?.kind) ?? '');
 
 // The MicroPython interpreter (~0.5 MB) is an app asset, fetched once when a Python board appears.
 let interpreter: Promise<Uint8Array> | null = null;
@@ -85,7 +85,7 @@ export function App() {
     const { project: p, sketches, firmware } = fromFiles(files);
     firmwareRef.current = firmware;
     const all: Record<string, Firmware> = Object.fromEntries(Object.entries(firmware).map(([b, wasm]) => [b, { wasm }]));
-    for (const part of p.parts.filter((x) => PYTHON_BOARDS.includes(x.kind) && sketches[x.id] !== undefined)) {
+    for (const part of p.parts.filter((x) => isPython(x.kind) && sketches[x.id] !== undefined)) {
       all[part.id] = { wasm: await micropython(), script: sketches[part.id] };
     }
     // shortcut: the editor shows the first board's sketch only; per-board tabs come with multi-board UI.
@@ -203,9 +203,10 @@ export function App() {
 
   const addPart = (kind: string) => {
     if (!project) return;
+    const prefix = modelOf(kind);
     let n = 1;
-    while (project.parts.some((p) => p.id === `${kind}${n}`)) n++;
-    exec({ cmd: 'addPart', part: { id: `${kind}${n}`, kind, x: 380 + n * 10, y: 60 + n * 10 } });
+    while (project.parts.some((p) => p.id === `${prefix}${n}`)) n++;
+    exec({ cmd: 'addPart', part: { id: `${prefix}${n}`, kind, x: 380 + n * 10, y: 60 + n * 10 } });
   };
 
   const [building, setBuilding] = useState(false);
@@ -213,7 +214,7 @@ export function App() {
   const build = async () => {
     const board = project && firstBoard(project);
     if (!backend || !board) return;
-    if (PYTHON_BOARDS.includes(board.kind)) {
+    if (isPython(board.kind)) {
       // Python needs no build: restart the interpreter with the edited script.
       try {
         backend.setFirmware(board.id, { wasm: await micropython(), script: sketch });
@@ -283,9 +284,12 @@ export function App() {
         <button onClick={() => backend && apply(backend.undo())} title="Undo (Ctrl+Z)">↶</button>
         <button onClick={() => backend && apply(backend.redo())} title="Redo (Ctrl+Shift+Z)">↷</button>
         <span className="sep" />
-        {ADDABLE.map((k) => (
-          <button key={k} onClick={() => addPart(k)}>+ {k}</button>
-        ))}
+        <select value="" aria-label="Add part" onChange={(e) => e.target.value && addPart(e.target.value)}>
+          <option value="">+ Add part…</option>
+          {PARTS.filter((d) => !d.board).map((d) => (
+            <option key={d.id} value={d.id}>{d.name}</option>
+          ))}
+        </select>
       </header>
       <main>
         <canvas ref={canvasRef} className="viewport" data-testid="circuit" />
@@ -305,8 +309,8 @@ export function App() {
           </section>
           {sel && (
             <section>
-              <h3>{sel.id} <span className="muted">({sel.kind})</span></h3>
-              {Object.entries({ ...DEFAULTS[sel.kind], ...sel.params }).map(([k, v]) => (
+              <h3>{sel.id} <span className="muted">({partDef(sel.kind)?.name ?? sel.kind})</span></h3>
+              {Object.entries({ ...partDef(sel.kind)?.model.params, ...sel.params }).map(([k, v]) => (
                 <label key={k} className="field">
                   {PARAM_LABELS[k] ?? k}
                   <input
@@ -318,13 +322,13 @@ export function App() {
                   />
                 </label>
               ))}
-              {sel.kind === 'pot' && (
+              {modelOf(sel.kind) === 'pot' && (
                 <label className="field">
                   Turn knob (live)
                   <input type="range" min={0} max={1} step={0.01} defaultValue={sel.params?.pos ?? 0.5} onChange={(e) => backend?.inject(sel.id, { action: 'set', key: 'pos', value: +e.target.value })} />
                 </label>
               )}
-              {LAYOUTS[sel.kind] && <p className="muted">Drag a pin onto another pin to wire it. Delete removes the part.</p>}
+              {layoutOf(sel.kind) && <p className="muted">Drag a pin onto another pin to wire it. Delete removes the part.</p>}
             </section>
           )}
           <section className="grow">
@@ -332,10 +336,10 @@ export function App() {
               <button className={tab === 'serial' ? 'on' : ''} onClick={() => setTab('serial')}>Serial monitor</button>
               <button className={tab === 'sketch' ? 'on' : ''} onClick={() => setTab('sketch')}>Sketch</button>
             </div>
-            {tab === 'sketch' && (backend?.compile || isPython(project)) ? (
+            {tab === 'sketch' && (backend?.compile || pythonProject(project)) ? (
               <>
                 <textarea className="code" spellCheck={false} value={sketch} onChange={(e) => setSketch(e.target.value)} aria-label="Sketch source" />
-                <button onClick={build} disabled={building}>{building ? 'Building…' : isPython(project) ? 'Run script' : 'Build & run'}</button>
+                <button onClick={build} disabled={building}>{building ? 'Building…' : pythonProject(project) ? 'Run script' : 'Build & run'}</button>
               </>
             ) : (
               <pre data-testid={tab}>{tab === 'serial' ? serial : sketch || '(no sketch)'}</pre>

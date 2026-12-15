@@ -8,6 +8,7 @@ license.workspace = true
 sim-core.workspace = true
 circuit-solver.workspace = true
 mcu-fast.workspace = true
+part-library.workspace = true
 libm.workspace = true
 serde.workspace = true
 serde_json.workspace = true
