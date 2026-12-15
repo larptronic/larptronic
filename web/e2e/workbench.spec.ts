@@ -171,3 +171,18 @@ test('two boards talk over UART and the serial monitor sends input', async ({ pa
   await expect(page.getByTestId('serial')).toContainText('threshold 100');
   await expect(page.getByTestId('serial')).toContainText('pot 256 led on');
 });
+
+test('two ESP32 talk over ESP-NOW without wires', async ({ page }) => {
+  await open(page, 'espnow-remote');
+  await page.getByRole('button', { name: 'Run' }).click();
+  await page.getByLabel('Serial monitor board').selectOption('light');
+  await expect(page.getByTestId('serial')).toContainText('light 24:0a:c4:');
+  // Button "btn" centre is world (402,62).
+  await page.mouse.move(...(await toScreen(page, 402, 62)));
+  await page.mouse.down();
+  await expect(page.getByTestId('serial')).toContainText("got b'on'");
+  await page.mouse.up();
+  await expect(page.getByTestId('serial')).toContainText("got b'off'");
+  await page.getByLabel('Serial monitor board').selectOption('remote');
+  await expect(page.getByTestId('serial')).toContainText("reply b'ack off'");
+});

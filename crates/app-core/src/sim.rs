@@ -10,7 +10,7 @@ use circuit_solver::{Circuit, Element, Node, Solution, VT};
 use libm::{exp, log, pow};
 use mcu_fast::{FastBoard, Request, Step};
 use serde::{Deserialize, Serialize};
-use sim_core::{PS_PER_MS, PS_PER_S, SimTime, Trace};
+use sim_core::{PS_PER_MS, PS_PER_S, PS_PER_US, SimTime, Trace};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -76,6 +76,9 @@ pub struct RunReport {
     /// Board rails and batteries.
     pub supplies: Vec<Supply>,
     pub op: OpPoint,
+    /// Board id → ESP-NOW MAC, for boards with a radio.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub radios: BTreeMap<String, String>,
 }
 
 /// Operating point at the end of the run: what a multimeter would read (PWM-weighted).
@@ -160,7 +163,31 @@ struct Board {
     drives: Vec<Drive>,
     next: Option<Step>,
     uarts: Vec<Uart>,
+    radio: Option<Radio>,
 }
+
+/// ESP-NOW endpoint of a board with a radio.
+struct Radio {
+    mac: [u8; 6],
+    on: bool,
+    /// Received frames not yet read: arrival time, sender MAC, payload.
+    inbox: VecDeque<(SimTime, [u8; 6], Vec<u8>)>,
+}
+
+/// ESP-NOW on 802.11b at 1 Mbps (§4.6): long preamble + PLCP header, then 8 µs per byte.
+/// shortcut: one shared channel, no range, interference or loss model; frames are never
+/// corrupted and CSMA is modelled as perfect serialisation of the medium.
+const AIR_PREAMBLE: SimTime = 192 * PS_PER_US;
+const AIR_BYTE: SimTime = 8 * PS_PER_US;
+/// MAC header, ESP-NOW vendor action header and FCS around the payload (bytes).
+const AIR_OVERHEAD_BYTES: u64 = 43;
+/// SIFS + ACK frame at 1 Mbps: the channel stays busy after a unicast frame.
+const AIR_ACK: SimTime = (10 + 304) * PS_PER_US;
+/// Driver latency from the end of the frame to the receive queue (estimate).
+const RADIO_RX_LATENCY: SimTime = 50 * PS_PER_US;
+/// Receive buffer (MicroPython `rxbuf` default), each frame taking sender MAC + payload.
+const RADIO_RX_BUFFER: usize = 526;
+const BROADCAST: [u8; 6] = [0xff; 6];
 
 /// A hardware UART: byte-level, 10 bit-times per byte (8N1).
 struct Uart {
@@ -208,6 +235,8 @@ pub struct Simulator {
     drawn: BTreeMap<usize, (f64, f64)>,
     diagnostics: Vec<Diagnostic>,
     seen: BTreeSet<(String, String)>,
+    /// When the shared 2.4 GHz channel is next free.
+    air_free: SimTime,
 }
 
 impl Simulator {
@@ -252,6 +281,11 @@ impl Simulator {
                             inbox: VecDeque::new(),
                         })
                         .collect(),
+                    radio: model.radio.then(|| Radio {
+                        mac: mac_of(&part.id),
+                        on: false,
+                        inbox: VecDeque::new(),
+                    }),
                 });
             }
         }
@@ -289,6 +323,7 @@ impl Simulator {
             drawn: BTreeMap::new(),
             diagnostics: vec![],
             seen: BTreeSet::new(),
+            air_free: 0,
         })
     }
 
@@ -387,6 +422,16 @@ impl Simulator {
             probes: self.probes(),
             supplies: self.supplies(),
             op: self.operating_point(),
+            radios: self
+                .boards
+                .iter()
+                .filter_map(|b| {
+                    Some((
+                        self.project.parts[b.part].id.clone(),
+                        mac_text(&b.radio.as_ref()?.mac),
+                    ))
+                })
+                .collect(),
         }
     }
 
@@ -632,6 +677,91 @@ impl Simulator {
 
     /// Bytes on board `b`'s UART `k` that have arrived by `t`. Bytes that arrived while the
     /// buffer was full are dropped here: between two reads the buffer can only fill.
+    /// Frames on board `b`'s radio that have arrived by `t`, after dropping those that found
+    /// the receive buffer full (between two reads the buffer can only fill).
+    fn radio_ready(&mut self, b: usize, t: SimTime) -> usize {
+        let r = self.boards[b].radio.as_mut().expect("radio");
+        let arrived = r.inbox.iter().take_while(|f| f.0 <= t).count();
+        let (mut used, mut kept, mut lost) = (0, VecDeque::new(), 0);
+        for f in r.inbox.drain(..arrived) {
+            if used + 6 + f.2.len() <= RADIO_RX_BUFFER {
+                used += 6 + f.2.len();
+                kept.push_back(f);
+            } else {
+                lost += 1;
+            }
+        }
+        let ready = kept.len();
+        kept.append(&mut r.inbox);
+        r.inbox = kept;
+        if lost > 0 {
+            let id = self.project.parts[self.boards[b].part].id.clone();
+            self.diag(
+                "ESPNOW_RX_OVERFLOW",
+                Severity::Warning,
+                &id,
+                format!(
+                    "{lost} ESP-NOW frames lost: the {RADIO_RX_BUFFER}-byte receive buffer was full"
+                ),
+            );
+        }
+        ready
+    }
+
+    /// Puts a frame from board `b` on the air at `t`; answers 1 if broadcast or acknowledged.
+    fn radio_send(&mut self, b: usize, t: SimTime, peer: [u8; 6], data: &[u8]) -> i32 {
+        let Some(src) = self.boards[b]
+            .radio
+            .as_ref()
+            .filter(|r| r.on)
+            .map(|r| r.mac)
+        else {
+            return 0; // the firmware checks this first; a raw HAL call just fails
+        };
+        self.trace
+            .record(t, 13, &[&[b as u8][..], &peer, data].concat());
+        let unicast = peer != BROADCAST;
+        let end = self.air_free.max(t)
+            + AIR_PREAMBLE
+            + (data.len() as u64 + AIR_OVERHEAD_BYTES) * AIR_BYTE;
+        self.air_free = end + if unicast { AIR_ACK } else { 0 };
+        let (mut acked, mut known) = (false, false);
+        let mut off = vec![];
+        for j in 0..self.boards.len() {
+            let Some(r) = self.boards[j].radio.as_mut().filter(|_| j != b) else {
+                continue;
+            };
+            if peer == BROADCAST || peer == r.mac {
+                known = true;
+                if r.on {
+                    r.inbox
+                        .push_back((end + RADIO_RX_LATENCY, src, data.to_vec()));
+                    acked = true;
+                } else if unicast {
+                    off.push(self.project.parts[self.boards[j].part].id.clone());
+                }
+            }
+        }
+        let id = self.project.parts[self.boards[b].part].id.clone();
+        if unicast && !known {
+            self.diag(
+                "ESPNOW_NOT_DELIVERED",
+                Severity::Warning,
+                &id,
+                format!("no board has MAC {}", mac_text(&peer)),
+            );
+        }
+        for to in off {
+            self.diag(
+                "ESPNOW_NOT_DELIVERED",
+                Severity::Warning,
+                &id,
+                format!("{to} has ESP-NOW off: frames to it are lost"),
+            );
+        }
+        i32::from(!unicast || acked)
+    }
+
     fn uart_ready(&mut self, b: usize, k: usize, t: SimTime) -> usize {
         let u = &mut self.boards[b].uarts[k];
         let arrived = u.inbox.iter().take_while(|&&(a, _)| a <= t).count();
@@ -872,6 +1002,60 @@ impl Simulator {
                 }
                 _ => -1,
             }),
+            Request::RadioMac { ptr } if self.boards[i].radio.is_some() => {
+                let mac = self.boards[i].radio.as_ref().expect("radio").mac;
+                self.write_firmware(i, ptr, &mac);
+                None
+            }
+            Request::RadioActive { on } if self.boards[i].radio.is_some() => {
+                self.trace.record(t, 11, &[i as u8, on as u8]);
+                self.boards[i].radio.as_mut().expect("radio").on = on;
+                None
+            }
+            Request::RadioSend { peer, data } if self.boards[i].radio.is_some() => {
+                Some(self.radio_send(i, t, peer, &data))
+            }
+            Request::RadioAvailable if self.boards[i].radio.is_some() => {
+                Some(if self.radio_ready(i, t) > 0 {
+                    self.boards[i].radio.as_ref().expect("radio").inbox[0]
+                        .2
+                        .len() as i32
+                } else {
+                    -1
+                })
+            }
+            Request::RadioRecv { ptr, cap } if self.boards[i].radio.is_some() => {
+                Some(if self.radio_ready(i, t) > 0 {
+                    let (_, src, data) = self.boards[i]
+                        .radio
+                        .as_mut()
+                        .expect("radio")
+                        .inbox
+                        .pop_front()
+                        .expect("ready");
+                    let frame = [&src[..], &data].concat();
+                    let n = frame.len().min(cap as usize);
+                    self.trace
+                        .record(t, 12, &[&[i as u8][..], &frame[..n]].concat());
+                    self.write_firmware(i, ptr, &frame[..n]);
+                    n.saturating_sub(6) as i32
+                } else {
+                    -1
+                })
+            }
+            r @ (Request::RadioMac { .. }
+            | Request::RadioActive { .. }
+            | Request::RadioSend { .. }
+            | Request::RadioAvailable
+            | Request::RadioRecv { .. }) => {
+                self.diag(
+                    "NO_RADIO",
+                    Severity::Error,
+                    &id,
+                    "firmware uses ESP-NOW, but this board has no radio".into(),
+                );
+                r.returns_value().then_some(-1)
+            }
             other => {
                 let value = other.returns_value().then_some(0);
                 self.diag(
@@ -885,6 +1069,23 @@ impl Simulator {
         };
         if let (Some(v), Some(fw)) = (answer, self.boards[i].fw.as_mut()) {
             fw.respond(v);
+        }
+    }
+
+    /// Copies host data into board `b`'s firmware memory (radio frames, MAC).
+    fn write_firmware(&mut self, b: usize, ptr: u32, bytes: &[u8]) {
+        let id = self.project.parts[self.boards[b].part].id.clone();
+        if let Some(Err(e)) = self.boards[b]
+            .fw
+            .as_mut()
+            .map(|fw| fw.write_memory(ptr, bytes))
+        {
+            self.diag(
+                "FIRMWARE_HALTED",
+                Severity::Error,
+                &id,
+                format!("bad HAL buffer: {e}"),
+            );
         }
     }
 
@@ -1453,6 +1654,23 @@ impl Simulator {
             });
         }
     }
+}
+
+/// A stable MAC per board: Espressif OUI + FNV-1a of the part id.
+/// shortcut: two ids could hash alike (1 in 16M); ids are short and few per project.
+fn mac_of(id: &str) -> [u8; 6] {
+    let h = id.bytes().fold(0x811c_9dc5_u32, |h, b| {
+        (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
+    });
+    let [_, a, b, c] = h.to_be_bytes();
+    [0x24, 0x0a, 0xc4, a, b, c]
+}
+
+fn mac_text(mac: &[u8; 6]) -> String {
+    mac.iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<Vec<_>>()
+        .join(":")
 }
 
 /// Stimuli must name a part, and serial input a board with a UART 0.

@@ -53,6 +53,8 @@ export interface Diagnostic {
 
 export interface RunReport {
   t_ms: number;
+  /** Board id → ESP-NOW MAC (boards with a radio). */
+  radios?: Record<string, string>;
   trace_hash: string;
   events: number;
   serial: Record<string, string>;

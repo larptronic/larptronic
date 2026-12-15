@@ -360,6 +360,7 @@ export function App() {
           {sel && (
             <section>
               <h3>{sel.id} <span className="muted">({partDef(sel.kind)?.name ?? sel.kind})</span></h3>
+              {report?.radios?.[sel.id] && <p className="muted">ESP-NOW MAC {report.radios[sel.id]}</p>}
               {Object.entries({ ...partDef(sel.kind)?.model.params, ...sel.params }).map(([k, v]) => (
                 <label key={k} className="field">
                   {PARAM_LABELS[k] ?? k}
