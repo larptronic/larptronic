@@ -179,6 +179,9 @@ pub struct Board {
     /// Hardware UARTs broken out to header pins; port 0 is also the serial monitor.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub uarts: Vec<Uart>,
+    /// 2.4 GHz radio for ESP-NOW.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub radio: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -238,3 +238,74 @@ fn uart_mistakes_are_diagnosed() {
         let _ = std::fs::remove_dir_all(d);
     }
 }
+
+#[test]
+fn two_esp32_exchange_espnow() {
+    let r = run("espnow-remote", "2s");
+    let (remote, light) = (
+        r["radios"]["remote"].as_str().unwrap(),
+        r["radios"]["light"].as_str().unwrap(),
+    );
+    assert_eq!(
+        r["serial"]["remote"],
+        format!(
+            "remote {remote}\nsent on\nreply b'ack on' from {light}\nsent off\nreply b'ack off' from {light}\n"
+        )
+    );
+    assert_eq!(
+        r["serial"]["light"],
+        format!("light {light}\ngot b'on' from {remote} acked\ngot b'off' from {remote} acked\n")
+    );
+    assert!(codes(&r).is_empty(), "{:?}", codes(&r));
+    assert_eq!(r["leds_ma"]["led1"], 0.0);
+    let on = run("espnow-remote", "1s")["leds_ma"]["led1"]
+        .as_f64()
+        .unwrap();
+    assert!(on > 3.0, "button held at 1 s: LED on ({on} mA)");
+}
+
+#[test]
+fn espnow_mistakes_are_diagnosed() {
+    // Unicast to a MAC no board has: nothing arrives, send() reports no ACK.
+    let wrong = variant("espnow-remote", "mac", |d| {
+        edit_file(
+            &d.join("firmware/remote/main.py"),
+            r"BROADCAST = b'\xff' * 6",
+            r"BROADCAST = b'\x24\x0a\xc4\x00\x00\x01'",
+        );
+    });
+    let r = run_dir(&wrong, "1s");
+    assert_eq!(codes(&r), ["ESPNOW_NOT_DELIVERED"]);
+    assert!(!r["serial"]["light"].as_str().unwrap().contains("got"));
+
+    // 20 frames of 50 bytes while the light sleeps: 9 fit the 526-byte buffer.
+    let flood = variant("espnow-remote", "flood", |d| {
+        edit_file(
+            &d.join("firmware/remote/main.py"),
+            "was = False\n",
+            "for i in range(20):\n    e.send(BROADCAST, b'x' * 50)\nwas = False\n",
+        );
+        edit_file(
+            &d.join("firmware/light/main.py"),
+            "while True:\n",
+            "import time\ntime.sleep_ms(500)\nn = 0\nwhile e.any():\n    e.recv(0)\n    n += 1\nprint('frames', n)\nwhile True:\n",
+        );
+    });
+    let r = run_dir(&flood, "1s");
+    assert!(
+        r["serial"]["light"]
+            .as_str()
+            .unwrap()
+            .contains("frames 9\n"),
+        "{}",
+        r["serial"]["light"]
+    );
+    assert!(
+        codes(&r).contains(&"ESPNOW_RX_OVERFLOW".to_string()),
+        "{:?}",
+        codes(&r)
+    );
+    for d in [wrong, flood] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}

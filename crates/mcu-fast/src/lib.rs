@@ -9,8 +9,8 @@
 use sim_core::{PS_PER_US, SimTime};
 use std::fmt;
 use wasmi::{
-    Caller, Config, Engine, Error, Extern, Linker, Module, Store, TypedFunc, TypedResumableCall,
-    TypedResumableCallHostTrap, TypedResumableCallOutOfFuel, Val,
+    Caller, Config, Engine, Error, Extern, Linker, Memory, Module, Store, TypedFunc,
+    TypedResumableCall, TypedResumableCallHostTrap, TypedResumableCallOutOfFuel, Val,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -48,6 +48,26 @@ pub enum Request {
     UartRead {
         port: u8,
     },
+    /// Write the board's 6-byte MAC at `ptr` ([`FastBoard::write_memory`]).
+    RadioMac {
+        ptr: u32,
+    },
+    /// ESP-NOW on or off: frames reach the board only while on.
+    RadioActive {
+        on: bool,
+    },
+    /// Send one frame; answer 1 if broadcast or acknowledged, else 0.
+    RadioSend {
+        peer: [u8; 6],
+        data: Vec<u8>,
+    },
+    /// Payload length of the next received frame, or -1.
+    RadioAvailable,
+    /// Write sender MAC + payload (at most `cap` bytes) at `ptr`; answer the payload length or -1.
+    RadioRecv {
+        ptr: u32,
+        cap: u32,
+    },
 }
 
 impl Request {
@@ -59,6 +79,9 @@ impl Request {
                 | Request::AnalogRead { .. }
                 | Request::UartAvailable { .. }
                 | Request::UartRead { .. }
+                | Request::RadioSend { .. }
+                | Request::RadioAvailable
+                | Request::RadioRecv { .. }
         )
     }
 }
@@ -122,6 +145,7 @@ enum Pending {
 
 pub struct FastBoard {
     store: Store<Host>,
+    memory: Option<Memory>,
     setup: TypedFunc<(), ()>,
     loop_fn: TypedFunc<(), ()>,
     setup_done: bool,
@@ -251,6 +275,42 @@ impl FastBoard {
                 },
             )
             .map_err(e)?
+            .func_wrap("hal", "radio_mac", move |_: Caller<Host>, ptr: i32| {
+                io(Request::RadioMac { ptr: ptr as u32 })
+            })
+            .map_err(e)?
+            .func_wrap("hal", "radio_active", move |_: Caller<Host>, on: i32| {
+                io(Request::RadioActive { on: on != 0 })
+            })
+            .map_err(e)?
+            .func_wrap("hal", "radio_available", move |_: Caller<Host>| {
+                ioi(Request::RadioAvailable)
+            })
+            .map_err(e)?
+            .func_wrap(
+                "hal",
+                "radio_recv",
+                move |_: Caller<Host>, ptr: i32, cap: i32| {
+                    ioi(Request::RadioRecv {
+                        ptr: ptr as u32,
+                        cap: cap.max(0) as u32,
+                    })
+                },
+            )
+            .map_err(e)?
+            .func_wrap(
+                "hal",
+                "radio_send",
+                |caller: Caller<Host>, peer: i32, ptr: i32, len: i32| -> Result<i32, Error> {
+                    let mac = guest_bytes(&caller, peer, 6)?;
+                    let data = guest_bytes(&caller, ptr, len)?;
+                    trap(Trap::Io(Request::RadioSend {
+                        peer: mac.try_into().expect("6 bytes"),
+                        data,
+                    }))
+                },
+            )
+            .map_err(e)?
             .func_wrap(
                 "hal",
                 "serial_write",
@@ -312,7 +372,9 @@ impl FastBoard {
         let loop_fn = instance
             .get_typed_func(&store, "loop")
             .map_err(|_| "sketch has no loop()".to_string())?;
+        let memory = instance.get_memory(&store, "memory");
         Ok(Self {
+            memory,
             store,
             setup,
             loop_fn,
@@ -324,6 +386,12 @@ impl FastBoard {
 
     pub fn time(&self) -> SimTime {
         self.store.data().time
+    }
+
+    /// Writes into the firmware's memory while it waits on a [`Request`] (radio frames, MAC).
+    pub fn write_memory(&mut self, ptr: u32, bytes: &[u8]) -> Result<(), String> {
+        let mem = self.memory.ok_or("firmware exports no memory")?;
+        mem.write(&mut self.store, ptr as usize, bytes).map_err(e)
     }
 
     /// Answer the last value-returning [`Request`].
@@ -402,7 +470,7 @@ fn guest_bytes(caller: &Caller<Host>, ptr: i32, len: i32) -> Result<Vec<u8>, Err
     mem.data(caller)
         .get(start..start.saturating_add(len))
         .map(<[u8]>::to_vec)
-        .ok_or_else(|| Error::new("uart write out of bounds"))
+        .ok_or_else(|| Error::new("hal buffer out of bounds"))
 }
 
 #[cfg(test)]

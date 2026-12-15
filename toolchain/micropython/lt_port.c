@@ -20,6 +20,11 @@ HAL(uart_begin) void hal_uart_begin(int32_t port, int32_t baud);
 HAL(uart_write) void hal_uart_write(int32_t port, const void *ptr, int32_t len);
 HAL(uart_available) int32_t hal_uart_available(int32_t port);
 HAL(uart_read) int32_t hal_uart_read(int32_t port);
+HAL(radio_mac) void hal_radio_mac(void *out);
+HAL(radio_active) void hal_radio_active(int32_t on);
+HAL(radio_send) int32_t hal_radio_send(const void *peer, const void *data, int32_t len);
+HAL(radio_available) int32_t hal_radio_available(void);
+HAL(radio_recv) int32_t hal_radio_recv(void *out, int32_t cap);
 
 void lt_run(void (*fn)(void));
 void *lt_get_sp(void);
@@ -302,3 +307,198 @@ static const mp_rom_map_elem_t machine_globals_table[] = {
 static MP_DEFINE_CONST_DICT(machine_globals, machine_globals_table);
 const mp_obj_module_t lt_machine_module = { .base = { &mp_type_module }, .globals = (mp_obj_dict_t *)&machine_globals };
 MP_REGISTER_MODULE(MP_QSTR_machine, lt_machine_module);
+
+// ---- network.WLAN + espnow.ESPNow: just enough Wi-Fi for ESP-NOW (no access points, no IP) ----
+
+#define ESPNOW_MAX_DATA 250
+#define ESPNOW_MAX_PEERS 20
+// shortcut: recv() polls every 250 µs, so a frame is seen up to 250 µs after it arrives.
+#define RECV_POLL_US 250
+
+static bool wlan_on, espnow_on;
+static uint8_t peers[ESPNOW_MAX_PEERS][6];
+static int n_peers;
+
+static void radio_update(void) {
+    hal_radio_active(wlan_on && espnow_on);
+}
+
+static mp_obj_t flag_property(size_t n_args, const mp_obj_t *args, bool *flag) {
+    if (n_args > 1) {
+        *flag = mp_obj_is_true(args[1]);
+        radio_update();
+    }
+    return mp_obj_new_bool(*flag);
+}
+
+static const mp_obj_type_t wlan_type;
+static const mp_obj_base_t wlan_obj = { &wlan_type };
+
+static mp_obj_t wlan_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_kw, const mp_obj_t *args) {
+    mp_arg_check_num(n_args, n_kw, 0, 1, false);
+    return MP_OBJ_FROM_PTR(&wlan_obj); // STA and AP share the one radio
+}
+static mp_obj_t wlan_active(size_t n_args, const mp_obj_t *args) {
+    return flag_property(n_args, args, &wlan_on);
+}
+// config('mac') reads the MAC; keyword settings (channel=..., txpower=...) are accepted and ignored.
+static mp_obj_t wlan_config(size_t n_args, const mp_obj_t *args, mp_map_t *kw) {
+    if (n_args == 2) {
+        if (mp_obj_str_get_qstr(args[1]) != MP_QSTR_mac) {
+            mp_raise_ValueError(MP_ERROR_TEXT("unknown config param"));
+        }
+        uint8_t mac[6];
+        hal_radio_mac(mac);
+        return mp_obj_new_bytes(mac, 6);
+    }
+    return mp_const_none;
+}
+static mp_obj_t wlan_none(mp_obj_t self) {
+    return mp_const_none;
+}
+static mp_obj_t wlan_isconnected(mp_obj_t self) {
+    return mp_const_false;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(wlan_active_obj, 1, 2, wlan_active);
+static MP_DEFINE_CONST_FUN_OBJ_KW(wlan_config_obj, 1, wlan_config);
+static MP_DEFINE_CONST_FUN_OBJ_1(wlan_disconnect_obj, wlan_none);
+static MP_DEFINE_CONST_FUN_OBJ_1(wlan_isconnected_obj, wlan_isconnected);
+static const mp_rom_map_elem_t wlan_locals_table[] = {
+    { MP_ROM_QSTR(MP_QSTR_active), MP_ROM_PTR(&wlan_active_obj) },
+    { MP_ROM_QSTR(MP_QSTR_config), MP_ROM_PTR(&wlan_config_obj) },
+    { MP_ROM_QSTR(MP_QSTR_disconnect), MP_ROM_PTR(&wlan_disconnect_obj) },
+    { MP_ROM_QSTR(MP_QSTR_isconnected), MP_ROM_PTR(&wlan_isconnected_obj) },
+};
+static MP_DEFINE_CONST_DICT(wlan_locals, wlan_locals_table);
+static MP_DEFINE_CONST_OBJ_TYPE(wlan_type, MP_QSTR_WLAN, MP_TYPE_FLAG_NONE, make_new, wlan_make_new, locals_dict, &wlan_locals);
+
+static const mp_rom_map_elem_t network_globals_table[] = {
+    { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_network) },
+    { MP_ROM_QSTR(MP_QSTR_WLAN), MP_ROM_PTR(&wlan_type) },
+    { MP_ROM_QSTR(MP_QSTR_STA_IF), MP_ROM_INT(0) },
+    { MP_ROM_QSTR(MP_QSTR_AP_IF), MP_ROM_INT(1) },
+};
+static MP_DEFINE_CONST_DICT(network_globals, network_globals_table);
+const mp_obj_module_t lt_network_module = { .base = { &mp_type_module }, .globals = (mp_obj_dict_t *)&network_globals };
+MP_REGISTER_MODULE(MP_QSTR_network, lt_network_module);
+
+static const mp_obj_type_t espnow_type;
+static const mp_obj_base_t espnow_obj = { &espnow_type };
+
+static mp_obj_t espnow_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_kw, const mp_obj_t *args) {
+    mp_arg_check_num(n_args, n_kw, 0, 0, false);
+    return MP_OBJ_FROM_PTR(&espnow_obj); // a singleton, as on the ESP32
+}
+static mp_obj_t espnow_active(size_t n_args, const mp_obj_t *args) {
+    return flag_property(n_args, args, &espnow_on);
+}
+
+static const uint8_t *mac_arg(mp_obj_t mac) {
+    mp_buffer_info_t b;
+    mp_get_buffer_raise(mac, &b, MP_BUFFER_READ);
+    if (b.len != 6) {
+        mp_raise_ValueError(MP_ERROR_TEXT("invalid MAC address"));
+    }
+    return b.buf;
+}
+static int peer_index(const uint8_t *mac) {
+    for (int i = 0; i < n_peers; ++i) {
+        if (memcmp(peers[i], mac, 6) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+static mp_obj_t espnow_add_peer(size_t n_args, const mp_obj_t *args) {
+    const uint8_t *mac = mac_arg(args[1]);
+    if (peer_index(mac) >= 0) {
+        mp_raise_msg(&mp_type_OSError, MP_ERROR_TEXT("ESP_ERR_ESPNOW_EXIST"));
+    }
+    if (n_peers == ESPNOW_MAX_PEERS) {
+        mp_raise_msg(&mp_type_OSError, MP_ERROR_TEXT("ESP_ERR_ESPNOW_FULL"));
+    }
+    memcpy(peers[n_peers++], mac, 6);
+    return mp_const_none;
+}
+static mp_obj_t espnow_del_peer(mp_obj_t self, mp_obj_t mac_obj) {
+    int i = peer_index(mac_arg(mac_obj));
+    if (i < 0) {
+        mp_raise_msg(&mp_type_OSError, MP_ERROR_TEXT("ESP_ERR_ESPNOW_NOT_FOUND"));
+    }
+    memmove(peers[i], peers[i + 1], (size_t)(--n_peers - i) * 6);
+    return mp_const_none;
+}
+
+// send(mac, msg[, sync]) or send(msg) to every peer: True if broadcast or every peer acknowledged.
+// shortcut: send never blocks for the ACK; the frame and its ACK still occupy the channel.
+static mp_obj_t espnow_send(size_t n_args, const mp_obj_t *args) {
+    if (!(wlan_on && espnow_on)) {
+        mp_raise_msg(&mp_type_OSError, MP_ERROR_TEXT("ESP_ERR_ESPNOW_NOT_INIT"));
+    }
+    mp_obj_t msg = n_args == 2 ? args[1] : args[2];
+    mp_buffer_info_t b;
+    mp_get_buffer_raise(msg, &b, MP_BUFFER_READ);
+    if (b.len > ESPNOW_MAX_DATA) {
+        mp_raise_ValueError(MP_ERROR_TEXT("msg too long"));
+    }
+    if (n_args == 2 || args[1] == mp_const_none) {
+        bool all = true;
+        for (int i = 0; i < n_peers; ++i) {
+            all &= hal_radio_send(peers[i], b.buf, b.len) != 0;
+        }
+        return mp_obj_new_bool(all);
+    }
+    const uint8_t *mac = mac_arg(args[1]);
+    if (peer_index(mac) < 0) {
+        mp_raise_msg(&mp_type_OSError, MP_ERROR_TEXT("ESP_ERR_ESPNOW_NOT_FOUND"));
+    }
+    return mp_obj_new_bool(hal_radio_send(mac, b.buf, b.len) != 0);
+}
+
+// recv([timeout_ms]) -> [mac, msg], or [None, None] on timeout (default 300 s, < 0: forever).
+static mp_obj_t espnow_recv(size_t n_args, const mp_obj_t *args) {
+    mp_int_t timeout_ms = n_args > 1 && args[1] != mp_const_none ? mp_obj_get_int(args[1]) : 300000;
+    int64_t start = hal_micros();
+    mp_obj_t pair[2] = { mp_const_none, mp_const_none };
+    while (hal_radio_available() < 0) {
+        int64_t left = (int64_t)timeout_ms * 1000 - (hal_micros() - start);
+        if (timeout_ms >= 0 && left <= 0) {
+            return mp_obj_new_list(2, pair);
+        }
+        hal_delay_us(timeout_ms < 0 || left > RECV_POLL_US ? RECV_POLL_US : left);
+    }
+    uint8_t frame[6 + ESPNOW_MAX_DATA];
+    int32_t n = hal_radio_recv(frame, sizeof frame);
+    pair[0] = mp_obj_new_bytes(frame, 6);
+    pair[1] = mp_obj_new_bytes(frame + 6, n);
+    return mp_obj_new_list(2, pair);
+}
+static mp_obj_t espnow_any(mp_obj_t self) {
+    return mp_obj_new_bool(hal_radio_available() >= 0);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(espnow_active_obj, 1, 2, espnow_active);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(espnow_add_peer_obj, 2, 2, espnow_add_peer);
+static MP_DEFINE_CONST_FUN_OBJ_2(espnow_del_peer_obj, espnow_del_peer);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(espnow_send_obj, 2, 4, espnow_send);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(espnow_recv_obj, 1, 2, espnow_recv);
+static MP_DEFINE_CONST_FUN_OBJ_1(espnow_any_obj, espnow_any);
+static const mp_rom_map_elem_t espnow_locals_table[] = {
+    { MP_ROM_QSTR(MP_QSTR_active), MP_ROM_PTR(&espnow_active_obj) },
+    { MP_ROM_QSTR(MP_QSTR_add_peer), MP_ROM_PTR(&espnow_add_peer_obj) },
+    { MP_ROM_QSTR(MP_QSTR_del_peer), MP_ROM_PTR(&espnow_del_peer_obj) },
+    { MP_ROM_QSTR(MP_QSTR_send), MP_ROM_PTR(&espnow_send_obj) },
+    { MP_ROM_QSTR(MP_QSTR_recv), MP_ROM_PTR(&espnow_recv_obj) },
+    { MP_ROM_QSTR(MP_QSTR_irecv), MP_ROM_PTR(&espnow_recv_obj) },
+    { MP_ROM_QSTR(MP_QSTR_any), MP_ROM_PTR(&espnow_any_obj) },
+};
+static MP_DEFINE_CONST_DICT(espnow_locals, espnow_locals_table);
+static MP_DEFINE_CONST_OBJ_TYPE(espnow_type, MP_QSTR_ESPNow, MP_TYPE_FLAG_NONE, make_new, espnow_make_new, locals_dict, &espnow_locals);
+
+static const mp_rom_map_elem_t espnow_globals_table[] = {
+    { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_espnow) },
+    { MP_ROM_QSTR(MP_QSTR_ESPNow), MP_ROM_PTR(&espnow_type) },
+    { MP_ROM_QSTR(MP_QSTR_MAX_DATA_LEN), MP_ROM_INT(ESPNOW_MAX_DATA) },
+};
+static MP_DEFINE_CONST_DICT(espnow_globals, espnow_globals_table);
+const mp_obj_module_t lt_espnow_module = { .base = { &mp_type_module }, .globals = (mp_obj_dict_t *)&espnow_globals };
+MP_REGISTER_MODULE(MP_QSTR_espnow, lt_espnow_module);

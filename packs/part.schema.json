@@ -85,6 +85,10 @@
           "type": "number",
           "format": "double"
         },
+        "radio": {
+          "description": "2.4 GHz radio for ESP-NOW.",
+          "type": "boolean"
+        },
         "rails": {
           "type": "array",
           "items": {

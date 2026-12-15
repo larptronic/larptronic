@@ -818,6 +818,15 @@ Deviations: fixed 25 °C ambient; constant battery OCV, no cutoff voltage or Peu
 
 Deviations: dropped instead of garbled bytes on errors; writes never block (no TX buffer limit or `flush` timing); one RX buffer size for all boards; MicroPython `tx=`/`rx=` pin remapping ignored; port 0 output reaches the monitor even before `begin`, but the pins only after it; `print()` on the ESP32 does not start UART 0, so it reaches the monitor only.
 
+**ESP-NOW** done:
+- Boards with `board.radio` (ESP32) get a stable MAC (Espressif OUI + FNV-1a of the part id, reported in `RunReport.radios` and the inspector). HAL imports `radio_mac/active/send/available/recv`; the host writes MAC and frames into firmware memory (`FastBoard::write_memory`).
+- Radio medium (§4.6): one shared channel at 802.11b 1 Mbps; a frame takes 192 µs + 8 µs per byte (payload + 43 bytes of headers), unicast also holds the channel for SIFS + ACK; frames reach the receive queue 50 µs after their end. The medium is serialised (perfect CSMA), so runs stay deterministic.
+- MicroPython: `network.WLAN` (`active`, `config('mac')`, keyword settings ignored) and `espnow.ESPNow` (`active`, `add_peer`/`del_peer`, `send(mac, msg)`/`send(msg)`, `recv([timeout_ms])`, `irecv`, `any`) with the ESP-IDF error names (`ESP_ERR_ESPNOW_NOT_FOUND`, `_EXIST`, `_FULL`, `_NOT_INIT`); 250-byte payloads, 20 peers.
+- Checks: `ESPNOW_NOT_DELIVERED` (unicast to a MAC no board has, or to a board with ESP-NOW off), `ESPNOW_RX_OVERFLOW` (526-byte receive buffer), `NO_RADIO`.
+- Example `espnow-remote` (a button on one ESP32 broadcasts, the other lights an LED and acknowledges by unicast) is in the acceptance, determinism and e2e suites.
+
+Deviations: no range, interference, loss or channel model (the §4.6 seeded loss model is not built yet); `send` returns at once instead of waiting for the ACK; `recv` polls every 250 µs; no encryption (LMK/PMK), RSSI or `irecv` buffer reuse; Wi-Fi itself (association, IP) is not modelled.
+
 Not started in M0: toolchain download on demand (desktop uses the system clang).
 
 Performance budgets measurable in M0 are gated in CI (`scripts/perf.mjs`): Uno fast-mode RTF on a CPU-bound sketch (`bench/uno-busy`: ~46× native, ~15× wasm under Node), edit → diagnostics on a 200-part circuit (~24 ms p95), LED fault reported at once, core wasm 0.3 MB brotli. Reaching the RTF budget needed a cache of solved circuits per pin-drive state (re-solving on every `digitalWrite` gave 3.5×). Sketch builds compile and link in separate clang calls, so a `wasm-opt` in PATH no longer changes the firmware.
