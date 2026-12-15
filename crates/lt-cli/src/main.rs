@@ -150,6 +150,22 @@ fn run_cmd(args: &[String]) -> Result<(), String> {
     for (led, ma) in &report.leds_ma {
         println!("led {led}: {ma} mA");
     }
+    for (id, v) in &report.probes {
+        println!("probe {id}: {v} V");
+    }
+    for s in &report.supplies {
+        let life = s
+            .life_h
+            .map(|h| format!(", avg {} mA, life {h} h", s.avg_ma.unwrap_or(0.0)));
+        println!(
+            "supply {}: {} V, {} mA of {} mA{}",
+            s.id,
+            s.v,
+            s.i_ma,
+            s.i_max_ma,
+            life.unwrap_or_default()
+        );
+    }
     println!(
         "virtual {:.1} ms, wall {:.1} ms, RTF {:.1}x, {} events, trace {}",
         report.t_ms,

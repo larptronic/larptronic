@@ -20,6 +20,14 @@ export interface Project {
   name: string;
   parts: Part[];
   wires: Wire[];
+  probes?: Probe[];
+}
+
+/** Voltmeter: endpoint `a` relative to `b` (ground when absent). */
+export interface Probe {
+  id: string;
+  a: string;
+  b?: string;
 }
 
 export type Command =
@@ -27,6 +35,8 @@ export type Command =
   | { cmd: 'removePart'; id: string }
   | { cmd: 'addWire'; wire: Wire }
   | { cmd: 'removeWire'; id: string }
+  | { cmd: 'addProbe'; probe: Probe }
+  | { cmd: 'removeProbe'; id: string }
   | { cmd: 'setParam'; part: string; key: string; value: number | null }
   | { cmd: 'movePart'; id: string; x: number; y: number }
   | { cmd: 'batch'; cmds: Command[] };
@@ -48,6 +58,21 @@ export interface RunReport {
   serial: Record<string, string>;
   diagnostics: Diagnostic[];
   leds_ma: Record<string, number>;
+  probes: Record<string, number>;
+  supplies: Supply[];
+  op: { nets: { pins: string[]; v: number }[]; parts: { id: string; i_ma: number; p_mw: number; tj_c?: number }[] };
+}
+
+/** Board rail (`uno.5V`) or battery; batteries add the integrals and the life they imply. */
+export interface Supply {
+  id: string;
+  v: number;
+  i_ma: number;
+  i_max_ma: number;
+  avg_ma?: number;
+  charge_mah?: number;
+  energy_mwh?: number;
+  life_h?: number;
 }
 
 /** Fast-mode firmware: a compiled sketch, or the MicroPython interpreter plus `main.py`. */

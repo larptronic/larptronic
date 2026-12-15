@@ -46,6 +46,10 @@
     "visual": {
       "layout": "to92-ebc"
     },
+    "thermal": {
+      "rth_ja": 200,
+      "tj_max": 150
+    },
     "mpn": [
       "2N3904"
     ]
@@ -96,6 +100,10 @@
     },
     "visual": {
       "layout": "to92-ebc"
+    },
+    "thermal": {
+      "rth_ja": 200,
+      "tj_max": 150
     },
     "mpn": [
       "PN2222A"
@@ -148,6 +156,10 @@
     "visual": {
       "layout": "to92-cbe"
     },
+    "thermal": {
+      "rth_ja": 250,
+      "tj_max": 150
+    },
     "mpn": [
       "BC547B"
     ]
@@ -198,6 +210,10 @@
     },
     "visual": {
       "layout": "to92-ebc"
+    },
+    "thermal": {
+      "rth_ja": 200,
+      "tj_max": 150
     },
     "mpn": [
       "2N3906"
@@ -250,6 +266,10 @@
     "visual": {
       "layout": "to92-cbe"
     },
+    "thermal": {
+      "rth_ja": 250,
+      "tj_max": 150
+    },
     "mpn": [
       "BC557B"
     ]
@@ -300,6 +320,10 @@
     },
     "visual": {
       "layout": "to92-sgd"
+    },
+    "thermal": {
+      "rth_ja": 312.5,
+      "tj_max": 150
     },
     "mpn": [
       "2N7000"
@@ -352,6 +376,10 @@
     "visual": {
       "layout": "to220-gds"
     },
+    "thermal": {
+      "rth_ja": 62,
+      "tj_max": 175
+    },
     "mpn": [
       "IRLZ44N"
     ]
@@ -403,6 +431,10 @@
     "visual": {
       "layout": "to220-gds"
     },
+    "thermal": {
+      "rth_ja": 62,
+      "tj_max": 175
+    },
     "mpn": [
       "IRF520"
     ]
@@ -453,6 +485,10 @@
     },
     "visual": {
       "layout": "to220-gds"
+    },
+    "thermal": {
+      "rth_ja": 62,
+      "tj_max": 175
     },
     "mpn": [
       "IRF9540N"

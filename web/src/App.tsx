@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Analysis } from './Analysis';
 import { createBackend, type SimBackend } from './backend/api';
 import type { Command, Firmware, Project, RunReport } from './backend/types';
 import { isBoard, isPython, modelOf, partDef, PARTS, sketchFile } from './library';
@@ -69,7 +70,7 @@ export function App() {
   const [running, setRunning] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [selected, setSelected] = useState<string | null>(null);
-  const [tab, setTab] = useState<'serial' | 'sketch'>('serial');
+  const [tab, setTab] = useState<'serial' | 'sketch' | 'analysis'>('serial');
   const [error, setError] = useState('');
   const runningRef = useRef(running);
   runningRef.current = running;
@@ -360,8 +361,11 @@ export function App() {
             <div className="tabs">
               <button className={tab === 'serial' ? 'on' : ''} onClick={() => setTab('serial')}>Serial monitor</button>
               <button className={tab === 'sketch' ? 'on' : ''} onClick={() => setTab('sketch')}>Sketch</button>
+              <button className={tab === 'analysis' ? 'on' : ''} onClick={() => setTab('analysis')}>Analysis</button>
             </div>
-            {tab === 'sketch' && (backend?.compile || pythonProject(project)) ? (
+            {tab === 'analysis' ? (
+              project && <Analysis project={project} report={report} exec={exec} />
+            ) : tab === 'sketch' && (backend?.compile || pythonProject(project)) ? (
               <>
                 <textarea className="code" spellCheck={false} value={sketch} onChange={(e) => setSketch(e.target.value)} aria-label="Sketch source" />
                 <button onClick={build} disabled={building}>{building ? 'Building…' : pythonProject(project) ? 'Run script' : 'Build & run'}</button>

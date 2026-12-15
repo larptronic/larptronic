@@ -64,6 +64,57 @@ pub struct RunReport {
     pub diagnostics: Vec<Diagnostic>,
     /// Average LED current in mA at the end of the run (PWM-weighted).
     pub leds_ma: BTreeMap<String, f64>,
+    /// Probe id → volts.
+    pub probes: BTreeMap<String, f64>,
+    /// Board rails and batteries.
+    pub supplies: Vec<Supply>,
+    pub op: OpPoint,
+}
+
+/// Operating point at the end of the run: what a multimeter would read (PWM-weighted).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct OpPoint {
+    pub nets: Vec<NetOp>,
+    pub parts: Vec<PartOp>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NetOp {
+    /// Endpoints joined in this net, `part.pin`.
+    pub pins: Vec<String>,
+    pub v: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PartOp {
+    pub id: String,
+    /// Main branch current: body, collector or drain.
+    pub i_ma: f64,
+    /// Power dissipated in the part.
+    pub p_mw: f64,
+    /// Junction temperature at 25 °C ambient, for parts with a thermal model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tj_c: Option<f64>,
+}
+
+/// A board rail (`uno.5V`) or a battery (part id).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Supply {
+    pub id: String,
+    /// Terminal voltage and current delivered now.
+    pub v: f64,
+    pub i_ma: f64,
+    /// Continuous rating.
+    pub i_max_ma: f64,
+    /// Batteries: average over the run, charge and energy drawn, and the life they imply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avg_ma: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub charge_mah: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub energy_mwh: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub life_h: Option<f64>,
 }
 
 /// Fast-mode firmware for one board: a compiled sketch, or an interpreter (MicroPython)
@@ -84,6 +135,8 @@ impl From<Vec<u8>> for Firmware {
 #[derive(Clone, Copy, PartialEq)]
 enum Role {
     Body,
+    /// Board rail `n` of the part's board model.
+    Supply(usize),
     Pin(usize, usize),
     Rail,
 }
@@ -124,6 +177,8 @@ pub struct Simulator {
     solved: Option<Solved>,
     /// Solved circuits by pin-drive state: firmware toggling pins revisits a few states.
     cache: BTreeMap<Vec<Drive>, Solved>,
+    /// Battery part index → (charge in A·s, energy in J) drawn so far.
+    drawn: BTreeMap<usize, (f64, f64)>,
     diagnostics: Vec<Diagnostic>,
     seen: BTreeSet<(String, String)>,
 }
@@ -194,6 +249,7 @@ impl Simulator {
             serial: BTreeMap::new(),
             solved: None,
             cache: BTreeMap::new(),
+            drawn: BTreeMap::new(),
             diagnostics: vec![],
             seen: BTreeSet::new(),
         })
@@ -240,15 +296,15 @@ impl Simulator {
             let stim_t = self.stimuli.get(self.next_stim).map(|(t, _)| *t);
             match (stim_t, board_next) {
                 (Some(ts), bn) if ts <= t_end && bn.is_none_or(|(tb, _)| ts <= tb) => {
-                    self.now = self.now.max(ts);
+                    self.advance(ts);
                     self.apply_stimulus();
                 }
                 (_, Some((tb, i))) if tb <= t_end => {
-                    self.now = self.now.max(tb);
+                    self.advance(tb);
                     self.service(i);
                 }
                 _ => {
-                    self.now = self.now.max(t_end);
+                    self.advance(t_end);
                     break;
                 }
             }
@@ -293,6 +349,173 @@ impl Simulator {
                 .collect(),
             diagnostics,
             leds_ma,
+            probes: self.probes(),
+            supplies: self.supplies(),
+            op: self.operating_point(),
+        }
+    }
+
+    /// Moves virtual time to `t`, integrating battery charge and energy over the elapsed
+    /// interval: currents are constant between solves, so this is exact for our event model.
+    fn advance(&mut self, t: SimTime) {
+        let batteries: Vec<usize> = (0..self.project.parts.len())
+            .filter(|&i| parts::model(&self.project.parts[i].kind) == "battery")
+            .collect();
+        if t > self.now && !batteries.is_empty() {
+            self.ensure_solved();
+            let dt = (t - self.now) as f64 / (PS_PER_MS as f64 * 1e3);
+            for idx in batteries {
+                let (i, p) = self.battery_now(idx);
+                let e = self.drawn.entry(idx).or_default();
+                e.0 += i * dt;
+                e.1 += p * dt;
+            }
+        }
+        self.now = self.now.max(t);
+    }
+
+    /// PWM-weighted value of `f` over the current solution.
+    fn avg(&self, f: impl Fn(&Solution) -> f64) -> f64 {
+        let s = self.solved.as_ref().expect("solved");
+        match &s.off {
+            Some(off) => {
+                let d = self.pwm_duty();
+                d * f(&s.on) + (1.0 - d) * f(off)
+            }
+            None => f(&s.on),
+        }
+    }
+
+    /// Elements of part `idx` with their roles.
+    fn elements_of(&self, idx: usize) -> Vec<(Element, Role)> {
+        let s = self.solved.as_ref().expect("solved");
+        s.circuit
+            .elements
+            .iter()
+            .zip(&s.tags)
+            .filter(|(_, t)| t.part == idx)
+            .map(|(e, t)| (e.clone(), t.role))
+            .collect()
+    }
+
+    /// Battery current (A, out of `+`) and power delivered at its terminals (W).
+    fn battery_now(&self, idx: usize) -> (f64, f64) {
+        let Some((e @ Element::Source { pos, neg, .. }, _)) =
+            self.elements_of(idx).into_iter().next()
+        else {
+            return (0.0, 0.0);
+        };
+        let i = self.avg(|s| s.current(&e));
+        let p = self.avg(|s| s.current(&e) * (s.v[pos] - s.v[neg]));
+        (i, p)
+    }
+
+    fn net_v(&self, ep: &str) -> f64 {
+        self.pin_node.get(ep).map_or(0.0, |&n| self.avg(|s| s.v[n]))
+    }
+
+    fn probes(&mut self) -> BTreeMap<String, f64> {
+        self.ensure_solved();
+        let probes = self.project.probes.clone();
+        probes
+            .iter()
+            .map(|p| {
+                let b = p.b.as_deref().map_or(0.0, |b| self.net_v(b));
+                (p.id.clone(), round_to(self.net_v(&p.a) - b, 4))
+            })
+            .collect()
+    }
+
+    fn supplies(&mut self) -> Vec<Supply> {
+        self.ensure_solved();
+        let mut out = vec![];
+        let hours = self.now as f64 / (PS_PER_MS as f64 * 3.6e6);
+        for (idx, part) in self.project.parts.iter().enumerate() {
+            let rails = parts::board(&part.kind).map_or(&[][..], |m| &m.rails);
+            for (e, role) in self.elements_of(idx) {
+                if let (Role::Supply(n), Element::Source { pos, .. }) = (role, &e) {
+                    out.push(Supply {
+                        id: format!("{}.{}", part.id, rails[n].pin),
+                        v: round_to(self.avg(|s| s.v[*pos]), 4),
+                        i_ma: round_to(self.avg(|s| s.current(&e)) * 1e3, 3),
+                        i_max_ma: rails[n].i_max * 1e3,
+                        avg_ma: None,
+                        charge_mah: None,
+                        energy_mwh: None,
+                        life_h: None,
+                    });
+                }
+            }
+            if parts::model(&part.kind) == "battery" {
+                let (i, p) = self.battery_now(idx);
+                let (q, w) = self.drawn.get(&idx).copied().unwrap_or_default();
+                let charge_mah = q / 3.6;
+                let avg_ma = if hours > 0.0 {
+                    charge_mah / hours
+                } else {
+                    i * 1e3
+                };
+                let capacity = self.param(idx, "capacity_mah");
+                out.push(Supply {
+                    id: part.id.clone(),
+                    v: round_to(
+                        if i.abs() > 0.0 {
+                            p / i
+                        } else {
+                            self.param(idx, "v")
+                        },
+                        4,
+                    ),
+                    i_ma: round_to(i * 1e3, 3),
+                    i_max_ma: self.param(idx, "i_max") * 1e3,
+                    avg_ma: Some(round_to(avg_ma, 3)),
+                    charge_mah: Some(round_to(charge_mah, 6)),
+                    energy_mwh: Some(round_to(w / 3.6, 6)),
+                    // shortcut: constant OCV and full rated capacity, no cutoff voltage or Peukert;
+                    // add the OCV(SoC) curve when batteries discharge in the simulation.
+                    life_h: (avg_ma >= MIN_LIFE_MA).then(|| round_to(capacity / avg_ma, 2)),
+                });
+            }
+        }
+        out
+    }
+
+    fn operating_point(&mut self) -> OpPoint {
+        self.ensure_solved();
+        let mut by_node: BTreeMap<Node, Vec<String>> = BTreeMap::new();
+        for (pin, &n) in &self.pin_node {
+            by_node.entry(n).or_default().push(pin.clone());
+        }
+        let nets = by_node
+            .into_iter()
+            .filter(|(_, pins)| pins.len() > 1) // a lone pin is unconnected: nothing to measure
+            .map(|(n, pins)| NetOp {
+                pins,
+                v: round_to(self.avg(|s| s.v[n]), 4),
+            })
+            .collect();
+        let mut parts_op = vec![];
+        for (idx, part) in self.project.parts.iter().enumerate() {
+            if parts::board(&part.kind).is_some() {
+                continue; // boards are reported as supplies
+            }
+            let els = self.elements_of(idx);
+            let main = els.iter().find(|(_, r)| *r == Role::Body);
+            let i = main.map_or(0.0, |(e, _)| self.avg(|s| s.current(e)));
+            let p: f64 = els.iter().map(|(e, _)| self.avg(|s| s.power(e))).sum();
+            let tj = parts::def(&part.kind)
+                .and_then(|d| d.thermal.as_ref())
+                .map(|t| round_to(AMBIENT_C + p * t.rth_ja, 1));
+            parts_op.push(PartOp {
+                id: part.id.clone(),
+                i_ma: round_to(i.abs() * 1e3, 3),
+                p_mw: round_to(p * 1e3, 3),
+                tj_c: tj,
+            });
+        }
+        OpPoint {
+            nets,
+            parts: parts_op,
         }
     }
 
@@ -561,14 +784,14 @@ impl Simulator {
             match parts::model(&part.kind) {
                 "mcu" => {
                     let model = parts::board(&part.kind).expect("board");
-                    for rail in &model.rails {
+                    for (n, rail) in model.rails.iter().enumerate() {
                         let el = Element::Source {
                             pos: node(id, &rail.pin),
                             neg: 0,
                             v: rail.v,
                             r: rail.r,
                         };
-                        push(&mut c, el, idx, Role::Rail);
+                        push(&mut c, el, idx, Role::Supply(n));
                     }
                     if let Some(led_pin) = &model.led {
                         // On-board LED through 1 kΩ.
@@ -937,21 +1160,35 @@ impl Simulator {
                         );
                     }
                 }
-                (Role::Rail, Element::Source { .. })
-                    if parts::board(&part.kind).is_some_and(|m| i.abs() > m.i_rail_short) =>
-                {
-                    self.diag(
-                        "SHORT_CIRCUIT",
-                        Severity::Error,
-                        &part.id.clone(),
-                        format!("supply rail delivers {:.1} A: short circuit", i.abs()),
-                    );
+                (Role::Supply(n), _) => {
+                    let m = parts::board(&part.kind).expect("board");
+                    let rail = &m.rails[n];
+                    if i.abs() > m.i_rail_short {
+                        self.diag(
+                            "SHORT_CIRCUIT",
+                            Severity::Error,
+                            &id,
+                            format!("supply rail delivers {:.1} A: short circuit", i.abs()),
+                        );
+                    } else if i.abs() > rail.i_max {
+                        self.diag(
+                            "RAIL_OVERLOAD",
+                            Severity::Warning,
+                            &format!("{id}.{}", rail.pin),
+                            format!(
+                                "{} rail supplies {:.0} mA, rated {:.0} mA",
+                                rail.pin,
+                                i.abs() * 1e3,
+                                rail.i_max * 1e3
+                            ),
+                        );
+                    }
                 }
                 _ => {}
             }
         }
         for (idx, p) in power {
-            let part = &self.project.parts[idx];
+            let part = self.project.parts[idx].clone();
             let has_rating =
                 parts::def(&part.kind).is_some_and(|d| d.model.params.contains_key("p_max"));
             let max = self.param(idx, "p_max");
@@ -959,9 +1196,23 @@ impl Simulator {
                 self.diag(
                     "PART_OVERPOWER",
                     Severity::Error,
-                    &part.id.clone(),
+                    &part.id,
                     format!("dissipates {p:.2} W, rated {max:.2} W"),
                 );
+            }
+            if let Some(t) = parts::def(&part.kind).and_then(|d| d.thermal.as_ref()) {
+                let tj = AMBIENT_C + p * t.rth_ja;
+                if tj > 0.8 * t.tj_max {
+                    self.diag(
+                        "TEMPERATURE_HIGH",
+                        Severity::Warning,
+                        &part.id,
+                        format!(
+                            "junction at {tj:.0} °C, max {:.0} °C (25 °C ambient, free air)",
+                            t.tj_max
+                        ),
+                    );
+                }
             }
         }
     }
@@ -979,12 +1230,24 @@ impl Simulator {
     }
 }
 
+/// Below 1 µA the average is solver leakage (GMIN), not a load: no life estimate.
+const MIN_LIFE_MA: f64 = 1e-3;
+
+/// shortcut: fixed ambient; becomes a project setting with the thermal panel.
+const AMBIENT_C: f64 = 25.0;
+
+/// `x` rounded to `decimals` places (dividing by an exact power of ten keeps 3.3 as 3.3).
+fn round_to(x: f64, decimals: i32) -> f64 {
+    let k = libm::pow(10.0, decimals as f64);
+    libm::round(x * k) / k
+}
+
 /// Shockley parameters reproducing `vf` at `if_ref`.
 fn led_model(vf: f64, if_ref: f64, n: f64) -> (f64, f64) {
     (if_ref / exp(vf / (n * VT)), n)
 }
 
-/// Union-find over pins: wires join pins, every board GND pin is ground (node 0).
+/// Union-find over pins: wires join pins, every board GND pin (else a battery `-`) is ground (node 0).
 fn build_nets(project: &Project) -> (BTreeMap<String, Node>, usize) {
     let mut names = vec![];
     let mut index = BTreeMap::new();
@@ -1013,12 +1276,23 @@ fn build_nets(project: &Project) -> (BTreeMap<String, Node>, usize) {
     for w in &project.wires {
         union(&mut parent, index[&w.a], index[&w.b]);
     }
-    let grounds: Vec<usize> = project
+    let mut grounds: Vec<usize> = project
         .parts
         .iter()
         .filter(|p| parts::board(&p.kind).is_some())
         .map(|p| index[&format!("{}.GND", p.id)])
         .collect();
+    // Without a board the first battery's negative terminal is the reference: a circuit held
+    // only by GMIN is too ill-conditioned for Newton to converge.
+    if let (true, Some(bat)) = (
+        grounds.is_empty(),
+        project
+            .parts
+            .iter()
+            .find(|p| parts::model(&p.kind) == "battery"),
+    ) {
+        grounds.push(index[&format!("{}.-", bat.id)]);
+    }
     for g in grounds.windows(2) {
         union(&mut parent, g[0], g[1]);
     }
@@ -1199,6 +1473,21 @@ mod tests {
                 hot,
                 "{kind}: {c:?}"
             );
+            assert_eq!(
+                c.contains(&"TEMPERATURE_HIGH".to_string()),
+                hot,
+                "{kind}: {c:?}"
+            );
+            let tj = sim
+                .report()
+                .op
+                .parts
+                .iter()
+                .find(|p| p.id == "m")
+                .unwrap()
+                .tj_c
+                .unwrap();
+            assert_eq!(tj > 140.0, hot, "{kind}: Tj {tj}");
         }
     }
 
@@ -1295,5 +1584,117 @@ mod tests {
         .unwrap();
         let dark = volts(&mut sim, "rd.1");
         assert!(bright > 2.5 && dark < 1.0, "bright {bright} dark {dark}");
+    }
+
+    fn set(sim: &mut Simulator, part: &str, key: &str, value: f64) {
+        sim.inject(
+            part,
+            Action::Set {
+                key: key.into(),
+                value,
+            },
+        )
+        .unwrap();
+    }
+
+    fn supply(sim: &mut Simulator, id: &str) -> Supply {
+        sim.report()
+            .supplies
+            .into_iter()
+            .find(|s| s.id == id)
+            .unwrap()
+    }
+
+    #[test]
+    fn battery_life_matches_hand_calculation() {
+        let within = |got: f64, hand: f64| (got / hand - 1.0).abs() < 0.10;
+        // 9 V (r_int 1.7 Ω) into 1 kΩ: 8.985 mA → 550 mAh / 8.985 mA = 61.2 h.
+        let mut sim = bench(
+            &[("bat", "core/battery-9v"), ("r", "resistor")],
+            &[("bat.+", "r.1"), ("r.2", "bat.-")],
+        );
+        set(&mut sim, "r", "ohms", 1000.0);
+        sim.run_until(1000 * PS_PER_MS);
+        let b = supply(&mut sim, "bat");
+        assert!(
+            within(b.life_h.unwrap(), 550.0 / (9.0 / 1001.7 * 1e3)),
+            "{b:?}"
+        );
+        assert!(within(b.charge_mah.unwrap(), 8.985 / 3600.0), "{b:?}");
+        // 2×AA, 100 Ω and a red LED at its nominal 2.0 V: (3 − 2) / 105.3 Ω = 9.50 mA → 263 h.
+        let mut sim = bench(
+            &[
+                ("bat", "core/battery-2xaa"),
+                ("r", "resistor"),
+                ("l", "led"),
+            ],
+            &[("bat.+", "r.1"), ("r.2", "l.A"), ("l.K", "bat.-")],
+        );
+        set(&mut sim, "r", "ohms", 100.0);
+        sim.run_until(1000 * PS_PER_MS);
+        let life = supply(&mut sim, "bat").life_h.unwrap();
+        assert!(within(life, 2500.0 / 9.497), "{life} h");
+        // 4×AA into 1 kΩ through a switch closed for half the time: average 3.0 mA → 834 h.
+        let mut sim = bench(
+            &[
+                ("bat", "core/battery-4xaa"),
+                ("r", "resistor"),
+                ("sw", "core/switch-toggle-spst"),
+            ],
+            &[("bat.+", "sw.1"), ("sw.2", "r.1"), ("r.2", "bat.-")],
+        );
+        set(&mut sim, "r", "ohms", 1000.0);
+        set(&mut sim, "sw", "on", 1.0);
+        sim.run_until(1000 * PS_PER_MS);
+        set(&mut sim, "sw", "on", 0.0);
+        sim.run_until(2000 * PS_PER_MS);
+        let b = supply(&mut sim, "bat");
+        assert_eq!(b.i_ma, 0.0);
+        assert!(within(b.avg_ma.unwrap(), 6.0 / 1000.6 * 1e3 / 2.0), "{b:?}");
+        assert!(within(b.life_h.unwrap(), 2500.0 / 2.998), "{b:?}");
+        // No load: only solver leakage flows, so there is no life to estimate.
+        let mut sim = bench(&[("bat", "core/battery-aa")], &[]);
+        sim.run_until(1000 * PS_PER_MS);
+        assert_eq!(supply(&mut sim, "bat").life_h, None);
+    }
+
+    #[test]
+    fn operating_point_probes_and_rail_budget() {
+        let project = Project::from_json(
+            r#"{"format":1,"name":"t","parts":[{"id":"uno","kind":"uno"},
+            {"id":"r1","kind":"resistor","params":{"ohms":1000}},{"id":"r2","kind":"resistor","params":{"ohms":1000}},
+            {"id":"load","kind":"core/resistor-1w","params":{"ohms":10}}],
+            "wires":[{"id":"1","a":"uno.5V","b":"r1.1"},{"id":"2","a":"r1.2","b":"r2.1"},{"id":"3","a":"r2.2","b":"uno.GND"},
+                     {"id":"4","a":"uno.3V3","b":"load.1"},{"id":"5","a":"load.2","b":"uno.GND"}],
+            "probes":[{"id":"mid","a":"r1.2"},{"id":"across","a":"r1.1","b":"r1.2"}]}"#,
+        )
+        .unwrap();
+        let mut sim = Simulator::new(project, &BTreeMap::new(), vec![]).unwrap();
+        let r = sim.report();
+        assert!(
+            (r.probes["mid"] - 2.5).abs() < 0.01 && (r.probes["across"] - 2.5).abs() < 0.01,
+            "{:?}",
+            r.probes
+        );
+        let mid =
+            r.op.nets
+                .iter()
+                .find(|n| n.pins.contains(&"r2.1".to_string()))
+                .unwrap();
+        assert!(mid.pins.contains(&"r1.2".to_string()) && (mid.v - 2.5).abs() < 0.01);
+        let r1 = r.op.parts.iter().find(|p| p.id == "r1").unwrap();
+        assert!(
+            (r1.i_ma - 2.5).abs() < 0.01 && (r1.p_mw - 6.25).abs() < 0.05,
+            "{r1:?}"
+        );
+        // 3.3 V into 10 Ω through the regulator's 0.5 Ω: ~314 mA on a 150 mA rail.
+        let rail = r.supplies.iter().find(|s| s.id == "uno.3V3").unwrap();
+        assert!(rail.i_ma > 300.0 && rail.i_max_ma == 150.0, "{rail:?}");
+        let overload = r
+            .diagnostics
+            .iter()
+            .find(|d| d.code == "RAIL_OVERLOAD")
+            .unwrap();
+        assert_eq!(overload.entity, "uno.3V3");
     }
 }

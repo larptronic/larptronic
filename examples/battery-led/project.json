@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "name": "battery-led",
+  "parts": [
+    { "id": "bat", "kind": "core/battery-2xaa", "x": 0.0, "y": 120.0 },
+    { "id": "sw", "kind": "core/switch-toggle-spst", "x": 120.0, "y": 40.0 },
+    { "id": "r1", "kind": "core/resistor-0w25", "params": { "ohms": 100.0 }, "x": 220.0, "y": 40.0 },
+    { "id": "led1", "kind": "core/led-5mm-red", "x": 330.0, "y": 60.0 }
+  ],
+  "wires": [
+    { "id": "w1", "a": "bat.+", "b": "sw.1" },
+    { "id": "w2", "a": "sw.2", "b": "r1.1" },
+    { "id": "w3", "a": "r1.2", "b": "led1.A" },
+    { "id": "w4", "a": "led1.K", "b": "bat.-" }
+  ],
+  "probes": [
+    { "id": "vled", "a": "led1.A", "b": "led1.K" }
+  ]
+}

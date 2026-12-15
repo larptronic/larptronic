@@ -259,6 +259,17 @@
           "format": "uint32",
           "minimum": 0
         },
+        "thermal": {
+          "description": "Junction-to-ambient thermal model, for parts that can overheat.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Thermal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "version": {
           "type": "string"
         },
@@ -312,6 +323,11 @@
     "Rail": {
       "type": "object",
       "properties": {
+        "i_max": {
+          "description": "Continuous current the supply can deliver (A): USB fuse, regulator rating.",
+          "type": "number",
+          "format": "double"
+        },
         "pin": {
           "type": "string"
         },
@@ -329,7 +345,29 @@
       "required": [
         "pin",
         "v",
-        "r"
+        "r",
+        "i_max"
+      ]
+    },
+    "Thermal": {
+      "description": "`T_j = T_a + P·rth_ja`, free air (no heatsink).",
+      "type": "object",
+      "properties": {
+        "rth_ja": {
+          "description": "Junction-to-ambient thermal resistance (°C/W).",
+          "type": "number",
+          "format": "double"
+        },
+        "tj_max": {
+          "description": "Maximum junction temperature (°C).",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "rth_ja",
+        "tj_max"
       ]
     },
     "Visual": {

@@ -79,6 +79,31 @@ fn night_light_switches_led_through_transistor() {
 }
 
 #[test]
+fn battery_life_from_a_switched_led() {
+    // On for 1 s of 2: average half of (3 V − ~1.96 V) / 105.3 Ω ≈ 4.9 mA → 2500 mAh lasts ~510 h.
+    let r = run("battery-led", "2s");
+    let bat = r["supplies"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == "bat")
+        .unwrap();
+    let (avg, life) = (
+        bat["avg_ma"].as_f64().unwrap(),
+        bat["life_h"].as_f64().unwrap(),
+    );
+    assert!(
+        (4.5..5.3).contains(&avg) && (470.0..560.0).contains(&life),
+        "{bat}"
+    );
+    assert_eq!(bat["i_ma"], 0.0, "switched off at the end");
+    let on = run("battery-led", "500ms");
+    let vled = on["probes"]["vled"].as_f64().unwrap();
+    assert!((1.9..2.05).contains(&vled), "LED forward voltage {vled}");
+    assert!(codes(&on).is_empty(), "{:?}", codes(&on));
+}
+
+#[test]
 fn mistakes_are_diagnosed() {
     let c = codes(&run("led-no-resistor", "500ms"));
     for code in ["LED_OVERCURRENT", "PIN_OVERCURRENT", "FLOATING_INPUT"] {

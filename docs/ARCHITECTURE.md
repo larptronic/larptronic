@@ -799,6 +799,16 @@ M1a in progress. **Part library v1** done: crate `part-library` (schema v1 types
 
 **Analog DC device models** done: solver elements `Bjt` (Ebers–Moll transport, `pnjlim` on both junctions) and `Mosfet` (level-1 square law, symmetric D/S, gate steps limited to 1 V per Newton iteration), plus `Solution::power`; builtins `diode`, `zener` (forward junction + breakdown branch sized to `vz` at `iz_ref`), `switch`/`spdt` (live `on`), `battery` (works without a board: GMIN references floating circuits), `ldr` (power law in lux), `ntc` (beta equation), `npn`/`pnp`, `nmos`/`pmos`. New checks: `DIODE_OVERCURRENT`, `DIODE_REVERSE_VOLTAGE`, `TRANSISTOR_OVERCURRENT`, `MOSFET_VGS_EXCEEDED`, `BATTERY_OVERCURRENT`, `PART_OVERPOWER` (power summed per part vs `p_max`). Core pack 1.1.0: 37 parts; parameters come from datasheet headline values (Vf at a test current, hFE, Rds(on) → k), no vendor SPICE models. Example `night-light` (LDR on A0, BC547 switching a white LED) is in the example and determinism suites. Deviations: no BJT high-injection/Early effect, no MOSFET body diode or capacitances, no Zener temperature coefficient, no battery discharge (constant OCV); thermal (`T_j`) and power-budget rules still to come; live values (`on`, `lux`, `temp_c`) are injected, not saved.
 
+**Electrical analysis (§5.5)** done:
+- `RunReport` carries the operating point (connected nets with voltage, per-part current/power/`T_j`), supplies (board rails with rating; batteries with average current, charge, energy and life) and probe readings.
+- Probes are document entities (`project.probes`, voltmeter `a` relative to `b` or ground) with undoable `addProbe`/`removeProbe`; removing a part removes its probes.
+- Battery charge and energy are integrated over virtual time at every time advance (exact: currents are constant between solves); life = rated `capacity_mah` ÷ average current, checked within 10% of hand calculations (constant, switched and LED loads).
+- New rules: `RAIL_OVERLOAD` (rail current above its `i_max`: USB fuse, regulator), `TEMPERATURE_HIGH` (`T_j = 25 °C + P·rth_ja` above 80% of `tj_max`, from the part's new `thermal` section).
+- Without a board, the first battery's `-` is the ground reference.
+- Web: Analysis tab (probes, supplies, OP table, CSV export); `lt run` prints probes and supplies.
+
+Deviations: fixed 25 °C ambient; constant battery OCV, no cutoff voltage or Peukert, no user-selected averaging window; boards are ideal sources, so an MCU's own supply current is not drawn from a battery that powers it; probes are voltage-only (currents are in the OP table); example stimuli run in the CLI only.
+
 Not started in M0: toolchain download on demand (desktop uses the system clang).
 
 Performance budgets measurable in M0 are gated in CI (`scripts/perf.mjs`): Uno fast-mode RTF on a CPU-bound sketch (`bench/uno-busy`: ~46× native, ~15× wasm under Node), edit → diagnostics on a 200-part circuit (~24 ms p95), LED fault reported at once, core wasm 0.3 MB brotli. Reaching the RTF budget needed a cache of solved circuits per pin-drive state (re-solving on every `digitalWrite` gave 3.5×). Sketch builds compile and link in separate clang calls, so a `wasm-opt` in PATH no longer changes the firmware.

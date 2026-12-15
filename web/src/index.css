@@ -27,3 +27,11 @@ pre { flex: 1; margin: 6px 0 0; background: #0b0d10; padding: 8px; overflow: aut
 footer { padding: 4px 10px; background: #1b1f25; border-top: 1px solid #2a2f37; color: #9aa4b2; font: 12px ui-monospace, monospace; }
 .code { flex: 1; min-height: 200px; margin: 6px 0; background: #0b0d10; color: inherit; border: 1px solid #2a2f37; font: 12px ui-monospace, monospace; padding: 8px; resize: none; }
 .error { white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: 11px; }
+.analysis { overflow: auto; font-size: 12px; }
+.analysis h4 { margin: 10px 0 4px; display: flex; gap: 8px; align-items: center; }
+.analysis table { width: 100%; border-collapse: collapse; margin-bottom: 6px; }
+.analysis th { text-align: left; color: #7d8794; font-weight: normal; }
+.analysis td, .analysis th { padding: 2px 4px; border-bottom: 1px solid #222831; }
+.analysis .num { text-align: right; font-variant-numeric: tabular-nums; }
+.analysis tr.warning td { color: #ffa500; }
+.analysis button { padding: 0 6px; }

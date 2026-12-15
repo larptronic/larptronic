@@ -130,3 +130,19 @@ test('an ESP32 runs MicroPython: button, serial and script edits', async ({ page
   await page.getByRole('button', { name: 'Run script' }).click();
   await expect(page.getByTestId('serial')).toContainText('edited 42');
 });
+
+test('analysis shows supplies and the operating point, and probes are undoable', async ({ page }) => {
+  await open(page, 'night-light');
+  await page.getByRole('button', { name: 'Analysis' }).click();
+  const panel = page.getByTestId('analysis');
+  await expect(panel).toContainText('uno.5V');
+  await expect(panel.getByRole('row', { name: /^q1 \d/ })).toBeVisible();
+  // Probe the LDR divider: 5 V × 10 kΩ / (10 kΩ + ~3 kΩ at 100 lux) ≈ 3.85 V.
+  await panel.getByRole('row').filter({ hasText: 'ldr.2' }).getByTitle('Add probe').click();
+  await expect(panel.getByRole('row', { name: /^v1 / })).toContainText(/3\.8\d\d V/);
+  const download = page.waitForEvent('download');
+  await panel.getByRole('button', { name: 'Export CSV' }).click();
+  expect((await download).suggestedFilename()).toBe('night-light-operating-point.csv');
+  await page.getByTitle('Undo (Ctrl+Z)').click();
+  await expect(panel.getByRole('row', { name: /^v1 / })).toHaveCount(0);
+});
