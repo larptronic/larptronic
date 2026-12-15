@@ -29,7 +29,7 @@ fn run(script: &str, until_ms: u64, read: i32) -> Run {
                     b.respond(read);
                 }
                 match req {
-                    Request::SerialWrite(bytes) => serial.extend(bytes),
+                    Request::UartWrite { bytes, .. } => serial.extend(bytes),
                     Request::DigitalWrite { pin, high } => writes.push((t / PS_PER_MS, pin, high)),
                     _ => {}
                 }

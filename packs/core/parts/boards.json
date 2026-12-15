@@ -1,7 +1,7 @@
 [
   {
     "schema": 1,
-    "version": "1.0.0",
+    "version": "1.1.0",
     "id": "core/uno-compatible",
     "name": "UNO R3-compatible board (ATmega328P, 5 V)",
     "category": [
@@ -221,12 +221,15 @@
         6,
         14
       ],
-      "write_sets_pullup": true
+      "write_sets_pullup": true,
+      "uarts": [
+        { "port": 0, "tx": 1, "rx": 0 }
+      ]
     }
   },
   {
     "schema": 1,
-    "version": "1.0.0",
+    "version": "1.1.0",
     "id": "core/esp32-devkit-30",
     "name": "ESP32 DevKit, 30-pin (ESP32-WROOM, 3.3 V)",
     "category": [
@@ -505,7 +508,11 @@
         0,
         0
       ],
-      "write_sets_pullup": false
+      "write_sets_pullup": false,
+      "uarts": [
+        { "port": 0, "tx": 1, "rx": 3 },
+        { "port": 2, "tx": 17, "rx": 16 }
+      ]
     }
   }
 ]

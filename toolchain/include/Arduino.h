@@ -14,9 +14,10 @@ HAL_IMPORT(analog_read) int32_t __hal_analog_read(int32_t pin);
 HAL_IMPORT(analog_write) void __hal_analog_write(int32_t pin, int32_t value);
 HAL_IMPORT(delay_us) void __hal_delay_us(int64_t us);
 HAL_IMPORT(micros) int64_t __hal_micros(void);
-HAL_IMPORT(serial_write) void __hal_serial_write(const void* ptr, int32_t len);
-HAL_IMPORT(serial_available) int32_t __hal_serial_available(void);
-HAL_IMPORT(serial_read) int32_t __hal_serial_read(void);
+HAL_IMPORT(uart_begin) void __hal_uart_begin(int32_t port, int32_t baud);
+HAL_IMPORT(uart_write) void __hal_uart_write(int32_t port, const void* ptr, int32_t len);
+HAL_IMPORT(uart_available) int32_t __hal_uart_available(int32_t port);
+HAL_IMPORT(uart_read) int32_t __hal_uart_read(int32_t port);
 
 // Sketch entry points get C linkage so the host can find them by name.
 void setup(void);
@@ -72,16 +73,20 @@ long random(long max);
 long random(long min, long max);
 void randomSeed(unsigned long seed);
 
+// One hardware UART; port 0 (`Serial`) is also the serial monitor. Writes do not block.
 class HardwareSerial {
+  int32_t port_;
+
  public:
-  void begin(unsigned long) {}
-  void end() {}
-  int available() { return __hal_serial_available(); }
-  int read() { return __hal_serial_read(); }
+  constexpr explicit HardwareSerial(int32_t port) : port_(port) {}
+  void begin(unsigned long baud) { __hal_uart_begin(port_, (int32_t)baud); }
+  void end() { __hal_uart_begin(port_, 0); }
+  int available() { return __hal_uart_available(port_); }
+  int read() { return __hal_uart_read(port_); }
   void flush() {}
   explicit operator bool() const { return true; }
-  size_t write(uint8_t b) { __hal_serial_write(&b, 1); return 1; }
-  size_t write(const char* s) { size_t n = strlen(s); __hal_serial_write(s, (int32_t)n); return n; }
+  size_t write(uint8_t b) { __hal_uart_write(port_, &b, 1); return 1; }
+  size_t write(const char* s) { size_t n = strlen(s); __hal_uart_write(port_, s, (int32_t)n); return n; }
   size_t print(const char* s) { return write(s); }
   size_t print(char c) { return write((uint8_t)c); }
   size_t print(long v, int base = DEC);

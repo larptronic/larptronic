@@ -10,8 +10,8 @@ use circuit_solver::{Circuit, Element, Node, Solution, VT};
 use libm::{exp, log, pow};
 use mcu_fast::{FastBoard, Request, Step};
 use serde::{Deserialize, Serialize};
-use sim_core::{PS_PER_MS, SimTime, Trace};
-use std::collections::{BTreeMap, BTreeSet};
+use sim_core::{PS_PER_MS, PS_PER_S, SimTime, Trace};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Drive {
@@ -34,7 +34,14 @@ pub struct Stimulus {
 pub enum Action {
     Press,
     Release,
-    Set { key: String, value: f64 },
+    Set {
+        key: String,
+        value: f64,
+    },
+    /// Text typed into a board's serial monitor, received on its UART 0.
+    Serial {
+        text: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -152,7 +159,27 @@ struct Board {
     fw: Option<FastBoard>,
     drives: Vec<Drive>,
     next: Option<Step>,
+    uarts: Vec<Uart>,
 }
+
+/// A hardware UART: byte-level, 10 bit-times per byte (8N1).
+struct Uart {
+    port: u8,
+    tx: usize,
+    rx: usize,
+    /// 0 until the firmware starts it (`Serial.begin`, `machine.UART`).
+    baud: u32,
+    /// When the transmitter finishes the bytes already queued.
+    tx_free: SimTime,
+    /// Received bytes not yet read, with their arrival time (stop bit end).
+    inbox: VecDeque<(SimTime, u8)>,
+}
+
+/// Receive buffer size (AVR core: 64 bytes); bytes arriving into a full buffer are lost.
+/// shortcut: one size for every board; the ESP32 driver defaults to 256.
+const RX_BUFFER: usize = 64;
+/// Baud rates further apart than this do not frame (8N1 tolerates roughly ±3–5%).
+const BAUD_TOLERANCE: f64 = 0.03;
 
 struct Solved {
     circuit: Circuit,
@@ -213,6 +240,18 @@ impl Simulator {
                     fw,
                     drives: vec![Drive::Input; model.gpio.len()],
                     next: None,
+                    uarts: model
+                        .uarts
+                        .iter()
+                        .map(|u| Uart {
+                            port: u.port,
+                            tx: u.tx as usize,
+                            rx: u.rx as usize,
+                            baud: 0,
+                            tx_free: 0,
+                            inbox: VecDeque::new(),
+                        })
+                        .collect(),
                 });
             }
         }
@@ -226,9 +265,7 @@ impl Simulator {
         }
         let mut stims = vec![];
         for s in stimuli {
-            if project.part(&s.part).is_none() {
-                return Err(format!("stimulus targets unknown part `{}`", s.part));
-            }
+            check_target(&project, &s.part, &s.action)?;
             if !(s.t_ms.is_finite() && s.t_ms >= 0.0) {
                 return Err(format!("stimulus time {} is invalid", s.t_ms));
             }
@@ -261,9 +298,7 @@ impl Simulator {
 
     /// Applies a user interaction (button press, knob turn) at the current virtual time.
     pub fn inject(&mut self, part: &str, action: Action) -> Result<(), String> {
-        if self.project.part(part).is_none() {
-            return Err(format!("unknown part `{part}`"));
-        }
+        check_target(&self.project, part, &action)?;
         // Every queued stimulus before `next_stim` is ≤ now, every one after is > now: order is kept.
         let s = Stimulus {
             t_ms: self.now as f64 / PS_PER_MS as f64,
@@ -571,10 +606,145 @@ impl Simulator {
             Action::Set { key, value } => {
                 self.overrides.insert((idx, key.clone()), *value);
             }
+            Action::Serial { text } => {
+                self.trace.record(t, 7, s.part.as_bytes());
+                let b = self
+                    .boards
+                    .iter()
+                    .position(|b| b.part == idx)
+                    .expect("validated");
+                if let Some(u) = self.boards[b].uarts.iter_mut().find(|u| u.port == 0) {
+                    // shortcut: the monitor sends at the board's rate (115200 before begin), no line ending added.
+                    let bit = PS_PER_S / u64::from(if u.baud > 0 { u.baud } else { 115_200 });
+                    let mut at = u.inbox.back().map_or(t, |&(a, _)| a.max(t));
+                    for &byte in text.as_bytes() {
+                        at += 10 * bit;
+                        u.inbox.push_back((at, byte));
+                    }
+                }
+                return; // no electrical change
+            }
         }
         self.trace.record(t, 7, s.part.as_bytes());
         self.solved = None;
         self.cache.clear(); // switch or knob changed: every cached state is stale
+    }
+
+    /// Bytes on board `b`'s UART `k` that have arrived by `t`. Bytes that arrived while the
+    /// buffer was full are dropped here: between two reads the buffer can only fill.
+    fn uart_ready(&mut self, b: usize, k: usize, t: SimTime) -> usize {
+        let u = &mut self.boards[b].uarts[k];
+        let arrived = u.inbox.iter().take_while(|&&(a, _)| a <= t).count();
+        if arrived > RX_BUFFER {
+            u.inbox.drain(RX_BUFFER..arrived);
+            let port = u.port;
+            let name = format!("{}.uart{port}", self.project.parts[self.boards[b].part].id);
+            self.diag(
+                "UART_RX_OVERFLOW",
+                Severity::Warning,
+                &name,
+                format!(
+                    "{} received bytes lost: the {RX_BUFFER}-byte buffer was full",
+                    arrived - RX_BUFFER
+                ),
+            );
+        }
+        arrived.min(RX_BUFFER)
+    }
+
+    /// Sends `bytes` from board `b`'s UART `k` at `t` to every UART whose RX pin shares the TX net.
+    fn transmit(&mut self, b: usize, k: usize, t: SimTime, bytes: &[u8]) {
+        let (baud, tx) = (self.boards[b].uarts[k].baud, self.boards[b].uarts[k].tx);
+        let tx_name = self.pin_name(b, tx);
+        let net = self.pin_node[&tx_name];
+        let bit = PS_PER_S / u64::from(baud);
+        let u = &mut self.boards[b].uarts[k];
+        let mut ends = vec![];
+        for _ in bytes {
+            u.tx_free = u.tx_free.max(t) + 10 * bit;
+            ends.push(u.tx_free);
+        }
+        // A receiver is on the line when its RX follows TX: solve with TX high (idle) and low.
+        // Dividers, series resistors and transistor level shifters all work this way.
+        let was = self.boards[b].drives[tx];
+        self.set_drive(b, tx as u8, Drive::Out(true));
+        let high = self.rx_voltages();
+        self.set_drive(b, tx as u8, Drive::Out(false));
+        let low = self.rx_voltages();
+        self.set_drive(b, tx as u8, was);
+        for j in 0..self.boards.len() {
+            for m in 0..self.boards[j].uarts.len() {
+                let (rx, other_tx, rb) = {
+                    let u = &self.boards[j].uarts[m];
+                    (u.rx, u.tx, u.baud)
+                };
+                if (j, m) != (b, k) && rb > 0 && self.pin_node[&self.pin_name(j, other_tx)] == net {
+                    self.diag(
+                        "UART_TX_TO_TX",
+                        Severity::Warning,
+                        &tx_name,
+                        format!(
+                            "TX is wired to {}, another TX: wire TX to RX",
+                            self.pin_name(j, other_tx)
+                        ),
+                    );
+                }
+                let (vh, vl) = (high[j][m], low[j][m]);
+                if vh - vl < 0.1 {
+                    continue; // this RX does not see this TX
+                }
+                let rx_name = self.pin_name(j, rx);
+                let (vil, vih) = (self.boards[j].model.vil, self.boards[j].model.vih);
+                let problem = if rb == 0 {
+                    Some((
+                        "UART_RX_NOT_STARTED",
+                        Severity::Warning,
+                        "receives data but its UART is not started (Serial.begin / machine.UART)"
+                            .to_string(),
+                    ))
+                } else if (f64::from(rb) / f64::from(baud) - 1.0).abs() > BAUD_TOLERANCE {
+                    Some((
+                        "UART_BAUD_MISMATCH",
+                        Severity::Error,
+                        format!(
+                            "receives at {rb} baud from {tx_name} sending at {baud}: bytes are garbled"
+                        ),
+                    ))
+                } else if vh < vih || vl > vil {
+                    Some((
+                        "UART_LEVEL",
+                        Severity::Error,
+                        format!(
+                            "line from {tx_name} swings {vl:.2}–{vh:.2} V, needs ≤ {vil:.2} V and ≥ {vih:.2} V: bytes are lost"
+                        ),
+                    ))
+                } else {
+                    None
+                };
+                match problem {
+                    // shortcut: bytes that would be garbled are dropped, not corrupted.
+                    Some((code, sev, msg)) => self.diag(code, sev, &rx_name, msg),
+                    None => self.boards[j].uarts[m]
+                        .inbox
+                        .extend(ends.iter().copied().zip(bytes.iter().copied())),
+                }
+            }
+        }
+    }
+
+    /// Voltage at every UART RX pin, `[board][uart]`, in the current solution.
+    fn rx_voltages(&mut self) -> Vec<Vec<f64>> {
+        self.ensure_solved();
+        let s = self.solved.as_ref().expect("solved");
+        (0..self.boards.len())
+            .map(|j| {
+                self.boards[j]
+                    .uarts
+                    .iter()
+                    .map(|u| s.on.v[self.pin_node[&self.pin_name(j, u.rx)]])
+                    .collect()
+            })
+            .collect()
     }
 
     fn service(&mut self, i: usize) {
@@ -585,6 +755,8 @@ impl Simulator {
         let id = self.project.parts[self.boards[i].part].id.clone();
         let model = self.boards[i].model;
         let pin_ok = |p: u8| model.gpio.get(p as usize).is_some_and(|n| !n.is_empty());
+        let ports: Vec<u8> = self.boards[i].uarts.iter().map(|u| u.port).collect();
+        let uart = |port: u8| ports.iter().position(|&p| p == port);
         let answer = match req {
             Request::PinMode { pin, mode } if pin_ok(pin) => {
                 self.trace.record(t, 1, &[i as u8, pin, mode]);
@@ -664,13 +836,42 @@ impl Simulator {
                     Some(0)
                 }
             }
-            Request::SerialWrite(bytes) => {
-                self.trace.record(t, 6, &bytes);
-                self.serial.entry(id).or_default().extend_from_slice(&bytes);
+            Request::UartBegin { port, baud } if uart(port).is_some() => {
+                let k = uart(port).expect("checked");
+                self.trace
+                    .record(t, 8, &[&[i as u8, port][..], &baud.to_le_bytes()].concat());
+                self.boards[i].uarts[k].baud = baud;
+                let tx = self.boards[i].uarts[k].tx;
+                if baud > 0 {
+                    self.set_drive(i, tx as u8, Drive::Out(true)); // TX idles high
+                }
                 None
             }
-            Request::SerialAvailable => Some(0), // shortcut: no serial input yet (M1a: serial stimuli)
-            Request::SerialRead => Some(-1),
+            Request::UartWrite { port, bytes } if port == 0 || uart(port).is_some() => {
+                if port == 0 {
+                    // Port 0 is the serial monitor (USB bridge) whether or not the UART was started.
+                    self.trace.record(t, 6, &bytes);
+                    self.serial.entry(id).or_default().extend_from_slice(&bytes);
+                } else {
+                    self.trace
+                        .record(t, 9, &[&[i as u8, port][..], &bytes].concat());
+                }
+                if let Some(k) = uart(port).filter(|&k| self.boards[i].uarts[k].baud > 0) {
+                    self.transmit(i, k, t, &bytes);
+                }
+                None
+            }
+            Request::UartAvailable { port } => {
+                Some(uart(port).map_or(0, |k| self.uart_ready(i, k, t) as i32))
+            }
+            Request::UartRead { port } => Some(match uart(port) {
+                Some(k) if self.uart_ready(i, k, t) > 0 => {
+                    let (_, byte) = self.boards[i].uarts[k].inbox.pop_front().expect("ready");
+                    self.trace.record(t, 10, &[i as u8, port, byte]);
+                    i32::from(byte)
+                }
+                _ => -1,
+            }),
             other => {
                 let value = other.returns_value().then_some(0);
                 self.diag(
@@ -1215,6 +1416,30 @@ impl Simulator {
                 }
             }
         }
+        // Inputs have no clamp diodes in the model, so a too-high level must be flagged here.
+        for b in 0..self.boards.len() {
+            let model = self.boards[b].model;
+            for pin in 0..model.gpio.len() {
+                let driven = matches!(self.boards[b].drives[pin], Drive::Out(_) | Drive::Pwm(_));
+                if model.gpio[pin].is_empty() || driven {
+                    continue;
+                }
+                let name = self.pin_name(b, pin);
+                let v = s.v[self.pin_node[&name]];
+                if v > model.vcc + 0.3 {
+                    self.diag(
+                        "PIN_OVERVOLTAGE",
+                        Severity::Error,
+                        &name,
+                        format!(
+                            "{v:.2} V on a {:.1} V input (max {:.1} V): add a divider or level shifter",
+                            model.vcc,
+                            model.vcc + 0.3
+                        ),
+                    );
+                }
+            }
+        }
     }
 
     fn diag(&mut self, code: &str, severity: Severity, entity: &str, message: String) {
@@ -1228,6 +1453,19 @@ impl Simulator {
             });
         }
     }
+}
+
+/// Stimuli must name a part, and serial input a board with a UART 0.
+fn check_target(project: &Project, part: &str, action: &Action) -> Result<(), String> {
+    let p = project
+        .part(part)
+        .ok_or_else(|| format!("unknown part `{part}`"))?;
+    if let Action::Serial { .. } = action
+        && !parts::board(&p.kind).is_some_and(|m| m.uarts.iter().any(|u| u.port == 0))
+    {
+        return Err(format!("`{part}` has no serial port"));
+    }
+    Ok(())
 }
 
 /// Below 1 µA the average is solver leakage (GMIN), not a load: no life estimate.

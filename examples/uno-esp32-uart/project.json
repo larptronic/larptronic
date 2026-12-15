@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "name": "uno-esp32-uart",
+  "parts": [
+    { "id": "uno", "kind": "uno", "x": 0.0, "y": 0.0 },
+    { "id": "esp32", "kind": "esp32", "x": 0.0, "y": 250.0 },
+    { "id": "pot", "kind": "pot", "params": { "pos": 0.25 }, "x": 420.0, "y": 40.0 },
+    { "id": "r1", "kind": "core/resistor-0w25", "params": { "ohms": 1000.0 }, "x": 420.0, "y": 170.0 },
+    { "id": "r2", "kind": "core/resistor-0w25", "params": { "ohms": 2000.0 }, "x": 420.0, "y": 215.0 }
+  ],
+  "wires": [
+    { "id": "w1", "a": "pot.1", "b": "uno.GND" },
+    { "id": "w2", "a": "pot.2", "b": "uno.5V" },
+    { "id": "w3", "a": "pot.W", "b": "uno.A0" },
+    { "id": "w4", "a": "uno.D1", "b": "r1.1" },
+    { "id": "w5", "a": "r1.2", "b": "esp32.RX2" },
+    { "id": "w6", "a": "r1.2", "b": "r2.1" },
+    { "id": "w7", "a": "r2.2", "b": "uno.GND" },
+    { "id": "w8", "a": "esp32.TX2", "b": "uno.D0" },
+    { "id": "w9", "a": "esp32.GND", "b": "uno.GND" }
+  ]
+}

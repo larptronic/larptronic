@@ -35,3 +35,10 @@ footer { padding: 4px 10px; background: #1b1f25; border-top: 1px solid #2a2f37; 
 .analysis .num { text-align: right; font-variant-numeric: tabular-nums; }
 .analysis tr.warning td { color: #ffa500; }
 .analysis button { padding: 0 6px; }
+header button.primary { background: #2f6f3e; border-color: #3f8f52; }
+header button.running { background: #6f5a2f; border-color: #8f7440; }
+footer { display: flex; gap: 6px; align-items: center; }
+footer .state.running { color: #6fd38a; }
+footer .hint { margin-left: auto; font-family: system-ui, sans-serif; }
+.serial-input { display: flex; gap: 6px; margin-top: 6px; }
+.serial-input input { flex: 1; }

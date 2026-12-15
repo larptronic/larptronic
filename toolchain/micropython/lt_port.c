@@ -16,6 +16,10 @@ HAL(analog_read) int32_t hal_analog_read(int32_t pin);
 HAL(delay_us) void hal_delay_us(int64_t us);
 HAL(micros) int64_t hal_micros(void);
 HAL(serial_write) void hal_serial_write(const void *ptr, int32_t len);
+HAL(uart_begin) void hal_uart_begin(int32_t port, int32_t baud);
+HAL(uart_write) void hal_uart_write(int32_t port, const void *ptr, int32_t len);
+HAL(uart_available) int32_t hal_uart_available(int32_t port);
+HAL(uart_read) int32_t hal_uart_read(int32_t port);
 
 void lt_run(void (*fn)(void));
 void *lt_get_sp(void);
@@ -214,10 +218,86 @@ static const mp_rom_map_elem_t adc_locals_table[] = {
 static MP_DEFINE_CONST_DICT(adc_locals, adc_locals_table);
 static MP_DEFINE_CONST_OBJ_TYPE(adc_type, MP_QSTR_ADC, MP_TYPE_FLAG_NONE, make_new, adc_make_new, locals_dict, &adc_locals);
 
+// ---- machine.UART: non-blocking (timeout=0) reads, like MicroPython with no data waiting ----
+// shortcut: fixed pins per port (board data: UART0 TX0/RX0, UART2 TX2/RX2); tx=/rx= remapping is ignored.
+
+static const mp_obj_type_t uart_type;
+
+static mp_obj_t uart_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_kw, const mp_obj_t *args) {
+    enum { ARG_id, ARG_baudrate, ARG_tx, ARG_rx };
+    static const mp_arg_t allowed[] = {
+        { MP_QSTR_id, MP_ARG_REQUIRED | MP_ARG_INT },
+        { MP_QSTR_baudrate, MP_ARG_INT, { .u_int = 115200 } },
+        { MP_QSTR_tx, MP_ARG_KW_ONLY | MP_ARG_OBJ, { .u_rom_obj = MP_ROM_NONE } },
+        { MP_QSTR_rx, MP_ARG_KW_ONLY | MP_ARG_OBJ, { .u_rom_obj = MP_ROM_NONE } },
+    };
+    mp_arg_val_t a[MP_ARRAY_SIZE(allowed)];
+    mp_arg_parse_all_kw_array(n_args, n_kw, args, MP_ARRAY_SIZE(allowed), allowed, a);
+    pin_obj_t *self = mp_obj_malloc(pin_obj_t, type);
+    self->id = a[ARG_id].u_int;
+    hal_uart_begin(self->id, a[ARG_baudrate].u_int);
+    return MP_OBJ_FROM_PTR(self);
+}
+
+static mp_int_t uart_id(mp_obj_t self) {
+    return ((pin_obj_t *)MP_OBJ_TO_PTR(self))->id;
+}
+
+static mp_obj_t uart_any(mp_obj_t self) {
+    return MP_OBJ_NEW_SMALL_INT(hal_uart_available(uart_id(self)));
+}
+
+static mp_obj_t uart_write(mp_obj_t self, mp_obj_t buf) {
+    mp_buffer_info_t b;
+    mp_get_buffer_raise(buf, &b, MP_BUFFER_READ);
+    hal_uart_write(uart_id(self), b.buf, b.len);
+    return MP_OBJ_NEW_SMALL_INT(b.len);
+}
+
+// Reads up to `max` waiting bytes, stopping after `stop` (-1: none); None when nothing waits.
+static mp_obj_t uart_take(mp_obj_t self, mp_int_t max, int stop) {
+    vstr_t v;
+    vstr_init(&v, 16);
+    while ((max < 0 || (mp_int_t)v.len < max) && hal_uart_available(uart_id(self)) > 0) {
+        int c = hal_uart_read(uart_id(self));
+        vstr_add_byte(&v, c);
+        if (c == stop) {
+            break;
+        }
+    }
+    if (v.len == 0) {
+        vstr_clear(&v);
+        return mp_const_none;
+    }
+    return mp_obj_new_bytes_from_vstr(&v);
+}
+
+static mp_obj_t uart_read(size_t n_args, const mp_obj_t *args) {
+    return uart_take(args[0], n_args > 1 ? mp_obj_get_int(args[1]) : -1, -1);
+}
+
+static mp_obj_t uart_readline(mp_obj_t self) {
+    return uart_take(self, -1, '\n');
+}
+
+static MP_DEFINE_CONST_FUN_OBJ_1(uart_any_obj, uart_any);
+static MP_DEFINE_CONST_FUN_OBJ_2(uart_write_obj, uart_write);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(uart_read_obj, 1, 2, uart_read);
+static MP_DEFINE_CONST_FUN_OBJ_1(uart_readline_obj, uart_readline);
+static const mp_rom_map_elem_t uart_locals_table[] = {
+    { MP_ROM_QSTR(MP_QSTR_any), MP_ROM_PTR(&uart_any_obj) },
+    { MP_ROM_QSTR(MP_QSTR_write), MP_ROM_PTR(&uart_write_obj) },
+    { MP_ROM_QSTR(MP_QSTR_read), MP_ROM_PTR(&uart_read_obj) },
+    { MP_ROM_QSTR(MP_QSTR_readline), MP_ROM_PTR(&uart_readline_obj) },
+};
+static MP_DEFINE_CONST_DICT(uart_locals, uart_locals_table);
+static MP_DEFINE_CONST_OBJ_TYPE(uart_type, MP_QSTR_UART, MP_TYPE_FLAG_NONE, make_new, uart_make_new, locals_dict, &uart_locals);
+
 static const mp_rom_map_elem_t machine_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_machine) },
     { MP_ROM_QSTR(MP_QSTR_Pin), MP_ROM_PTR(&pin_type) },
     { MP_ROM_QSTR(MP_QSTR_ADC), MP_ROM_PTR(&adc_type) },
+    { MP_ROM_QSTR(MP_QSTR_UART), MP_ROM_PTR(&uart_type) },
 };
 static MP_DEFINE_CONST_DICT(machine_globals, machine_globals_table);
 const mp_obj_module_t lt_machine_module = { .base = { &mp_type_module }, .globals = (mp_obj_dict_t *)&machine_globals };

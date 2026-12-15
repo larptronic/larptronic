@@ -41,7 +41,7 @@ export type Command =
   | { cmd: 'movePart'; id: string; x: number; y: number }
   | { cmd: 'batch'; cmds: Command[] };
 
-export type Action = { action: 'press' } | { action: 'release' } | { action: 'set'; key: string; value: number };
+export type Action = { action: 'press' } | { action: 'release' } | { action: 'set'; key: string; value: number } | { action: 'serial'; text: string };
 
 export interface Diagnostic {
   code: string;
