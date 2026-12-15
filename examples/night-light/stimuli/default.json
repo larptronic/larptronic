@@ -1,0 +1,4 @@
+[
+  { "t_ms": 500, "part": "ldr", "action": "set", "key": "lux", "value": 1 },
+  { "t_ms": 1200, "part": "ldr", "action": "set", "key": "lux", "value": 300 }
+]

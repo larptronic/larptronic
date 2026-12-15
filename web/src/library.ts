@@ -10,6 +10,7 @@ export interface PartDef {
   model: { kind: 'builtin'; id: string; params: Record<string, number> };
   visual: { layout: string; color?: string };
   board?: { firmware: 'arduino' | 'micropython' };
+  mpn?: string[];
 }
 
 const files = import.meta.glob<PartDef[]>('../../packs/core/parts/*.json', { eager: true, import: 'default' });

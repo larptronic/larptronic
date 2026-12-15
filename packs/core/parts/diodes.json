@@ -1,0 +1,260 @@
+[
+  {
+    "schema": 1,
+    "id": "core/diode-1n4148",
+    "name": "Signal diode 1N4148",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "diode"
+    ],
+    "pins": [
+      {
+        "id": "A",
+        "name": "anode",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "K",
+        "name": "cathode",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "diode",
+      "params": {
+        "vf": 0.72,
+        "if_ref": 0.01,
+        "n": 1.9,
+        "rs": 0.6,
+        "if_max": 0.2,
+        "vr_max": 75
+      }
+    },
+    "visual": {
+      "layout": "diode"
+    },
+    "mpn": [
+      "1N4148"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/diode-1n4007",
+    "name": "Rectifier diode 1N4007",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "diode"
+    ],
+    "pins": [
+      {
+        "id": "A",
+        "name": "anode",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "K",
+        "name": "cathode",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "diode",
+      "params": {
+        "vf": 0.93,
+        "if_ref": 1.0,
+        "n": 1.8,
+        "rs": 0.04,
+        "if_max": 1.0,
+        "vr_max": 1000
+      }
+    },
+    "visual": {
+      "layout": "diode"
+    },
+    "mpn": [
+      "1N4007"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/diode-1n5819",
+    "name": "Schottky diode 1N5819",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "diode"
+    ],
+    "pins": [
+      {
+        "id": "A",
+        "name": "anode",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "K",
+        "name": "cathode",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "diode",
+      "params": {
+        "vf": 0.45,
+        "if_ref": 1.0,
+        "n": 1.1,
+        "rs": 0.05,
+        "if_max": 1.0,
+        "vr_max": 40
+      }
+    },
+    "visual": {
+      "layout": "diode"
+    },
+    "mpn": [
+      "1N5819"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/zener-3v3-0w5",
+    "name": "Zener diode 3.3 V, 0.5 W",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "zener"
+    ],
+    "pins": [
+      {
+        "id": "A",
+        "name": "anode",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "K",
+        "name": "cathode",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "zener",
+      "params": {
+        "vz": 3.3,
+        "iz_ref": 0.005,
+        "rz": 40,
+        "p_max": 0.5
+      }
+    },
+    "visual": {
+      "layout": "zener"
+    },
+    "mpn": [
+      "BZX55C3V3"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/zener-5v1-0w5",
+    "name": "Zener diode 5.1 V, 0.5 W",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "zener"
+    ],
+    "pins": [
+      {
+        "id": "A",
+        "name": "anode",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "K",
+        "name": "cathode",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "zener",
+      "params": {
+        "vz": 5.1,
+        "iz_ref": 0.005,
+        "rz": 30,
+        "p_max": 0.5
+      }
+    },
+    "visual": {
+      "layout": "zener"
+    },
+    "mpn": [
+      "BZX55C5V1"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/zener-5v1-1w",
+    "name": "Zener diode 5.1 V, 1 W",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "zener"
+    ],
+    "pins": [
+      {
+        "id": "A",
+        "name": "anode",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "K",
+        "name": "cathode",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "zener",
+      "params": {
+        "vz": 5.1,
+        "iz_ref": 0.049,
+        "rz": 7,
+        "p_max": 1.0
+      }
+    },
+    "visual": {
+      "layout": "zener"
+    },
+    "mpn": [
+      "1N4733A"
+    ]
+  }
+]

@@ -1,0 +1,25 @@
+{
+  "format": 1,
+  "name": "night-light",
+  "parts": [
+    { "id": "uno", "kind": "uno", "x": 0.0, "y": 0.0 },
+    { "id": "ldr", "kind": "core/ldr-5528", "x": 380.0, "y": 180.0 },
+    { "id": "rd", "kind": "core/resistor-0w25", "params": { "ohms": 10000.0 }, "x": 380.0, "y": 230.0 },
+    { "id": "rb", "kind": "core/resistor-0w25", "params": { "ohms": 4700.0 }, "x": 380.0, "y": 20.0 },
+    { "id": "q1", "kind": "core/npn-bc547", "x": 490.0, "y": 60.0 },
+    { "id": "rc", "kind": "core/resistor-0w25", "params": { "ohms": 100.0 }, "x": 570.0, "y": -20.0 },
+    { "id": "led1", "kind": "core/led-5mm-white", "x": 600.0, "y": 30.0 }
+  ],
+  "wires": [
+    { "id": "w1", "a": "uno.5V", "b": "ldr.1" },
+    { "id": "w2", "a": "ldr.2", "b": "uno.A0" },
+    { "id": "w3", "a": "ldr.2", "b": "rd.1" },
+    { "id": "w4", "a": "rd.2", "b": "uno.GND" },
+    { "id": "w5", "a": "uno.D9", "b": "rb.1" },
+    { "id": "w6", "a": "rb.2", "b": "q1.B" },
+    { "id": "w7", "a": "q1.E", "b": "uno.GND" },
+    { "id": "w8", "a": "uno.5V", "b": "rc.1" },
+    { "id": "w9", "a": "rc.2", "b": "led1.A" },
+    { "id": "w10", "a": "led1.K", "b": "q1.C" }
+  ]
+}

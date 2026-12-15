@@ -1,0 +1,77 @@
+[
+  {
+    "schema": 1,
+    "id": "core/switch-toggle-spst",
+    "name": "Toggle switch SPST",
+    "version": "1.0.0",
+    "category": [
+      "input",
+      "switch"
+    ],
+    "pins": [
+      {
+        "id": "1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "2",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "switch",
+      "params": {
+        "on": 0
+      }
+    },
+    "visual": {
+      "layout": "switch"
+    }
+  },
+  {
+    "schema": 1,
+    "id": "core/switch-slide-spdt",
+    "name": "Slide switch SPDT",
+    "version": "1.0.0",
+    "category": [
+      "input",
+      "switch"
+    ],
+    "pins": [
+      {
+        "id": "C",
+        "name": "common",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "2",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "spdt",
+      "params": {
+        "on": 0
+      }
+    },
+    "visual": {
+      "layout": "spdt"
+    }
+  }
+]

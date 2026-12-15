@@ -208,6 +208,61 @@ pub const BUILTINS: &[Builtin] = &[
         pins: Some(&["1", "W", "2"]),
         params: &["ohms", "pos"],
     },
+    Builtin {
+        id: "diode",
+        pins: Some(&["A", "K"]),
+        params: &["vf", "if_ref", "n", "rs", "if_max", "vr_max"],
+    },
+    Builtin {
+        id: "zener",
+        pins: Some(&["A", "K"]),
+        params: &["vz", "iz_ref", "rz", "p_max"],
+    },
+    Builtin {
+        id: "switch",
+        pins: Some(&["1", "2"]),
+        params: &["on"],
+    },
+    Builtin {
+        id: "spdt",
+        pins: Some(&["C", "1", "2"]),
+        params: &["on"],
+    },
+    Builtin {
+        id: "battery",
+        pins: Some(&["+", "-"]),
+        params: &["v", "r_int", "i_max"],
+    },
+    Builtin {
+        id: "ldr",
+        pins: Some(&["1", "2"]),
+        params: &["r10", "gamma", "r_dark", "lux"],
+    },
+    Builtin {
+        id: "ntc",
+        pins: Some(&["1", "2"]),
+        params: &["r25", "beta", "temp_c"],
+    },
+    Builtin {
+        id: "npn",
+        pins: Some(&["C", "B", "E"]),
+        params: &["bf", "br", "vbe", "ic_ref", "ic_max", "p_max"],
+    },
+    Builtin {
+        id: "pnp",
+        pins: Some(&["C", "B", "E"]),
+        params: &["bf", "br", "vbe", "ic_ref", "ic_max", "p_max"],
+    },
+    Builtin {
+        id: "nmos",
+        pins: Some(&["D", "G", "S"]),
+        params: &["vth", "k", "lambda", "vgs_max", "id_max", "p_max"],
+    },
+    Builtin {
+        id: "pmos",
+        pins: Some(&["D", "G", "S"]),
+        params: &["vth", "k", "lambda", "vgs_max", "id_max", "p_max"],
+    },
 ];
 
 #[derive(Debug, Clone)]

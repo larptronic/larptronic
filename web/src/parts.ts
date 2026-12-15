@@ -187,4 +187,143 @@ export const LAYOUTS: Record<string, PartLayout> = {
   },
 };
 
+function label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, align: CanvasTextAlign = 'left') {
+  ctx.fillStyle = '#ccc';
+  ctx.font = '7px sans-serif';
+  ctx.textAlign = align;
+  ctx.fillText(text, x, y);
+}
+
+function leads(ctx: CanvasRenderingContext2D, segs: [number, number, number, number][]) {
+  ctx.strokeStyle = '#999';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (const [x1, y1, x2, y2] of segs) {
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+  }
+  ctx.stroke();
+}
+
+const mpn = (p: Part) => partDef(p.kind)?.mpn?.[0] ?? '';
+
+/** Axial two-lead body (diodes, sensors): pins 1/A left, 2/K right. */
+function axial(ids: [string, string], body: string, deco: (ctx: CanvasRenderingContext2D, p: Part) => void): PartLayout {
+  return {
+    w: 80,
+    h: 28,
+    pins: { [ids[0]]: [4, 14], [ids[1]]: [76, 14] },
+    draw(ctx, part) {
+      leads(ctx, [[4, 14, 76, 14]]);
+      ctx.fillStyle = body;
+      ctx.fillRect(22, 7, 36, 14);
+      deco(ctx, part);
+      label(ctx, part.id, 2, 6);
+      pinDots(ctx, this.pins);
+    },
+  };
+}
+
+/** Three-lead package; `order` lists pin ids left to right. */
+function package3(order: string[], tab: boolean): PartLayout {
+  const pins = Object.fromEntries(order.map((id, i) => [id, [10 + i * 16, 60] as [number, number]]));
+  return {
+    w: 52,
+    h: 64,
+    pins,
+    draw(ctx, part) {
+      leads(ctx, order.map((_, i) => [10 + i * 16, 36, 10 + i * 16, 60]));
+      ctx.fillStyle = '#222';
+      if (tab) {
+        ctx.fillStyle = '#9aa4ae';
+        ctx.fillRect(4, 0, 44, 12); // heatsink tab
+        ctx.fillStyle = '#222';
+        ctx.fillRect(4, 12, 44, 24);
+      } else {
+        ctx.beginPath();
+        ctx.moveTo(6, 36);
+        ctx.lineTo(6, 18);
+        ctx.arc(26, 18, 20, Math.PI, 0);
+        ctx.lineTo(46, 36);
+        ctx.fill();
+      }
+      label(ctx, mpn(part), 26, 28, 'center');
+      ctx.font = '6px sans-serif';
+      order.forEach((id, i) => ctx.fillText(id, 10 + i * 16 + 5, 52));
+      label(ctx, part.id, 26, 8, 'center');
+      pinDots(ctx, this.pins);
+    },
+  };
+}
+
+Object.assign(LAYOUTS, {
+  diode: axial(['A', 'K'], '#333', (ctx, p) => {
+    ctx.fillStyle = '#ddd';
+    ctx.fillRect(52, 7, 3, 14); // cathode band
+    label(ctx, mpn(p), 38, 17, 'center');
+  }),
+  zener: axial(['A', 'K'], '#c96a2b', (ctx, p) => {
+    ctx.fillStyle = '#222';
+    ctx.fillRect(52, 7, 3, 14);
+    label(ctx, `${p.params?.vz ?? partDef(p.kind)?.model.params.vz} V`, 38, 17, 'center');
+  }),
+  ldr: axial(['1', '2'], '#b5651d', (ctx, p) => {
+    ctx.strokeStyle = '#e8d38a';
+    ctx.beginPath();
+    for (let x = 24; x <= 56; x += 4) ctx.lineTo(x, x % 8 ? 10 : 18);
+    ctx.stroke();
+    label(ctx, `LDR ${p.params?.lux ?? partDef(p.kind)?.model.params.lux} lx`, 40, 27, 'center');
+  }),
+  ntc: axial(['1', '2'], '#1f4f9a', (ctx, p) => label(ctx, `NTC ${p.params?.temp_c ?? partDef(p.kind)?.model.params.temp_c} °C`, 40, 17, 'center')),
+  'to92-ebc': package3(['E', 'B', 'C'], false),
+  'to92-cbe': package3(['C', 'B', 'E'], false),
+  'to92-sgd': package3(['S', 'G', 'D'], false),
+  'to220-gds': package3(['G', 'D', 'S'], true),
+  switch: {
+    w: 52,
+    h: 32,
+    pins: { '1': [6, 26], '2': [46, 26] },
+    draw(ctx, part) {
+      const on = (part.params?.on ?? 0) > 0.5;
+      ctx.fillStyle = '#444';
+      ctx.fillRect(4, 10, 44, 12);
+      leads(ctx, [[14, 16, on ? 38 : 30, on ? 16 : 4]]);
+      label(ctx, part.id, 2, 6);
+      pinDots(ctx, this.pins);
+    },
+  },
+  spdt: {
+    w: 60,
+    h: 32,
+    pins: { '1': [8, 26], C: [30, 26], '2': [52, 26] },
+    draw(ctx, part) {
+      const on = (part.params?.on ?? 0) > 0.5;
+      ctx.fillStyle = '#444';
+      ctx.fillRect(4, 8, 52, 12);
+      ctx.fillStyle = '#ddd';
+      ctx.fillRect(on ? 32 : 14, 4, 14, 8); // slider knob
+      label(ctx, part.id, 2, 6);
+      ctx.font = '6px sans-serif';
+      ctx.fillText('C', 33, 22);
+      pinDots(ctx, this.pins);
+    },
+  },
+  battery: {
+    w: 72,
+    h: 36,
+    pins: { '+': [66, 30], '-': [6, 30] },
+    draw(ctx, part) {
+      ctx.fillStyle = '#2a2a2a';
+      ctx.fillRect(10, 6, 52, 18);
+      ctx.fillStyle = '#c9a227';
+      ctx.fillRect(62, 11, 4, 8); // positive terminal
+      label(ctx, `${part.params?.v ?? partDef(part.kind)?.model.params.v} V`, 36, 18, 'center');
+      label(ctx, '+', 60, 34);
+      label(ctx, '−', 10, 34);
+      label(ctx, part.id, 10, 4);
+      pinDots(ctx, this.pins);
+    },
+  },
+} satisfies Record<string, PartLayout>);
+
 export const layoutOf = (kind: string): PartLayout | undefined => LAYOUTS[partDef(kind)?.visual.layout ?? ''];

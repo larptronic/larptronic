@@ -7,7 +7,15 @@ import { CircuitView } from './render/CircuitView';
 import { folder, fromFiles, opfs, toFiles, unzip, zip, type Files } from './storage';
 
 const BASE = import.meta.env.BASE_URL;
-const PARAM_LABELS: Record<string, string> = { ohms: 'Resistance (Ω)', watts: 'Power rating (W)', vf: 'Forward voltage (V)', if_ref: 'Reference current (A)', n: 'Ideality', rs: 'Series R (Ω)', if_max: 'Max current (A)', pos: 'Position (0–1)' };
+/** Parameters the user changes while the simulation runs (injected, not saved). */
+const LIVE: Record<string, { key: string; label: string; min: number; max: number; log?: boolean }[]> = {
+  pot: [{ key: 'pos', label: 'Turn knob (live)', min: 0, max: 1 }],
+  switch: [{ key: 'on', label: 'Switch on (live)', min: 0, max: 1 }],
+  spdt: [{ key: 'on', label: 'Slide to 2 (live)', min: 0, max: 1 }],
+  ldr: [{ key: 'lux', label: 'Light, 1–100k lux (live)', min: 1, max: 100_000, log: true }],
+  ntc: [{ key: 'temp_c', label: 'Temperature, −20–120 °C (live)', min: -20, max: 120 }],
+};
+const PARAM_LABELS: Record<string, string> = { ohms: 'Resistance (Ω)', watts: 'Power rating (W)', vf: 'Forward voltage (V)', if_ref: 'Reference current (A)', n: 'Ideality', rs: 'Series R (Ω)', if_max: 'Max current (A)', pos: 'Position (0–1)', vr_max: 'Max reverse voltage (V)', vz: 'Zener voltage (V)', iz_ref: 'Zener test current (A)', rz: 'Zener impedance (Ω)', p_max: 'Max power (W)', on: 'On (0/1)', v: 'Voltage (V)', r_int: 'Internal resistance (Ω)', i_max: 'Max current (A)', r10: 'Resistance at 10 lux (Ω)', gamma: 'Gamma', r_dark: 'Dark resistance (Ω)', lux: 'Light (lux)', r25: 'Resistance at 25 °C (Ω)', beta: 'Beta (K)', temp_c: 'Temperature (°C)', bf: 'Forward gain β', br: 'Reverse gain', vbe: 'Vbe at ref. current (V)', ic_ref: 'Ref. collector current (A)', ic_max: 'Max collector current (A)', vth: 'Threshold voltage (V)', k: 'Transconductance k (A/V²)', lambda: 'Channel-length modulation (1/V)', vgs_max: 'Max |Vgs| (V)', id_max: 'Max drain current (A)' };
 
 async function fetchOk(url: string) {
   const r = await fetch(url);
@@ -206,7 +214,8 @@ export function App() {
     const prefix = modelOf(kind);
     let n = 1;
     while (project.parts.some((p) => p.id === `${prefix}${n}`)) n++;
-    exec({ cmd: 'addPart', part: { id: `${prefix}${n}`, kind, x: 380 + n * 10, y: 60 + n * 10 } });
+    const k = project.parts.length; // next free slot on a grid right of the board
+    exec({ cmd: 'addPart', part: { id: `${prefix}${n}`, kind, x: 380 + (k % 3) * 110, y: (Math.floor(k / 3) % 6) * 80 } });
   };
 
   const [building, setBuilding] = useState(false);
@@ -322,12 +331,28 @@ export function App() {
                   />
                 </label>
               ))}
-              {modelOf(sel.kind) === 'pot' && (
-                <label className="field">
-                  Turn knob (live)
-                  <input type="range" min={0} max={1} step={0.01} defaultValue={sel.params?.pos ?? 0.5} onChange={(e) => backend?.inject(sel.id, { action: 'set', key: 'pos', value: +e.target.value })} />
-                </label>
-              )}
+              {LIVE[modelOf(sel.kind)]?.map(({ key, label, min, max, log }) => {
+                const value = sel.params?.[key] ?? partDef(sel.kind)!.model.params[key];
+                const set = (v: number) => backend?.inject(sel.id, { action: 'set', key, value: v });
+                return key === 'on' ? (
+                  <label key={key} className="field">
+                    {label}
+                    <input type="checkbox" defaultChecked={value > 0.5} onChange={(e) => set(e.target.checked ? 1 : 0)} />
+                  </label>
+                ) : (
+                  <label key={key} className="field">
+                    {label}
+                    <input
+                      type="range"
+                      min={log ? Math.log10(min) : min}
+                      max={log ? Math.log10(max) : max}
+                      step={0.01}
+                      defaultValue={log ? Math.log10(value) : value}
+                      onChange={(e) => set(log ? 10 ** +e.target.value : +e.target.value)}
+                    />
+                  </label>
+                );
+              })}
               {layoutOf(sel.kind) && <p className="muted">Drag a pin onto another pin to wire it. Delete removes the part.</p>}
             </section>
           )}
