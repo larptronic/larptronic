@@ -1,0 +1,128 @@
+import { expect, test, type Page } from '@playwright/test';
+
+/** The view starts centred on world (330,140) at zoom 1.2. */
+async function toScreen(page: Page, wx: number, wy: number): Promise<[number, number]> {
+  const box = (await page.getByTestId('circuit').boundingBox())!;
+  return [box.x + box.width / 2 + (wx - 330) * 1.2, box.y + box.height / 2 + (wy - 140) * 1.2];
+}
+
+async function open(page: Page, example: string) {
+  await page.goto('/');
+  await page.getByLabel('Project').selectOption(`example:${example}`);
+  await expect(page.getByTestId('diagnostics')).toBeAttached();
+}
+
+test('blink runs in the web worker and prints to the serial monitor', async ({ page }) => {
+  await open(page, 'blink');
+  await page.getByRole('button', { name: 'Run' }).click();
+  await page.getByRole('combobox').nth(1).selectOption('10');
+  await expect(page.getByTestId('serial')).toContainText('blink start');
+  await expect(page.getByTestId('serial')).toContainText('t=1000', { timeout: 5000 });
+});
+
+test('wiring mistakes are diagnosed live', async ({ page }) => {
+  await open(page, 'led-no-resistor');
+  await page.getByRole('button', { name: 'Run' }).click();
+  const diags = page.getByTestId('diagnostics');
+  await expect(diags).toContainText('LED_OVERCURRENT');
+  await expect(diags).toContainText('PIN_OVERCURRENT');
+});
+
+test('pressing the button on the canvas reaches the sketch', async ({ page }) => {
+  await open(page, 'button');
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByTestId('serial')).toContainText('released');
+  // Button "btn" centre is world (402,62).
+  await page.mouse.move(...(await toScreen(page, 402, 62)));
+  await page.mouse.down();
+  await expect(page.getByTestId('serial')).toContainText('pressed');
+  await page.mouse.up();
+  await expect(page.getByTestId('serial')).toContainText(/pressed\s+released/);
+});
+
+test('edits go through commands and undo restores the circuit', async ({ page }) => {
+  await open(page, 'led-no-resistor');
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByTestId('diagnostics')).toContainText('LED_OVERCURRENT');
+  // Raising the LED rating via the inspector removes the LED error; undo brings it back.
+  await page.mouse.click(...(await toScreen(page, 416, 38))); // led1
+  const field = page.getByLabel('Max current (A)');
+  await field.fill('0.2');
+  await field.blur();
+  await expect(page.getByTestId('diagnostics')).not.toContainText('LED_OVERCURRENT');
+  await page.getByTitle('Undo (Ctrl+Z)').click();
+  await expect(page.getByTestId('diagnostics')).toContainText('LED_OVERCURRENT');
+});
+
+test('a sketch edited in the browser is compiled in-browser and runs', async ({ page }) => {
+  test.setTimeout(180_000);
+  await open(page, 'blink');
+  await page.getByRole('button', { name: 'Sketch' }).click();
+  const editor = page.getByLabel('Sketch source');
+  await editor.fill((await editor.inputValue()).replace('blink start', 'hello from the browser compiler'));
+  await page.getByRole('button', { name: 'Build & run' }).click();
+  // On success the UI switches back to the serial monitor.
+  await expect(page.getByTestId('serial')).toBeVisible({ timeout: 150_000 });
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByTestId('serial')).toContainText('hello from the browser compiler');
+});
+
+test('compile errors are shown to the user', async ({ page }) => {
+  test.setTimeout(180_000);
+  await open(page, 'blink');
+  await page.getByRole('button', { name: 'Sketch' }).click();
+  await page.getByLabel('Sketch source').fill('void setup() { nope(); }\nvoid loop() {}\n');
+  await page.getByRole('button', { name: 'Build & run' }).click();
+  await expect(page.getByRole('alert')).toContainText("use of undeclared identifier 'nope'", { timeout: 150_000 });
+});
+
+test('projects persist in browser storage and round-trip through .ltp files', async ({ page }) => {
+  await open(page, 'led-no-resistor');
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByTestId('diagnostics')).toContainText('LED_OVERCURRENT'); // loaded
+  await page.mouse.click(...(await toScreen(page, 416, 38))); // led1
+  await page.getByLabel('Max current (A)').fill('0.2');
+  await page.getByLabel('Max current (A)').blur();
+  await page.getByRole('button', { name: 'Sketch' }).click();
+  const editor = page.getByLabel('Sketch source');
+  await editor.fill('// saved marker\n' + (await editor.inputValue()));
+  page.once('dialog', (d) => d.accept('my-led'));
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByLabel('Project')).toHaveValue('saved:my-led');
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export .ltp' }).click();
+  const ltp = (await (await download).path())!;
+
+  for (const how of ['browser storage', '.ltp import']) {
+    await page.goto('/');
+    await expect(page.getByTestId('diagnostics')).toBeAttached();
+    if (how === '.ltp import') await page.locator('input[type=file]').setInputFiles({ name: 'my-led.ltp', mimeType: 'application/zip', buffer: (await import('node:fs')).readFileSync(ltp) });
+    else await page.getByLabel('Project').selectOption('saved:my-led');
+    await page.getByRole('button', { name: 'Run' }).click();
+    await expect(page.getByTestId('diagnostics'), how).toContainText('PIN_OVERCURRENT'); // firmware came back from .build/
+    await expect(page.getByTestId('diagnostics'), how).not.toContainText('LED_OVERCURRENT'); // the edit was saved
+    await page.getByRole('button', { name: 'Sketch' }).click();
+    await expect(page.getByLabel('Sketch source'), how).toHaveValue(/^\/\/ saved marker/);
+  }
+});
+
+test('an ESP32 runs MicroPython: button, serial and script edits', async ({ page }) => {
+  await open(page, 'esp32-micropython');
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByTestId('serial')).toContainText('esp32 ready\nreleased');
+  // Button "btn" centre is world (402,62), as in the Uno example.
+  await page.mouse.move(...(await toScreen(page, 402, 62)));
+  await page.mouse.down();
+  await expect(page.getByTestId('serial')).toContainText('pressed');
+  await page.mouse.up();
+  await expect(page.getByTestId('serial')).toContainText(/pressed\s+released/);
+  await expect(page.getByTestId('diagnostics')).not.toContainText('_');
+
+  await page.getByRole('button', { name: 'Sketch' }).click();
+  const editor = page.getByLabel('Sketch source');
+  await expect(editor).toHaveValue(/from machine import Pin/);
+  await editor.fill((await editor.inputValue()).replace("print('esp32 ready')", "print('edited', 6 * 7)"));
+  await page.getByRole('button', { name: 'Run script' }).click();
+  await expect(page.getByTestId('serial')).toContainText('edited 42');
+});

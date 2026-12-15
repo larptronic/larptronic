@@ -1,0 +1,29 @@
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 13px system-ui, sans-serif; background: #0f1114; color: #e6e6e6; }
+.app { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; }
+header { display: flex; gap: 6px; align-items: center; padding: 6px 10px; background: #1b1f25; border-bottom: 1px solid #2a2f37; flex-wrap: wrap; }
+header .sep { width: 1px; height: 20px; background: #333; margin: 0 4px; }
+button, select, input { background: #262b33; color: inherit; border: 1px solid #3a404a; border-radius: 4px; padding: 3px 8px; font: inherit; }
+button:hover { background: #303640; }
+main { display: grid; grid-template-columns: 1fr 340px; min-height: 0; }
+.viewport { width: 100%; height: 100%; display: block; touch-action: none; }
+aside { display: flex; flex-direction: column; border-left: 1px solid #2a2f37; min-height: 0; overflow: auto; }
+aside section { padding: 8px 10px; border-bottom: 1px solid #2a2f37; }
+aside section.grow { flex: 1; display: flex; flex-direction: column; min-height: 160px; }
+h3 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #9aa4b2; }
+pre { flex: 1; margin: 6px 0 0; background: #0b0d10; padding: 8px; overflow: auto; white-space: pre-wrap; font: 12px ui-monospace, monospace; min-height: 80px; }
+.muted { color: #7d8794; font-size: 12px; }
+.diags { list-style: none; margin: 0; padding: 0; }
+.diags li { padding: 5px 6px; margin-bottom: 4px; border-left: 3px solid; background: #181c22; cursor: pointer; }
+.diags li.error { border-color: #ff453a; }
+.diags li.warning { border-color: #ffa500; }
+.diags li div { color: #b9c1cc; margin-top: 2px; }
+.field { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 4px 0; }
+.field input[type=number] { width: 110px; }
+.tabs { display: flex; gap: 4px; }
+.tabs .on { background: #3a4250; }
+.error { background: #4a1d1d; border: 1px solid #ff453a; padding: 6px; margin: 8px; border-radius: 4px; cursor: pointer; }
+footer { padding: 4px 10px; background: #1b1f25; border-top: 1px solid #2a2f37; color: #9aa4b2; font: 12px ui-monospace, monospace; }
+.code { flex: 1; min-height: 200px; margin: 6px 0; background: #0b0d10; color: inherit; border: 1px solid #2a2f37; font: 12px ui-monospace, monospace; padding: 8px; resize: none; }
+.error { white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: 11px; }

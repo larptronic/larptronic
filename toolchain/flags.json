@@ -1,0 +1,5 @@
+{
+  "comment": "Fast-mode sketch build flags, shared by the desktop sidecar (lt-cli) and the in-browser compiler. Paths: include/, runtime/ relative to the toolchain dir.",
+  "compile": ["--target=wasm32", "-O2", "-std=c++17", "-ffreestanding", "-nostdlib", "-nostdinc++", "-nostdlibinc", "-fno-exceptions", "-fno-rtti", "-include", "Arduino.h"],
+  "link": ["-Wl,--no-entry", "-Wl,--export=setup", "-Wl,--export=loop", "-Wl,--export-if-defined=__wasm_call_ctors", "-Wl,--strip-all"]
+}

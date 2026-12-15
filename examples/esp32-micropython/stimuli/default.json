@@ -1,0 +1,4 @@
+[
+  { "t_ms": 500, "part": "btn", "action": "press" },
+  { "t_ms": 1200, "part": "btn", "action": "release" }
+]

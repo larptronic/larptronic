@@ -1,0 +1,43 @@
+import type { Action, Command, Firmware, Project, RunReport } from './types';
+
+/** Everything the UI may ask of the simulation core (ADR-001). */
+export interface SimBackend {
+  /** Loads a project and its firmware (board id → firmware) and resets the simulation. */
+  load(project: Project, firmware: Record<string, Firmware>): Promise<Project>;
+  /** Applies an edit; the simulation restarts from t = 0 with the new circuit. */
+  execute(cmd: Command): Promise<Project>;
+  undo(): Promise<Project>;
+  redo(): Promise<Project>;
+  play(): void;
+  pause(): void;
+  reset(): void;
+  setSpeed(realTimeFactor: number): void;
+  inject(part: string, action: Action): void;
+  /** Replaces one board's firmware and restarts the simulation. */
+  setFirmware(board: string, firmware: Firmware): void;
+  /** Compiles a sketch to fast-mode wasm. Only where a toolchain exists (desktop sidecar). */
+  compile?(source: string): Promise<Uint8Array>;
+  onFrame(cb: (r: RunReport) => void): void;
+  onError(cb: (message: string) => void): void;
+}
+
+export interface Capabilities {
+  tauri: boolean;
+  webSerial: boolean;
+}
+
+export function capabilities(): Capabilities {
+  return {
+    tauri: '__TAURI_INTERNALS__' in globalThis,
+    webSerial: 'serial' in navigator,
+  };
+}
+
+export async function createBackend(): Promise<SimBackend> {
+  if (capabilities().tauri) {
+    const { TauriBackend } = await import('./tauri');
+    return new TauriBackend();
+  }
+  const { WasmBackend } = await import('./wasm');
+  return new WasmBackend();
+}

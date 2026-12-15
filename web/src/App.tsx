@@ -1,0 +1,352 @@
+import { useEffect, useRef, useState } from 'react';
+import { createBackend, type SimBackend } from './backend/api';
+import type { Command, Firmware, Project, RunReport } from './backend/types';
+import { ADDABLE, LAYOUTS } from './parts';
+import { CircuitView } from './render/CircuitView';
+import { BOARD_KINDS, PYTHON_BOARDS, folder, fromFiles, opfs, sketchFile, toFiles, unzip, zip, type Files } from './storage';
+
+const BASE = import.meta.env.BASE_URL;
+const PARAM_LABELS: Record<string, string> = { ohms: 'Resistance (Ω)', watts: 'Power rating (W)', vf: 'Forward voltage (V)', if_ref: 'Reference current (A)', n: 'Ideality', rs: 'Series R (Ω)', if_max: 'Max current (A)', pos: 'Position (0–1)' };
+const DEFAULTS: Record<string, Record<string, number>> = { resistor: { ohms: 220, watts: 0.25 }, led: { vf: 2, if_ref: 0.02, n: 2, rs: 5, if_max: 0.03 }, pot: { ohms: 10000, pos: 0.5 } };
+
+async function fetchOk(url: string) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${url}: ${r.status}`);
+  return r;
+}
+
+/** Bundled examples are served flat (`<board>.ino`/`.py`, `<board>.wasm`); map them onto the project tree. */
+async function exampleFiles(name: string): Promise<Files> {
+  const dir = `${BASE}examples/${name}/`;
+  const json = new Uint8Array(await (await fetchOk(`${dir}project.json`)).arrayBuffer());
+  const files: Files = { 'project.json': json };
+  for (const part of (JSON.parse(new TextDecoder().decode(json)) as Project).parts.filter((x) => BOARD_KINDS.includes(x.kind))) {
+    // Ask only for files that exist: static hosts may answer a missing path with index.html.
+    const py = PYTHON_BOARDS.includes(part.kind);
+    const wanted = [[`${part.id}.${py ? 'py' : 'ino'}`, `firmware/${part.id}/${sketchFile(part.kind)}`]];
+    if (!py) wanted.push([`${part.id}.wasm`, `.build/${part.id}.wasm`]);
+    for (const [url, path] of wanted) {
+      const r = await fetch(dir + url);
+      if (r.ok) files[path] = new Uint8Array(await r.arrayBuffer());
+    }
+  }
+  return files;
+}
+
+const desktop = '__TAURI_INTERNALS__' in globalThis;
+
+const firstBoard = (p: Project) => p.parts.find((x) => BOARD_KINDS.includes(x.kind));
+const isPython = (p: Project | null) => PYTHON_BOARDS.includes((p && firstBoard(p)?.kind) ?? '');
+
+// The MicroPython interpreter (~0.5 MB) is an app asset, fetched once when a Python board appears.
+let interpreter: Promise<Uint8Array> | null = null;
+const micropython = () =>
+  (interpreter ??= fetchOk(`${BASE}micropython.wasm`).then(async (r) => new Uint8Array(await r.arrayBuffer())).catch((e) => {
+    interpreter = null;
+    throw e;
+  }));
+
+export function App() {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const viewRef = useRef<CircuitView | null>(null);
+  const [backend, setBackend] = useState<SimBackend | null>(null);
+  const [examples, setExamples] = useState<string[]>([]);
+  const [saved, setSaved] = useState<string[]>([]);
+  const [source, setSource] = useState('example:button');
+  const [folderPath, setFolderPath] = useState<string | null>(null);
+  const firmwareRef = useRef<Record<string, Uint8Array>>({});
+  const [project, setProject] = useState<Project | null>(null);
+  const [report, setReport] = useState<RunReport | null>(null);
+  const [sketch, setSketch] = useState('');
+  const [running, setRunning] = useState(false);
+  const [speed, setSpeed] = useState(1);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [tab, setTab] = useState<'serial' | 'sketch'>('serial');
+  const [error, setError] = useState('');
+  const runningRef = useRef(running);
+  runningRef.current = running;
+
+  useEffect(() => {
+    createBackend().then((b) => {
+      b.onFrame(setReport);
+      b.onError(setError);
+      if ('onCompilerProgress' in b) (b as { onCompilerProgress: (f: number) => void }).onCompilerProgress = setProgress;
+      setBackend(b);
+    });
+    fetchOk(`${BASE}examples/index.json`).then((r) => r.json()).then(setExamples, (e) => setError(String(e)));
+    if (!desktop && opfs.available()) opfs.list().then(setSaved, () => {});
+  }, []);
+
+  const apply = (p: Promise<Project>) => p.then(setProject, (e: Error) => setError(e.message));
+  const exec = (cmd: Command) => backend && apply(backend.execute(cmd));
+
+  const openFiles = async (files: Files) => {
+    if (!backend) return;
+    const { project: p, sketches, firmware } = fromFiles(files);
+    firmwareRef.current = firmware;
+    const all: Record<string, Firmware> = Object.fromEntries(Object.entries(firmware).map(([b, wasm]) => [b, { wasm }]));
+    for (const part of p.parts.filter((x) => PYTHON_BOARDS.includes(x.kind) && sketches[x.id] !== undefined)) {
+      all[part.id] = { wasm: await micropython(), script: sketches[part.id] };
+    }
+    // shortcut: the editor shows the first board's sketch only; per-board tabs come with multi-board UI.
+    const board = firstBoard(p);
+    setSketch((board && sketches[board.id]) ?? '');
+    setSelected(null);
+    setError('');
+    await apply(backend.load(p, all));
+  };
+
+  useEffect(() => {
+    if (!backend) return;
+    const [kind, name] = [source.slice(0, source.indexOf(':')), source.slice(source.indexOf(':') + 1)];
+    if (kind === 'folder') return; // opened explicitly
+    (kind === 'saved' ? opfs.load(name) : exampleFiles(name)).then(openFiles).catch((e) => setError(String(e)));
+  }, [backend, source]);
+
+  const currentFiles = (p: Project = project!) => {
+    const board = firstBoard(p);
+    return toFiles(p, board ? { [board.id]: sketch } : {}, firmwareRef.current);
+  };
+
+  const save = async () => {
+    if (!project) return;
+    try {
+      if (desktop) {
+        const dir = folderPath ?? (await folder.pick());
+        if (!dir) return;
+        await folder.save(dir, currentFiles());
+        setFolderPath(dir);
+        return;
+      }
+      const name = prompt('Save project in this browser as', source.startsWith('saved:') ? source.slice(6) : project.name)?.trim();
+      if (!name) return;
+      if (/[/\\]/.test(name)) throw new Error('project names cannot contain / or \\');
+      await opfs.save(name, currentFiles({ ...project, name }));
+      setSaved(await opfs.list());
+      setSource(`saved:${name}`);
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  const openFolder = async () => {
+    const dir = await folder.pick();
+    if (!dir) return;
+    try {
+      await openFiles(await folder.load(dir));
+      setFolderPath(dir);
+      setSource(`folder:${dir}`);
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  const exportLtp = () => {
+    if (!project) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([zip(currentFiles()) as BlobPart], { type: 'application/zip' }));
+    a.download = `${project.name || 'project'}.ltp`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+
+  const importLtp = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      await openFiles(await unzip(new Uint8Array(await file.arrayBuffer())));
+      setFolderPath(null);
+      setSource(`folder:${file.name}`);
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  useEffect(() => {
+    if (!canvasRef.current || !backend) return;
+    const view = new CircuitView(canvasRef.current, {
+      select: setSelected,
+      moved: (id, x, y) => exec({ cmd: 'movePart', id, x, y }),
+      wire: (a, b) => exec({ cmd: 'addWire', wire: { id: `w${Date.now().toString(36)}`, a, b } }),
+      press: (id, down) => backend.inject(id, { action: down ? 'press' : 'release' }),
+      isRunning: () => runningRef.current,
+    });
+    viewRef.current = view;
+    return () => view.dispose();
+  }, [backend]);
+
+  useEffect(() => {
+    if (project) viewRef.current?.setProject(structuredClone(project), selected);
+  }, [project, selected]);
+  useEffect(() => {
+    if (report) viewRef.current?.setFrame(report);
+  }, [report]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!backend || (e.target as HTMLElement).tagName === 'INPUT') return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') apply(e.shiftKey ? backend.redo() : backend.undo());
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selected) {
+        exec({ cmd: 'removePart', id: selected });
+        setSelected(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  const toggleRun = () => {
+    if (!backend) return;
+    if (running) backend.pause();
+    else backend.play();
+    setRunning(!running);
+  };
+
+  const addPart = (kind: string) => {
+    if (!project) return;
+    let n = 1;
+    while (project.parts.some((p) => p.id === `${kind}${n}`)) n++;
+    exec({ cmd: 'addPart', part: { id: `${kind}${n}`, kind, x: 380 + n * 10, y: 60 + n * 10 } });
+  };
+
+  const [building, setBuilding] = useState(false);
+  const [progress, setProgress] = useState(1);
+  const build = async () => {
+    const board = project && firstBoard(project);
+    if (!backend || !board) return;
+    if (PYTHON_BOARDS.includes(board.kind)) {
+      // Python needs no build: restart the interpreter with the edited script.
+      try {
+        backend.setFirmware(board.id, { wasm: await micropython(), script: sketch });
+        setError('');
+        setTab('serial');
+      } catch (e) {
+        setError(String(e));
+      }
+      return;
+    }
+    if (!backend.compile) return;
+    setBuilding(true);
+    try {
+      const wasm = await backend.compile(sketch);
+      firmwareRef.current = { ...firmwareRef.current, [board.id]: wasm };
+      backend.setFirmware(board.id, { wasm });
+      setError('');
+      setTab('serial');
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBuilding(false);
+    }
+  };
+
+  const sel = project?.parts.find((p) => p.id === selected);
+  const serial = report ? Object.entries(report.serial).map(([b, t]) => (Object.keys(report.serial).length > 1 ? `[${b}] ` : '') + t).join('') : '';
+
+  return (
+    <div className="app">
+      <header>
+        <strong>Workbench</strong>
+        <select value={source} onChange={(e) => (setFolderPath(null), setSource(e.target.value))} aria-label="Project">
+          {source.startsWith('folder:') && <option value={source}>{source.split(/[/\\]/).at(-1)}</option>}
+          <optgroup label="Examples">
+            {examples.map((x) => (
+              <option key={x} value={`example:${x}`}>{x}</option>
+            ))}
+          </optgroup>
+          {saved.length > 0 && (
+            <optgroup label="Saved in this browser">
+              {saved.map((x) => (
+                <option key={x} value={`saved:${x}`}>{x}</option>
+              ))}
+            </optgroup>
+          )}
+        </select>
+        <button onClick={save} title={desktop ? 'Save to the project folder' : 'Save in this browser (OPFS)'}>Save</button>
+        {desktop && <button onClick={openFolder}>Open…</button>}
+        {!desktop && <button onClick={exportLtp}>Export .ltp</button>}
+        <label className="button">
+          Import .ltp
+          <input type="file" accept=".ltp,.zip" hidden onChange={(e) => (importLtp(e.target.files?.[0]), (e.target.value = ''))} />
+        </label>
+        <span className="sep" />
+        <button onClick={toggleRun} aria-label={running ? 'Pause' : 'Run'}>{running ? '⏸ Pause' : '▶ Run'}</button>
+        <button onClick={() => backend?.reset()}>⟲ Reset</button>
+        <label>
+          Speed
+          <select value={speed} onChange={(e) => (setSpeed(+e.target.value), backend?.setSpeed(+e.target.value))}>
+            {[0.1, 0.5, 1, 2, 10].map((s) => (
+              <option key={s} value={s}>{s}×</option>
+            ))}
+          </select>
+        </label>
+        <span className="sep" />
+        <button onClick={() => backend && apply(backend.undo())} title="Undo (Ctrl+Z)">↶</button>
+        <button onClick={() => backend && apply(backend.redo())} title="Redo (Ctrl+Shift+Z)">↷</button>
+        <span className="sep" />
+        {ADDABLE.map((k) => (
+          <button key={k} onClick={() => addPart(k)}>+ {k}</button>
+        ))}
+      </header>
+      <main>
+        <canvas ref={canvasRef} className="viewport" data-testid="circuit" />
+        <aside>
+          {error && <div className="error" role="alert" onClick={() => setError('')}>{error}</div>}
+          <section>
+            <h3>Diagnostics</h3>
+            {!report?.diagnostics.length && <p className="muted">No problems found.</p>}
+            <ul className="diags" data-testid="diagnostics">
+              {report?.diagnostics.map((d) => (
+                <li key={d.code + d.entity} className={d.severity} onClick={() => setSelected(d.entity.split('.')[0])}>
+                  <b>{d.code}</b> <code>{d.entity}</code>
+                  <div>{d.message}</div>
+                </li>
+              ))}
+            </ul>
+          </section>
+          {sel && (
+            <section>
+              <h3>{sel.id} <span className="muted">({sel.kind})</span></h3>
+              {Object.entries({ ...DEFAULTS[sel.kind], ...sel.params }).map(([k, v]) => (
+                <label key={k} className="field">
+                  {PARAM_LABELS[k] ?? k}
+                  <input
+                    type="number"
+                    step="any"
+                    defaultValue={v}
+                    key={`${sel.id}.${k}.${v}`}
+                    onBlur={(e) => +e.target.value !== v && exec({ cmd: 'setParam', part: sel.id, key: k, value: +e.target.value })}
+                  />
+                </label>
+              ))}
+              {sel.kind === 'pot' && (
+                <label className="field">
+                  Turn knob (live)
+                  <input type="range" min={0} max={1} step={0.01} defaultValue={sel.params?.pos ?? 0.5} onChange={(e) => backend?.inject(sel.id, { action: 'set', key: 'pos', value: +e.target.value })} />
+                </label>
+              )}
+              {LAYOUTS[sel.kind] && <p className="muted">Drag a pin onto another pin to wire it. Delete removes the part.</p>}
+            </section>
+          )}
+          <section className="grow">
+            <div className="tabs">
+              <button className={tab === 'serial' ? 'on' : ''} onClick={() => setTab('serial')}>Serial monitor</button>
+              <button className={tab === 'sketch' ? 'on' : ''} onClick={() => setTab('sketch')}>Sketch</button>
+            </div>
+            {tab === 'sketch' && (backend?.compile || isPython(project)) ? (
+              <>
+                <textarea className="code" spellCheck={false} value={sketch} onChange={(e) => setSketch(e.target.value)} aria-label="Sketch source" />
+                <button onClick={build} disabled={building}>{building ? 'Building…' : isPython(project) ? 'Run script' : 'Build & run'}</button>
+              </>
+            ) : (
+              <pre data-testid={tab}>{tab === 'serial' ? serial : sketch || '(no sketch)'}</pre>
+            )}
+            {tab === 'sketch' && building && progress < 1 && <p className="muted">Downloading compiler… {Math.round(progress * 100)}% (first build only)</p>}
+          </section>
+        </aside>
+      </main>
+      <footer>
+        t = {((report?.t_ms ?? 0) / 1000).toFixed(3)} s · {report?.events ?? 0} events · trace {report?.trace_hash ?? '-'} · {running ? 'running' : 'paused'}
+      </footer>
+    </div>
+  );
+}
