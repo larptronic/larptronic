@@ -15,14 +15,39 @@ use wasmi::{
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Request {
-    PinMode { pin: u8, mode: u8 },
-    DigitalWrite { pin: u8, high: bool },
-    DigitalRead { pin: u8 },
-    AnalogRead { pin: u8 },
-    AnalogWrite { pin: u8, value: i32 },
-    SerialWrite(Vec<u8>),
-    SerialAvailable,
-    SerialRead,
+    PinMode {
+        pin: u8,
+        mode: u8,
+    },
+    DigitalWrite {
+        pin: u8,
+        high: bool,
+    },
+    DigitalRead {
+        pin: u8,
+    },
+    AnalogRead {
+        pin: u8,
+    },
+    AnalogWrite {
+        pin: u8,
+        value: i32,
+    },
+    /// `Serial.begin` / `machine.UART(...)`: the UART's baud rate.
+    UartBegin {
+        port: u8,
+        baud: u32,
+    },
+    UartWrite {
+        port: u8,
+        bytes: Vec<u8>,
+    },
+    UartAvailable {
+        port: u8,
+    },
+    UartRead {
+        port: u8,
+    },
 }
 
 impl Request {
@@ -32,8 +57,8 @@ impl Request {
             self,
             Request::DigitalRead { .. }
                 | Request::AnalogRead { .. }
-                | Request::SerialAvailable
-                | Request::SerialRead
+                | Request::UartAvailable { .. }
+                | Request::UartRead { .. }
         )
     }
 }
@@ -182,12 +207,34 @@ impl FastBoard {
                 },
             )
             .map_err(e)?
+            // serial_*: port 0, kept for firmware built before the uart_* imports.
             .func_wrap("hal", "serial_available", move |_: Caller<Host>| {
-                ioi(Request::SerialAvailable)
+                ioi(Request::UartAvailable { port: 0 })
             })
             .map_err(e)?
             .func_wrap("hal", "serial_read", move |_: Caller<Host>| {
-                ioi(Request::SerialRead)
+                ioi(Request::UartRead { port: 0 })
+            })
+            .map_err(e)?
+            .func_wrap(
+                "hal",
+                "uart_begin",
+                move |_: Caller<Host>, port: i32, baud: i32| {
+                    io(Request::UartBegin {
+                        port: port as u8,
+                        baud: baud.max(0) as u32,
+                    })
+                },
+            )
+            .map_err(e)?
+            .func_wrap(
+                "hal",
+                "uart_available",
+                move |_: Caller<Host>, port: i32| ioi(Request::UartAvailable { port: port as u8 }),
+            )
+            .map_err(e)?
+            .func_wrap("hal", "uart_read", move |_: Caller<Host>, port: i32| {
+                ioi(Request::UartRead { port: port as u8 })
             })
             .map_err(e)?
             .func_wrap("hal", "delay_us", |_: Caller<Host>, us: i64| {
@@ -208,16 +255,20 @@ impl FastBoard {
                 "hal",
                 "serial_write",
                 |caller: Caller<Host>, ptr: i32, len: i32| -> Result<(), Error> {
-                    let mem = caller
-                        .get_export("memory")
-                        .and_then(Extern::into_memory)
-                        .ok_or_else(|| Error::new("sketch exports no memory"))?;
-                    let (start, len) = (ptr as u32 as usize, len as u32 as usize);
-                    let bytes = mem
-                        .data(&caller)
-                        .get(start..start.saturating_add(len))
-                        .ok_or_else(|| Error::new("serial_write out of bounds"))?;
-                    trap(Trap::Io(Request::SerialWrite(bytes.to_vec())))
+                    let bytes = guest_bytes(&caller, ptr, len)?;
+                    trap(Trap::Io(Request::UartWrite { port: 0, bytes }))
+                },
+            )
+            .map_err(e)?
+            .func_wrap(
+                "hal",
+                "uart_write",
+                |caller: Caller<Host>, port: i32, ptr: i32, len: i32| -> Result<(), Error> {
+                    let bytes = guest_bytes(&caller, ptr, len)?;
+                    trap(Trap::Io(Request::UartWrite {
+                        port: port as u8,
+                        bytes,
+                    }))
                 },
             )
             .map_err(e)?;
@@ -339,6 +390,19 @@ impl FastBoard {
         self.pending = Pending::Halted(msg.clone());
         Step::Halted(msg)
     }
+}
+
+/// Copies `len` bytes at `ptr` out of the guest's linear memory.
+fn guest_bytes(caller: &Caller<Host>, ptr: i32, len: i32) -> Result<Vec<u8>, Error> {
+    let mem = caller
+        .get_export("memory")
+        .and_then(Extern::into_memory)
+        .ok_or_else(|| Error::new("firmware exports no memory"))?;
+    let (start, len) = (ptr as u32 as usize, len as u32 as usize);
+    mem.data(caller)
+        .get(start..start.saturating_add(len))
+        .map(<[u8]>::to_vec)
+        .ok_or_else(|| Error::new("uart write out of bounds"))
 }
 
 #[cfg(test)]

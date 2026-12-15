@@ -809,6 +809,15 @@ M1a in progress. **Part library v1** done: crate `part-library` (schema v1 types
 
 Deviations: fixed 25 °C ambient; constant battery OCV, no cutoff voltage or Peukert, no user-selected averaging window; boards are ideal sources, so an MCU's own supply current is not drawn from a battery that powers it; probes are voltage-only (currents are in the OP table); example stimuli run in the CLI only.
 
+**Multi-board UART + serial input** done:
+- Board data declares its UARTs (`board.uarts`: port, TX/RX firmware pins; Uno: 0 on D1/D0; ESP32: 0 on TX0/RX0, 2 on TX2/RX2). HAL imports `uart_begin/write/available/read(port, …)`; the old `serial_*` imports stay as port 0 for firmware built earlier. `Serial.begin` now starts UART 0 (TX idles high on its pin); MicroPython gets `machine.UART(id, baudrate=…)` with `write`, `any`, `read([n])`, `readline` (non-blocking, as with `timeout=0`).
+- Byte-level link (§4.6): a byte ends 10 bit-times after the transmitter is free; it reaches every RX that *follows* the TX electrically, found by solving the circuit with TX high and low (so dividers, series resistors and transistor level shifters work, and a line that does not reach VIL/VIH is caught). Conservative scheduling keeps it exact: a read at `t` sees exactly the bytes whose stop bit ended by `t`.
+- Checks: `UART_BAUD_MISMATCH` (> 3% apart), `UART_LEVEL`, `UART_RX_NOT_STARTED`, `UART_TX_TO_TX`, `UART_RX_OVERFLOW` (64-byte buffer, bytes arriving while full are lost), and `PIN_OVERVOLTAGE` (input above Vcc + 0.3 V, e.g. 5 V TX into a 3.3 V RX; inputs have no clamp diodes in the model).
+- Serial monitor input is a stimulus (`{"action": "serial", "text": …}`) received on the board's UART 0, so it is replayable and in the trace; web: per-board monitor with an input line.
+- Example `uno-esp32-uart` (pot readings from an Uno through a 1k/2k divider to an ESP32 running MicroPython, LED replies back, threshold typed into the ESP32 monitor) is in the acceptance, determinism and e2e suites.
+
+Deviations: dropped instead of garbled bytes on errors; writes never block (no TX buffer limit or `flush` timing); one RX buffer size for all boards; MicroPython `tx=`/`rx=` pin remapping ignored; port 0 output reaches the monitor even before `begin`, but the pins only after it; `print()` on the ESP32 does not start UART 0, so it reaches the monitor only.
+
 Not started in M0: toolchain download on demand (desktop uses the system clang).
 
 Performance budgets measurable in M0 are gated in CI (`scripts/perf.mjs`): Uno fast-mode RTF on a CPU-bound sketch (`bench/uno-busy`: ~46× native, ~15× wasm under Node), edit → diagnostics on a 200-part circuit (~24 ms p95), LED fault reported at once, core wasm 0.3 MB brotli. Reaching the RTF budget needed a cache of solved circuits per pin-drive state (re-solving on every `digitalWrite` gave 3.5×). Sketch builds compile and link in separate clang calls, so a `wasm-opt` in PATH no longer changes the firmware.

@@ -91,6 +91,13 @@
             "$ref": "#/$defs/Rail"
           }
         },
+        "uarts": {
+          "description": "Hardware UARTs broken out to header pins; port 0 is also the serial monitor.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Uart"
+          }
+        },
         "vcc": {
           "description": "Logic supply: output high level and pull-up target (V).",
           "type": "number",
@@ -368,6 +375,37 @@
       "required": [
         "rth_ja",
         "tj_max"
+      ]
+    },
+    "Uart": {
+      "type": "object",
+      "properties": {
+        "port": {
+          "description": "Firmware UART number (`Serial` = 0, `machine.UART(2)` = 2).",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "rx": {
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "tx": {
+          "description": "Firmware pin numbers (indices into `gpio`).",
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "port",
+        "tx",
+        "rx"
       ]
     },
     "Visual": {

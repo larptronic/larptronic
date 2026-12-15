@@ -55,5 +55,6 @@ required before `scripts/build-web.sh` and the tests):
 ./scripts/build-micropython.sh   # -> toolchain/micropython/micropython.wasm
 ```
 
-Example projects live in `examples/<name>/` (`project.json`, `firmware/<board>/sketch.ino`,
-optional `stimuli/default.json`).
+Example projects live in `examples/<name>/` (`project.json`, `firmware/<board>/sketch.ino` or
+`main.py`, optional `stimuli/default.json`). Stimuli are `press`/`release`, `set` (live
+parameters) and `serial` (text typed into a board's serial monitor), each at a `t_ms`.

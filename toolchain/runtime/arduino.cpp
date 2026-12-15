@@ -1,7 +1,7 @@
 // Runtime pieces of the fast-mode HAL that are not header-inline.
 #include <Arduino.h>
 
-HardwareSerial Serial;
+HardwareSerial Serial(0);
 
 extern "C" {
 void* memcpy(void* d, const void* s, size_t n) {

@@ -176,6 +176,20 @@ pub struct Board {
     pub analog_alias: [u8; 2],
     /// digitalWrite on an input toggles its pull-up (AVR quirk).
     pub write_sets_pullup: bool,
+    /// Hardware UARTs broken out to header pins; port 0 is also the serial monitor.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub uarts: Vec<Uart>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Uart {
+    /// Firmware UART number (`Serial` = 0, `machine.UART(2)` = 2).
+    pub port: u8,
+    /// Firmware pin numbers (indices into `gpio`).
+    pub tx: u8,
+    pub rx: u8,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -499,6 +513,17 @@ fn validate_board(d: &PartDef, b: &Board, err: &mut impl FnMut(String)) {
     }
     if let Some(&p) = b.adc_pins.iter().find(|&&p| p as usize >= b.gpio.len()) {
         err(format!("adc pin {p} is beyond gpio"));
+    }
+    for u in &b.uarts {
+        if [u.tx, u.rx]
+            .iter()
+            .any(|&p| b.gpio.get(p as usize).is_none_or(String::is_empty))
+        {
+            err(format!("uart {} pins must be named gpio", u.port));
+        }
+        if b.uarts.iter().filter(|v| v.port == u.port).count() > 1 {
+            err(format!("uart {} is declared twice", u.port));
+        }
     }
     if b.rails.iter().any(|r| !(r.i_max > 0.0 && r.r > 0.0)) {
         err("rails need r > 0 and i_max > 0".into());

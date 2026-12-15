@@ -1,11 +1,19 @@
 //! M0 acceptance: example projects run headless with the expected behavior and diagnostics.
 
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn run(example: &str, dur: &str) -> serde_json::Value {
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/");
+    run_dir(&examples().join(example), dur)
+}
+
+fn examples() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples")
+}
+
+fn run_dir(dir: &Path, dur: &str) -> serde_json::Value {
     let out = Command::new(env!("CARGO_BIN_EXE_lt"))
-        .args(["run", &format!("{dir}{example}"), "--for", dur, "--json"])
+        .args(["run", dir.to_str().unwrap(), "--for", dur, "--json"])
         .output()
         .expect("lt runs");
     assert!(
@@ -14,6 +22,35 @@ fn run(example: &str, dur: &str) -> serde_json::Value {
         String::from_utf8_lossy(&out.stderr)
     );
     serde_json::from_slice(&out.stdout).expect("json report")
+}
+
+/// A copy of `example` (project, firmware, stimuli) in a temp dir, changed by `edit`.
+fn variant(example: &str, tag: &str, edit: impl FnOnce(&Path)) -> PathBuf {
+    fn copy(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for e in std::fs::read_dir(from).unwrap().map(Result::unwrap) {
+            if e.file_name() == ".build" {
+                continue;
+            }
+            let dest = to.join(e.file_name());
+            if e.file_type().unwrap().is_dir() {
+                copy(&e.path(), &dest);
+            } else {
+                std::fs::copy(e.path(), dest).unwrap();
+            }
+        }
+    }
+    let dir = std::env::temp_dir().join(format!("lt-{example}-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    copy(&examples().join(example), &dir);
+    edit(&dir);
+    dir
+}
+
+fn edit_file(path: &Path, from: &str, to: &str) {
+    let s = std::fs::read_to_string(path).unwrap();
+    assert!(s.contains(from), "{from} not in {}", path.display());
+    std::fs::write(path, s.replace(from, to)).unwrap();
 }
 
 fn codes(r: &serde_json::Value) -> Vec<String> {
@@ -117,4 +154,87 @@ fn runs_are_deterministic() {
     let b = run("button", "2s");
     assert_eq!(a["trace_hash"], b["trace_hash"]);
     assert_eq!(a["events"], b["events"]);
+}
+
+#[test]
+fn uno_and_esp32_talk_over_uart() {
+    let r = run("uno-esp32-uart", "2s");
+    let esp = r["serial"]["esp32"].as_str().unwrap();
+    assert!(
+        esp.starts_with("esp32 ready, threshold 512\npot 256 led off\n"),
+        "{esp}"
+    );
+    // Pot turned up at 1 s; threshold typed into the ESP32's monitor at 1.5 s.
+    assert!(esp.contains("pot 818 led on\n"), "{esp}");
+    assert!(
+        esp.ends_with("threshold 900\npot 818 led off\npot 818 led off\n"),
+        "{esp}"
+    );
+    assert!(codes(&r).is_empty(), "{:?}", codes(&r));
+    assert_eq!(r["leds_ma"]["uno.L"], 0.0);
+    let lit = run("uno-esp32-uart", "1400ms")["leds_ma"]["uno.L"]
+        .as_f64()
+        .unwrap();
+    assert!(lit > 1.0, "ESP32 reply turns the Uno LED on: {lit} mA");
+}
+
+#[test]
+fn uart_mistakes_are_diagnosed() {
+    // 5 V TX straight into the 3.3 V ESP32: data still arrives, the pin is overstressed.
+    let direct = variant("uno-esp32-uart", "direct", |d| {
+        edit_file(
+            &d.join("project.json"),
+            r#""a": "r1.2", "b": "esp32.RX2""#,
+            r#""a": "uno.D1", "b": "esp32.RX2""#,
+        );
+    });
+    let r = run_dir(&direct, "1200ms");
+    assert!(
+        codes(&r).contains(&"PIN_OVERVOLTAGE".to_string()),
+        "{:?}",
+        codes(&r)
+    );
+    assert!(r["serial"]["esp32"].as_str().unwrap().contains("pot 256"));
+
+    let baud = variant("uno-esp32-uart", "baud", |d| {
+        edit_file(
+            &d.join("firmware/esp32/main.py"),
+            "UART(2, baudrate=9600)",
+            "UART(2, baudrate=115200)",
+        );
+    });
+    let r = run_dir(&baud, "1200ms");
+    assert_eq!(codes(&r), ["UART_BAUD_MISMATCH"]);
+    assert!(!r["serial"]["esp32"].as_str().unwrap().contains("pot"));
+
+    let tx_tx = variant("uno-esp32-uart", "txtx", |d| {
+        edit_file(
+            &d.join("project.json"),
+            r#""a": "esp32.TX2", "b": "uno.D0""#,
+            r#""a": "esp32.TX2", "b": "uno.D1""#,
+        );
+    });
+    let c = codes(&run_dir(&tx_tx, "1200ms"));
+    assert!(c.contains(&"UART_TX_TO_TX".to_string()), "{c:?}");
+    // 100 bytes typed while the script sleeps: only the 64-byte buffer survives.
+    let flood = variant("uno-esp32-uart", "flood", |d| {
+        edit_file(
+            &d.join("firmware/esp32/main.py"),
+            "time.sleep_ms(5)",
+            "time.sleep_ms(500)",
+        );
+        let text = "1".repeat(100);
+        edit_file(
+            &d.join("stimuli/default.json"),
+            "[",
+            &format!(
+                r#"[{{ "t_ms": 100, "part": "esp32", "action": "serial", "text": "{text}\n" }},"#
+            ),
+        );
+    });
+    let c = codes(&run_dir(&flood, "1200ms"));
+    assert!(c.contains(&"UART_RX_OVERFLOW".to_string()), "{c:?}");
+    for d in [direct, baud, tx_tx, flood] {
+        let _ = std::fs::remove_dir_all(d);
+    }
 }

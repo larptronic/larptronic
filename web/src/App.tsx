@@ -57,6 +57,7 @@ const micropython = () =>
 export function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const viewRef = useRef<CircuitView | null>(null);
+  const outRef = useRef<HTMLPreElement>(null);
   const [backend, setBackend] = useState<SimBackend | null>(null);
   const [examples, setExamples] = useState<string[]>([]);
   const [saved, setSaved] = useState<string[]>([]);
@@ -69,6 +70,8 @@ export function App() {
   const [running, setRunning] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [selected, setSelected] = useState<string | null>(null);
+  const [monitor, setMonitor] = useState('');
+  const [loaded, setLoaded] = useState('');
   const [tab, setTab] = useState<'serial' | 'sketch' | 'analysis'>('serial');
   const [error, setError] = useState('');
   // Live control values (switch/pot/ldr/ntc), injected into the running sim but not saved in the project.
@@ -126,7 +129,9 @@ export function App() {
     if (kind === 'folder') return; // opened explicitly
     // A quicker switch to another project must not be overwritten when this fetch completes late.
     let stale = false;
-    (kind === 'saved' ? opfs.load(name) : exampleFiles(name)).then((f) => (stale ? undefined : openFiles(f))).catch((e) => setError(String(e)));
+    (kind === 'saved' ? opfs.load(name) : exampleFiles(name))
+      .then((f) => (stale ? undefined : openFiles(f).then(() => setLoaded(source))))
+      .catch((e) => setError(String(e)));
     return () => void (stale = true);
   }, [backend, source]);
 
@@ -269,10 +274,23 @@ export function App() {
   };
 
   const sel = project?.parts.find((p) => p.id === selected);
-  const serial = report ? Object.entries(report.serial).map(([b, t]) => (Object.keys(report.serial).length > 1 ? `[${b}] ` : '') + t).join('') : '';
+  const boards = project?.parts.filter((p) => isBoard(p.kind)).map((p) => p.id) ?? [];
+  const monitorBoard = boards.includes(monitor) ? monitor : boards[0];
+  const serial = (monitorBoard && report?.serial[monitorBoard]) ?? '';
+  useEffect(() => {
+    const pre = outRef.current;
+    if (pre && tab === 'serial') pre.scrollTop = pre.scrollHeight; // follow new output, like a terminal
+  }, [serial, tab]);
+  const sendSerial = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const input = e.currentTarget.elements.namedItem('line') as HTMLInputElement;
+    if (!backend || !monitorBoard) return;
+    backend.inject(monitorBoard, { action: 'serial', text: input.value + '\n' });
+    input.value = '';
+  };
 
   return (
-    <div className="app" data-loaded={project ? 'true' : 'false'}>
+    <div className="app" data-loaded={project ? 'true' : 'false'} data-source={loaded}>
       <header>
         <strong>Workbench</strong>
         <select value={source} onChange={(e) => (setFolderPath(null), setSource(e.target.value))} aria-label="Project">
@@ -393,7 +411,22 @@ export function App() {
                 <button onClick={build} disabled={building}>{building ? 'Building…' : pythonProject(project) ? 'Run script' : 'Build & run'}</button>
               </>
             ) : (
-              <pre data-testid={tab}>{tab === 'serial' ? serial : sketch || '(no sketch)'}</pre>
+              <>
+                {tab === 'serial' && boards.length > 1 && (
+                  <select value={monitorBoard} onChange={(e) => setMonitor(e.target.value)} aria-label="Serial monitor board">
+                    {boards.map((b) => (
+                      <option key={b} value={b}>{b}</option>
+                    ))}
+                  </select>
+                )}
+                <pre data-testid={tab} ref={outRef}>{tab === 'serial' ? serial : sketch || '(no sketch)'}</pre>
+                {tab === 'serial' && monitorBoard && (
+                  <form className="serial-input" onSubmit={sendSerial}>
+                    <input name="line" placeholder={`Send to ${monitorBoard} (Enter)`} aria-label="Serial input" autoComplete="off" />
+                    <button type="submit">Send</button>
+                  </form>
+                )}
+              </>
             )}
             {tab === 'sketch' && building && progress < 1 && <p className="muted">Downloading compiler… {Math.round(progress * 100)}% (first build only)</p>}
           </section>

@@ -9,7 +9,7 @@ async function toScreen(page: Page, wx: number, wy: number): Promise<[number, nu
 async function open(page: Page, example: string) {
   await page.goto('/');
   await page.getByLabel('Project').selectOption(`example:${example}`);
-  await expect(page.getByTestId('diagnostics')).toBeAttached();
+  await expect(page.locator('.app')).toHaveAttribute('data-source', `example:${example}`);
 }
 
 test('blink runs in the web worker and prints to the serial monitor', async ({ page }) => {
@@ -157,4 +157,17 @@ test('clicking a switch on the canvas while running toggles it', async ({ page }
   const first = await box.isChecked();
   await page.mouse.click(...at);
   await expect(box).toBeChecked({ checked: !first });
+});
+
+test('two boards talk over UART and the serial monitor sends input', async ({ page }) => {
+  await open(page, 'uno-esp32-uart');
+  await page.getByRole('button', { name: 'Run' }).click();
+  await page.getByLabel('Speed').selectOption('10');
+  await expect(page.getByTestId('serial')).toContainText('256'); // Uno's monitor: readings it sends
+  await page.getByLabel('Serial monitor board').selectOption('esp32');
+  await expect(page.getByTestId('serial')).toContainText('pot 256 led off');
+  await page.getByLabel('Serial input').fill('100');
+  await page.getByLabel('Serial input').press('Enter');
+  await expect(page.getByTestId('serial')).toContainText('threshold 100');
+  await expect(page.getByTestId('serial')).toContainText('pot 256 led on');
 });
