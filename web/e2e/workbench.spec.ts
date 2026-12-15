@@ -146,3 +146,15 @@ test('analysis shows supplies and the operating point, and probes are undoable',
   await page.getByTitle('Undo (Ctrl+Z)').click();
   await expect(panel.getByRole('row', { name: /^v1 / })).toHaveCount(0);
 });
+
+test('clicking a switch on the canvas while running toggles it', async ({ page }) => {
+  await open(page, 'battery-led');
+  await page.getByRole('button', { name: 'Run' }).click();
+  // Switch "sw" body centre is world (146,52).
+  const at = await toScreen(page, 146, 52);
+  const box = page.getByLabel('Switch on (live)');
+  await page.mouse.click(...at);
+  const first = await box.isChecked();
+  await page.mouse.click(...at);
+  await expect(box).toBeChecked({ checked: !first });
+});

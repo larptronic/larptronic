@@ -3,7 +3,6 @@ import { Analysis } from './Analysis';
 import { createBackend, type SimBackend } from './backend/api';
 import type { Command, Firmware, Project, RunReport } from './backend/types';
 import { isBoard, isPython, modelOf, partDef, PARTS, sketchFile } from './library';
-import { layoutOf } from './parts';
 import { CircuitView } from './render/CircuitView';
 import { folder, fromFiles, opfs, toFiles, unzip, zip, type Files } from './storage';
 
@@ -72,8 +71,24 @@ export function App() {
   const [selected, setSelected] = useState<string | null>(null);
   const [tab, setTab] = useState<'serial' | 'sketch' | 'analysis'>('serial');
   const [error, setError] = useState('');
+  // Live control values (switch/pot/ldr/ntc), injected into the running sim but not saved in the project.
+  const [live, setLive] = useState<Record<string, number>>({});
   const runningRef = useRef(running);
   runningRef.current = running;
+  const setLiveValue = (id: string, key: string, value: number) => {
+    setLive((l) => ({ ...l, [`${id}.${key}`]: value }));
+    backend?.inject(id, { action: 'set', key, value });
+  };
+  const liveValue = (p: Project['parts'][number], key: string) => live[`${p.id}.${key}`] ?? p.params?.[key] ?? partDef(p.kind)!.model.params[key];
+  // The view's callbacks are created once; this ref sees the current project and live values.
+  useEffect(() => setLive({}), [source]);
+  const pressRef = useRef<(id: string, down: boolean) => void>(() => {});
+  pressRef.current = (id, down) => {
+    const part = project?.parts.find((p) => p.id === id);
+    if (!part) return;
+    if (modelOf(part.kind) === 'button') backend?.inject(id, { action: down ? 'press' : 'release' });
+    else if (down) setLiveValue(id, 'on', liveValue(part, 'on') > 0.5 ? 0 : 1);
+  };
 
   useEffect(() => {
     createBackend().then((b) => {
@@ -109,7 +124,10 @@ export function App() {
     if (!backend) return;
     const [kind, name] = [source.slice(0, source.indexOf(':')), source.slice(source.indexOf(':') + 1)];
     if (kind === 'folder') return; // opened explicitly
-    (kind === 'saved' ? opfs.load(name) : exampleFiles(name)).then(openFiles).catch((e) => setError(String(e)));
+    // A quicker switch to another project must not be overwritten when this fetch completes late.
+    let stale = false;
+    (kind === 'saved' ? opfs.load(name) : exampleFiles(name)).then((f) => (stale ? undefined : openFiles(f))).catch((e) => setError(String(e)));
+    return () => void (stale = true);
   }, [backend, source]);
 
   const currentFiles = (p: Project = project!) => {
@@ -176,7 +194,7 @@ export function App() {
       select: setSelected,
       moved: (id, x, y) => exec({ cmd: 'movePart', id, x, y }),
       wire: (a, b) => exec({ cmd: 'addWire', wire: { id: `w${Date.now().toString(36)}`, a, b } }),
-      press: (id, down) => backend.inject(id, { action: down ? 'press' : 'release' }),
+      press: (id, down) => pressRef.current(id, down),
       isRunning: () => runningRef.current,
     });
     viewRef.current = view;
@@ -261,7 +279,7 @@ export function App() {
           {source.startsWith('folder:') && <option value={source}>{source.split(/[/\\]/).at(-1)}</option>}
           <optgroup label="Examples">
             {examples.map((x) => (
-              <option key={x} value={`example:${x}`}>{x}</option>
+              <option key={x} value={`example:${x}`}>{x.replace(/-/g, ' ')}</option>
             ))}
           </optgroup>
           {saved.length > 0 && (
@@ -280,8 +298,8 @@ export function App() {
           <input type="file" accept=".ltp,.zip" hidden onChange={(e) => (importLtp(e.target.files?.[0]), (e.target.value = ''))} />
         </label>
         <span className="sep" />
-        <button onClick={toggleRun} aria-label={running ? 'Pause' : 'Run'}>{running ? '⏸ Pause' : '▶ Run'}</button>
-        <button onClick={() => backend?.reset()}>⟲ Reset</button>
+        <button onClick={toggleRun} aria-label={running ? 'Pause' : 'Run'} className={running ? 'running' : 'primary'}>{running ? '⏸ Pause' : '▶ Run'}</button>
+        <button onClick={() => (backend?.reset(), setLive({}))}>⟲ Reset</button>
         <label>
           Speed
           <select value={speed} onChange={(e) => (setSpeed(+e.target.value), backend?.setSpeed(+e.target.value))}>
@@ -296,8 +314,12 @@ export function App() {
         <span className="sep" />
         <select value="" aria-label="Add part" onChange={(e) => e.target.value && addPart(e.target.value)}>
           <option value="">+ Add part…</option>
-          {PARTS.filter((d) => !d.board).map((d) => (
-            <option key={d.id} value={d.id}>{d.name}</option>
+          {[...new Set(PARTS.filter((d) => !d.board).map((d) => d.category[0]))].map((c) => (
+            <optgroup key={c} label={c[0].toUpperCase() + c.slice(1)}>
+              {PARTS.filter((d) => !d.board && d.category[0] === c).map((d) => (
+                <option key={d.id} value={d.id}>{d.name}</option>
+              ))}
+            </optgroup>
           ))}
         </select>
       </header>
@@ -328,17 +350,18 @@ export function App() {
                     step="any"
                     defaultValue={v}
                     key={`${sel.id}.${k}.${v}`}
+                    onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
                     onBlur={(e) => +e.target.value !== v && exec({ cmd: 'setParam', part: sel.id, key: k, value: +e.target.value })}
                   />
                 </label>
               ))}
               {LIVE[modelOf(sel.kind)]?.map(({ key, label, min, max, log }) => {
-                const value = sel.params?.[key] ?? partDef(sel.kind)!.model.params[key];
-                const set = (v: number) => backend?.inject(sel.id, { action: 'set', key, value: v });
+                const value = liveValue(sel, key);
+                const set = (v: number) => setLiveValue(sel.id, key, v);
                 return key === 'on' ? (
                   <label key={key} className="field">
                     {label}
-                    <input type="checkbox" defaultChecked={value > 0.5} onChange={(e) => set(e.target.checked ? 1 : 0)} />
+                    <input type="checkbox" checked={value > 0.5} onChange={(e) => set(e.target.checked ? 1 : 0)} />
                   </label>
                 ) : (
                   <label key={key} className="field">
@@ -348,13 +371,12 @@ export function App() {
                       min={log ? Math.log10(min) : min}
                       max={log ? Math.log10(max) : max}
                       step={0.01}
-                      defaultValue={log ? Math.log10(value) : value}
+                      value={log ? Math.log10(value) : value}
                       onChange={(e) => set(log ? 10 ** +e.target.value : +e.target.value)}
                     />
                   </label>
                 );
               })}
-              {layoutOf(sel.kind) && <p className="muted">Drag a pin onto another pin to wire it. Delete removes the part.</p>}
             </section>
           )}
           <section className="grow">
@@ -378,7 +400,10 @@ export function App() {
         </aside>
       </main>
       <footer>
-        t = {((report?.t_ms ?? 0) / 1000).toFixed(3)} s · {report?.events ?? 0} events · trace {report?.trace_hash ?? '-'} · {running ? 'running' : 'paused'}
+        <span className={running ? 'state running' : 'state'}>{running ? '● running' : '❚❚ paused'}</span> t = {((report?.t_ms ?? 0) / 1000).toFixed(3)} s · {report?.events ?? 0} events · trace {report?.trace_hash ?? '-'}
+        <span className="hint">
+          Drag a pin onto a pin to wire · drag a part to move it · drag empty space to pan · scroll to zoom · Del removes · {running ? 'click buttons and switches to use them' : 'press Run to start'}
+        </span>
       </footer>
     </div>
   );

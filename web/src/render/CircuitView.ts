@@ -194,9 +194,10 @@ export class CircuitView {
       const part = this.project!.parts.find((p) => p.id === h.id)!;
       this.selected = h.id;
       this.cb.select(h.id);
-      if (modelOf(part.kind) === 'button' && this.cb.isRunning()) {
+      if (['button', 'switch', 'spdt'].includes(modelOf(part.kind)!) && this.cb.isRunning()) {
         this.drag = { mode: 'press', id: h.id, ...base, ox: 0, oy: 0 };
-        this.nodes.get(h.id)!.pressed!.visible = true;
+        const pressed = this.nodes.get(h.id)!.pressed;
+        if (pressed) pressed.visible = true;
         this.cb.press(h.id, true);
       } else {
         this.drag = { mode: 'part', id: h.id, ...base, ox: part.x, oy: part.y };
@@ -249,7 +250,8 @@ export class CircuitView {
       const h = this.hit(...this.toWorld(ev));
       if (h?.kind === 'pin' && h.ref !== d.ref) this.cb.wire(d.ref!, h.ref);
     } else if (d.mode === 'press') {
-      this.nodes.get(d.id!)!.pressed!.visible = false;
+      const pressed = this.nodes.get(d.id!)!.pressed;
+      if (pressed) pressed.visible = false;
       this.cb.press(d.id!, false);
     }
     this.invalidate();
