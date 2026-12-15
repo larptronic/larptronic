@@ -243,7 +243,7 @@ export function App() {
   const serial = report ? Object.entries(report.serial).map(([b, t]) => (Object.keys(report.serial).length > 1 ? `[${b}] ` : '') + t).join('') : '';
 
   return (
-    <div className="app">
+    <div className="app" data-loaded={project ? 'true' : 'false'}>
       <header>
         <strong>Workbench</strong>
         <select value={source} onChange={(e) => (setFolderPath(null), setSource(e.target.value))} aria-label="Project">

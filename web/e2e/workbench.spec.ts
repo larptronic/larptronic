@@ -97,8 +97,12 @@ test('projects persist in browser storage and round-trip through .ltp files', as
   for (const how of ['browser storage', '.ltp import']) {
     await page.goto('/');
     await expect(page.getByTestId('diagnostics')).toBeAttached();
-    if (how === '.ltp import') await page.locator('input[type=file]').setInputFiles({ name: 'my-led.ltp', mimeType: 'application/zip', buffer: (await import('node:fs')).readFileSync(ltp) });
-    else await page.getByLabel('Project').selectOption('saved:my-led');
+    // The backend starts asynchronously: an import or a Run click before it is up is silently dropped.
+    await expect(page.locator('.app')).toHaveAttribute('data-loaded', 'true');
+    if (how === '.ltp import') {
+      await page.locator('input[type=file]').setInputFiles({ name: 'my-led.ltp', mimeType: 'application/zip', buffer: (await import('node:fs')).readFileSync(ltp) });
+      await expect(page.getByLabel('Project'), how).toHaveValue('folder:my-led.ltp');
+    } else await page.getByLabel('Project').selectOption('saved:my-led');
     await page.getByRole('button', { name: 'Run' }).click();
     await expect(page.getByTestId('diagnostics'), how).toContainText('PIN_OVERCURRENT'); // firmware came back from .build/
     await expect(page.getByTestId('diagnostics'), how).not.toContainText('LED_OVERCURRENT'); // the edit was saved

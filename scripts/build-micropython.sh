@@ -11,11 +11,14 @@ SRC=$OUT/src
 SYSROOT=${WASI_SYSROOT:-/usr}
 # --spill-pointers needs a recent Binaryen; the npm build is pinned and runs anywhere Node does.
 WASM_OPT=${WASM_OPT:-npx -y --package=binaryen@132 wasm-opt}
-if [ ! -d "$SRC/.git" ]; then
-  git init -q "$SRC" && git -C "$SRC" remote add origin https://github.com/micropython/micropython.git
+# Source tarball of the pinned commit: avoids `git fetch <sha>`, which GitHub can refuse ("not our ref").
+if [ "$(cat "$SRC/.lt-rev" 2>/dev/null || true)" != "$MP_REV" ]; then
+  rm -rf "$SRC" && mkdir -p "$SRC"
+  curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$OUT/micropython.tar.gz" \
+    "https://github.com/micropython/micropython/archive/$MP_REV.tar.gz"
+  tar xzf "$OUT/micropython.tar.gz" -C "$SRC" --strip-components=1
+  echo "$MP_REV" > "$SRC/.lt-rev"
 fi
-git -C "$SRC" cat-file -e "$MP_REV^{commit}" 2>/dev/null || git -C "$SRC" fetch -q --depth 1 origin "$MP_REV"
-git -C "$SRC" checkout -q "$MP_REV"
 rm -rf "$OUT/gen" "$OUT/embed" # generated headers depend on mpconfigport.h
 make -s -C toolchain/micropython -f embed.mk MICROPYTHON_TOP="$SRC" PACKAGE_DIR="$OUT/embed" BUILD="$OUT/gen" >/dev/null
 
