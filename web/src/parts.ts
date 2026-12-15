@@ -326,4 +326,36 @@ Object.assign(LAYOUTS, {
   },
 } satisfies Record<string, PartLayout>);
 
-export const layoutOf = (kind: string): PartLayout | undefined => LAYOUTS[partDef(kind)?.visual.layout ?? ''];
+// Project components get a generic box: pins down the left side, then the right, labelled.
+const userLayouts = new WeakMap<object, PartLayout>();
+function userLayout(def: NonNullable<ReturnType<typeof partDef>>): PartLayout {
+  const half = Math.ceil(def.pins.length / 2);
+  const pins: Record<string, [number, number]> = {};
+  def.pins.forEach((p, i) => (pins[p.id] = i < half ? [4, 20 + i * 16] : [86, 20 + (i - half) * 16]));
+  return {
+    w: 90,
+    h: 24 + half * 16,
+    pins,
+    draw(ctx, part) {
+      ctx.fillStyle = '#3a3f4b';
+      ctx.fillRect(10, 8, 70, this.h - 12);
+      ctx.fillStyle = '#ccc';
+      ctx.font = '7px sans-serif';
+      ctx.fillText(part.id, 10, 6);
+      ctx.font = '6px monospace';
+      def.pins.forEach((p, i) => {
+        ctx.textAlign = i < half ? 'left' : 'right';
+        ctx.fillText(p.id, i < half ? 12 : 78, 22 + (i < half ? i : i - half) * 16);
+      });
+      ctx.textAlign = 'left';
+      pinDots(ctx, this.pins);
+    },
+  };
+}
+
+export const layoutOf = (kind: string): PartLayout | undefined => {
+  const def = partDef(kind);
+  if (def?.visual.layout !== 'user') return LAYOUTS[def?.visual.layout ?? ''];
+  if (!userLayouts.has(def)) userLayouts.set(def, userLayout(def));
+  return userLayouts.get(def);
+};

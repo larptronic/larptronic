@@ -15,7 +15,7 @@ pub const SCHEMA: u32 = 1;
 /// Licenses accepted in packs (SPDX ids). The core pack itself is CC-BY-4.0 (ADR-013).
 pub const LICENSES: &[&str] = &["CC0-1.0", "CC-BY-4.0", "CC-BY-SA-4.0", "MIT", "Apache-2.0"];
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct PackMeta {
@@ -30,7 +30,7 @@ pub struct PackMeta {
     pub authors: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct PartDef {
@@ -63,7 +63,7 @@ pub struct PartDef {
     pub mpn: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Pin {
@@ -73,7 +73,7 @@ pub struct Pin {
     pub electrical: Electrical,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Electrical {
@@ -90,27 +90,32 @@ pub enum PinKind {
     Ground,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Model {
     pub kind: ModelKind,
-    /// Builtin device id, see [`BUILTINS`].
+    /// Builtin device id, see [`BUILTINS`]; `script` for script models.
     pub id: String,
-    /// Every parameter of the builtin, with its default value.
+    /// Every parameter of the builtin, with its default value; any parameters for a script.
     pub params: BTreeMap<String, f64>,
+    /// Rhai behavior of a `script` model (hooks `init`, `on_pin_change`, `on_timer`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
 }
 
-/// shortcut: only `builtin` in v1; `subcircuit` and `script` (Rhai, §8.3) come with their engines.
+/// shortcut: no `subcircuit` yet (§8.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum ModelKind {
     Builtin,
+    /// Behavior in Rhai, run by the simulator's script host.
+    Script,
 }
 
 /// shortcut: names a Canvas2D layout in the web app; breadboard SVG + glTF come with the asset pipeline.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Visual {
@@ -121,7 +126,7 @@ pub struct Visual {
 }
 
 /// `T_j = T_a + P·rth_ja`, free air (no heatsink).
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Thermal {
@@ -142,7 +147,7 @@ pub enum FirmwareKind {
 }
 
 /// Board electrical model: what firmware sees and how its pins drive the circuit.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Board {
@@ -184,7 +189,7 @@ pub struct Board {
     pub radio: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Uart {
@@ -195,7 +200,7 @@ pub struct Uart {
     pub rx: u8,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Rail {
@@ -329,7 +334,7 @@ impl Pack {
         validate_meta(&meta, &mut errs);
         let mut index = BTreeMap::new();
         for (i, def) in parts.iter().enumerate() {
-            validate_part(&meta, def, &mut errs);
+            validate_part(&meta.id, def, &mut errs);
             for key in std::iter::once(&def.id).chain(&def.aliases) {
                 if index.insert(key.clone(), i).is_some() {
                     errs.push(format!("{}: id or alias `{key}` is already used", def.id));
@@ -425,14 +430,30 @@ fn validate_meta(m: &PackMeta, errs: &mut Vec<String>) {
     }
 }
 
-fn validate_part(meta: &PackMeta, d: &PartDef, errs: &mut Vec<String>) {
+/// Checks a project's own component (`user/<name>`, script model); errors are collected.
+pub fn validate_component(d: &PartDef) -> Result<(), Vec<String>> {
+    let mut errs = vec![];
+    validate_part(USER_PACK, d, &mut errs);
+    if d.model.kind != ModelKind::Script {
+        errs.push(format!(
+            "{}: project components must have a script model",
+            d.id
+        ));
+    }
+    if errs.is_empty() { Ok(()) } else { Err(errs) }
+}
+
+/// Pack id of components defined inside a project.
+pub const USER_PACK: &str = "user";
+
+fn validate_part(pack: &str, d: &PartDef, errs: &mut Vec<String>) {
     let mut err = |msg: String| errs.push(format!("{}: {msg}", d.id));
     if d.schema != SCHEMA {
         err(format!("schema {} (supported: {SCHEMA})", d.schema));
     }
     match d.id.split_once('/') {
-        Some((pack, name)) if pack == meta.id && is_slug(name) => {}
-        _ => err(format!("id must be `{}/<lowercase [a-z0-9-]>`", meta.id)),
+        Some((p, name)) if p == pack && is_slug(name) => {}
+        _ => err(format!("id must be `{pack}/<lowercase [a-z0-9-]>`")),
     }
     if !is_semver(&d.version) {
         err(format!("version `{}` is not MAJOR.MINOR.PATCH", d.version));
@@ -456,6 +477,26 @@ fn validate_part(meta: &PackMeta, d: &PartDef, errs: &mut Vec<String>) {
                 p.id
             ));
         }
+    }
+    if d.model.kind == ModelKind::Script {
+        if d.model.id != "script"
+            || d.model
+                .source
+                .as_deref()
+                .is_none_or(|s| s.trim().is_empty())
+        {
+            err("a script model has id `script` and a non-empty `source`".into());
+        }
+        if d.board.is_some() {
+            err("a script model takes no `board` section".into());
+        }
+        if let Some((k, _)) = d.model.params.iter().find(|(_, v)| !v.is_finite()) {
+            err(format!("param `{k}` is not finite"));
+        }
+        return;
+    }
+    if d.model.source.is_some() {
+        err("only script models take a `source`".into());
     }
     let Some(b) = BUILTINS.iter().find(|b| b.id == d.model.id) else {
         let known: Vec<_> = BUILTINS.iter().map(|b| b.id).collect();

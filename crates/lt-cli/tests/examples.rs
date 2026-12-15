@@ -309,3 +309,71 @@ fn espnow_mistakes_are_diagnosed() {
         let _ = std::fs::remove_dir_all(d);
     }
 }
+
+#[test]
+fn user_component_runs_its_rhai_behavior() {
+    let r = run("user-component", "2100ms");
+    assert_eq!(r["serial"]["blink"], "enabled\n");
+    // Enabled at 500 ms, OUT toggles every 250 ms: rising edges at 750, 1250, 1750 ms.
+    assert_eq!(r["serial"]["uno"], "1\r\n3\r\n");
+    assert!(codes(&r).is_empty(), "{:?}", codes(&r));
+    let lit = run("user-component", "1300ms")["leds_ma"]["led1"]
+        .as_f64()
+        .unwrap();
+    assert!(
+        (10.0..14.0).contains(&lit),
+        "OUT high drives the LED: {lit} mA"
+    );
+}
+
+#[test]
+fn broken_user_components_fault_gracefully() {
+    let project = |d: &Path| d.join("project.json");
+    // Budget overrun in a hook: the component stops, the Uno keeps running.
+    let spin = variant("user-component", "spin", |d| {
+        edit_file(
+            &project(d),
+            r#"fn on_timer() {\n"#,
+            r#"fn on_timer() {\n    loop {}\n"#,
+        );
+    });
+    let r = run_dir(&spin, "2100ms");
+    // A faulted component releases its pins, so the Uno's D2 is left floating.
+    assert_eq!(codes(&r), ["SCRIPT_FAULT", "FLOATING_INPUT"]);
+    let msg = r["diagnostics"][0]["message"].as_str().unwrap();
+    assert!(msg.contains("budget"), "{msg}");
+    assert_eq!(
+        r["serial"]["uno"], "0\r\n0\r\n",
+        "no edges after the fault, sketch alive"
+    );
+
+    // Runtime error (unknown pin) and a syntax error both fault instead of failing the run.
+    let typo = variant("user-component", "typo", |d| {
+        edit_file(
+            &project(d),
+            r#"drive(\"OUT\", 0.0);\n}"#,
+            r#"drive(\"OTU\", 0.0);\n}"#,
+        );
+    });
+    let r = run_dir(&typo, "200ms");
+    assert!(
+        r["diagnostics"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("unknown pin `OTU`")
+    );
+    let syntax = variant("user-component", "syntax", |d| {
+        edit_file(&project(d), "fn init() {", "fn init( {");
+    });
+    let r = run_dir(&syntax, "200ms");
+    assert_eq!(codes(&r)[0], "SCRIPT_FAULT");
+    assert!(
+        r["diagnostics"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("does not compile")
+    );
+    for d in [spin, typo, syntax] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}

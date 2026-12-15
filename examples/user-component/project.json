@@ -1,0 +1,108 @@
+{
+  "format": 1,
+  "name": "user-component",
+  "parts": [
+    {
+      "id": "uno",
+      "kind": "uno",
+      "x": 0.0,
+      "y": 0.0
+    },
+    {
+      "id": "blink",
+      "kind": "user/blinker",
+      "x": 400.0,
+      "y": 20.0
+    },
+    {
+      "id": "r1",
+      "kind": "resistor",
+      "params": {
+        "ohms": 220.0
+      },
+      "x": 400.0,
+      "y": 140.0
+    },
+    {
+      "id": "led1",
+      "kind": "led",
+      "x": 510.0,
+      "y": 120.0
+    }
+  ],
+  "wires": [
+    {
+      "id": "w1",
+      "a": "uno.D7",
+      "b": "blink.EN"
+    },
+    {
+      "id": "w2",
+      "a": "blink.OUT",
+      "b": "uno.D2"
+    },
+    {
+      "id": "w3",
+      "a": "blink.GND",
+      "b": "uno.GND"
+    },
+    {
+      "id": "w4",
+      "a": "blink.OUT",
+      "b": "r1.1"
+    },
+    {
+      "id": "w5",
+      "a": "r1.2",
+      "b": "led1.A"
+    },
+    {
+      "id": "w6",
+      "a": "led1.K",
+      "b": "uno.GND"
+    }
+  ],
+  "components": [
+    {
+      "schema": 1,
+      "id": "user/blinker",
+      "name": "Blinker (enable + output)",
+      "version": "1.0.0",
+      "category": [
+        "user"
+      ],
+      "pins": [
+        {
+          "id": "EN",
+          "electrical": {
+            "kind": "io"
+          }
+        },
+        {
+          "id": "OUT",
+          "electrical": {
+            "kind": "io"
+          }
+        },
+        {
+          "id": "GND",
+          "electrical": {
+            "kind": "ground"
+          }
+        }
+      ],
+      "model": {
+        "kind": "script",
+        "id": "script",
+        "params": {
+          "period_ms": 250.0,
+          "v_out": 5.0
+        },
+        "source": "// Blinker: while EN is high, OUT toggles every period_ms.\nfn init() {\n    this.on = false;\n    this.out = false;\n    drive(\"OUT\", 0.0);\n}\n\nfn on_pin_change(pin, high) {\n    if pin != \"EN\" { return; }\n    this.on = high;\n    if high {\n        print(\"enabled\");\n        timer(param(\"period_ms\"));\n    } else {\n        print(\"disabled\");\n        this.out = false;\n        drive(\"OUT\", 0.0);\n    }\n}\n\nfn on_timer() {\n    if !this.on { return; }\n    this.out = !this.out;\n    drive(\"OUT\", if this.out { param(\"v_out\") } else { 0.0 });\n    timer(param(\"period_ms\"));\n}\n"
+      },
+      "visual": {
+        "layout": "user"
+      }
+    }
+  ]
+}

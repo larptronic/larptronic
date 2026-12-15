@@ -1,4 +1,5 @@
 // Mirrors of app-core's serde types.
+import type { PartDef } from '../library';
 // shortcut: hand-written; generate with ts-rs and check for drift in CI once the API grows.
 
 export interface Part {
@@ -21,6 +22,8 @@ export interface Project {
   parts: Part[];
   wires: Wire[];
   probes?: Probe[];
+  /** Project-local part definitions (`user/...` kinds) with Rhai behavior. */
+  components?: PartDef[];
 }
 
 /** Voltmeter: endpoint `a` relative to `b` (ground when absent). */
@@ -39,6 +42,8 @@ export type Command =
   | { cmd: 'removeProbe'; id: string }
   | { cmd: 'setParam'; part: string; key: string; value: number | null }
   | { cmd: 'movePart'; id: string; x: number; y: number }
+  | { cmd: 'defineComponent'; def: PartDef }
+  | { cmd: 'removeComponent'; kind: string }
   | { cmd: 'batch'; cmds: Command[] };
 
 export type Action = { action: 'press' } | { action: 'release' } | { action: 'set'; key: string; value: number } | { action: 'serial'; text: string };

@@ -172,19 +172,26 @@
       "type": "object",
       "properties": {
         "id": {
-          "description": "Builtin device id, see [`BUILTINS`].",
+          "description": "Builtin device id, see [`BUILTINS`]; `script` for script models.",
           "type": "string"
         },
         "kind": {
           "$ref": "#/$defs/ModelKind"
         },
         "params": {
-          "description": "Every parameter of the builtin, with its default value.",
+          "description": "Every parameter of the builtin, with its default value; any parameters for a script.",
           "type": "object",
           "additionalProperties": {
             "type": "number",
             "format": "double"
           }
+        },
+        "source": {
+          "description": "Rhai behavior of a `script` model (hooks `init`, `on_pin_change`, `on_timer`).",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "additionalProperties": false,
@@ -195,10 +202,19 @@
       ]
     },
     "ModelKind": {
-      "description": "shortcut: only `builtin` in v1; `subcircuit` and `script` (Rhai, §8.3) come with their engines.",
-      "type": "string",
-      "enum": [
-        "builtin"
+      "description": "shortcut: no `subcircuit` yet (§8.3).",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "builtin"
+          ]
+        },
+        {
+          "description": "Behavior in Rhai, run by the simulator's script host.",
+          "type": "string",
+          "const": "script"
+        }
       ]
     },
     "PartDef": {

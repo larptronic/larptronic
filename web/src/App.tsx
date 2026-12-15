@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Analysis } from './Analysis';
 import { createBackend, type SimBackend } from './backend/api';
 import type { Command, Firmware, Project, RunReport } from './backend/types';
-import { isBoard, isPython, modelOf, partDef, PARTS, sketchFile } from './library';
+import { ComponentEditor, NEW_COMPONENT } from './ComponentEditor';
+import { isBoard, isPython, modelOf, partDef, PARTS, setProjectComponents, sketchFile } from './library';
+import type { PartDef } from './library';
 import { CircuitView } from './render/CircuitView';
 import { folder, fromFiles, opfs, toFiles, unzip, zip, type Files } from './storage';
 
@@ -72,7 +74,8 @@ export function App() {
   const [selected, setSelected] = useState<string | null>(null);
   const [monitor, setMonitor] = useState('');
   const [loaded, setLoaded] = useState('');
-  const [tab, setTab] = useState<'serial' | 'sketch' | 'analysis'>('serial');
+  const [tab, setTab] = useState<'serial' | 'sketch' | 'analysis' | 'component'>('serial');
+  const [editing, setEditing] = useState<PartDef | null>(null);
   const [error, setError] = useState('');
   // Live control values (switch/pot/ldr/ntc), injected into the running sim but not saved in the project.
   const [live, setLive] = useState<Record<string, number>>({});
@@ -104,7 +107,24 @@ export function App() {
     if (!desktop && opfs.available()) opfs.list().then(setSaved, () => {});
   }, []);
 
-  const apply = (p: Promise<Project>) => p.then(setProject, (e: Error) => setError(e.message));
+  const show = (p: Project) => {
+    setProjectComponents(p.components); // before the view redraws parts of these kinds
+    setProject(p);
+  };
+  const apply = (p: Promise<Project>) => p.then(show, (e: Error) => setError(e.message));
+  const editComponent = (def: PartDef) => {
+    setEditing(def);
+    setTab('component');
+  };
+  const closeEditor = () => {
+    setEditing(null);
+    setTab('serial');
+  };
+  const saveComponent = (def: PartDef) =>
+    backend?.execute({ cmd: 'defineComponent', def }).then(
+      (p) => (show(p), setError(''), closeEditor()),
+      (e: Error) => setError(e.message),
+    );
   const exec = (cmd: Command) => backend && apply(backend.execute(cmd));
 
   const openFiles = async (files: Files) => {
@@ -235,7 +255,7 @@ export function App() {
 
   const addPart = (kind: string) => {
     if (!project) return;
-    const prefix = modelOf(kind);
+    const prefix = kind.startsWith('user/') ? kind.slice(5) : modelOf(kind);
     let n = 1;
     while (project.parts.some((p) => p.id === `${prefix}${n}`)) n++;
     const k = project.parts.length; // next free slot on a grid right of the board
@@ -275,7 +295,9 @@ export function App() {
 
   const sel = project?.parts.find((p) => p.id === selected);
   const boards = project?.parts.filter((p) => isBoard(p.kind)).map((p) => p.id) ?? [];
-  const monitorBoard = boards.includes(monitor) ? monitor : boards[0];
+  // Components print to the monitor too; only boards take input.
+  const monitored = [...new Set([...boards, ...Object.keys(report?.serial ?? {})])];
+  const monitorBoard = monitored.includes(monitor) ? monitor : monitored[0];
   const serial = (monitorBoard && report?.serial[monitorBoard]) ?? '';
   useEffect(() => {
     const pre = outRef.current;
@@ -330,7 +352,7 @@ export function App() {
         <button onClick={() => backend && apply(backend.undo())} title="Undo (Ctrl+Z)">↶</button>
         <button onClick={() => backend && apply(backend.redo())} title="Redo (Ctrl+Shift+Z)">↷</button>
         <span className="sep" />
-        <select value="" aria-label="Add part" onChange={(e) => e.target.value && addPart(e.target.value)}>
+        <select value="" aria-label="Add part" onChange={(e) => (e.target.value === 'new' ? editComponent(NEW_COMPONENT) : e.target.value && addPart(e.target.value))}>
           <option value="">+ Add part…</option>
           {[...new Set(PARTS.filter((d) => !d.board).map((d) => d.category[0]))].map((c) => (
             <optgroup key={c} label={c[0].toUpperCase() + c.slice(1)}>
@@ -339,6 +361,12 @@ export function App() {
               ))}
             </optgroup>
           ))}
+          <optgroup label="Project components">
+            {project?.components?.map((d) => (
+              <option key={d.id} value={d.id}>{d.name}</option>
+            ))}
+            <option value="new">New component…</option>
+          </optgroup>
         </select>
       </header>
       <main>
@@ -361,6 +389,7 @@ export function App() {
             <section>
               <h3>{sel.id} <span className="muted">({partDef(sel.kind)?.name ?? sel.kind})</span></h3>
               {report?.radios?.[sel.id] && <p className="muted">ESP-NOW MAC {report.radios[sel.id]}</p>}
+              {sel.kind.startsWith('user/') && <button onClick={() => editComponent(partDef(sel.kind)!)}>Edit component</button>}
               {Object.entries({ ...partDef(sel.kind)?.model.params, ...sel.params }).map(([k, v]) => (
                 <label key={k} className="field">
                   {PARAM_LABELS[k] ?? k}
@@ -403,8 +432,17 @@ export function App() {
               <button className={tab === 'serial' ? 'on' : ''} onClick={() => setTab('serial')}>Serial monitor</button>
               <button className={tab === 'sketch' ? 'on' : ''} onClick={() => setTab('sketch')}>Sketch</button>
               <button className={tab === 'analysis' ? 'on' : ''} onClick={() => setTab('analysis')}>Analysis</button>
+              {editing && <button className={tab === 'component' ? 'on' : ''} onClick={() => setTab('component')}>Component</button>}
             </div>
-            {tab === 'analysis' ? (
+            {tab === 'component' && editing ? (
+              <ComponentEditor
+                key={editing.id}
+                def={editing}
+                save={saveComponent}
+                remove={editing.id === 'user/' ? undefined : () => (exec({ cmd: 'removeComponent', kind: editing.id }), closeEditor())}
+                close={closeEditor}
+              />
+            ) : tab === 'analysis' ? (
               project && <Analysis project={project} report={report} exec={exec} />
             ) : tab === 'sketch' && (backend?.compile || pythonProject(project)) ? (
               <>
@@ -413,15 +451,15 @@ export function App() {
               </>
             ) : (
               <>
-                {tab === 'serial' && boards.length > 1 && (
+                {tab === 'serial' && monitored.length > 1 && (
                   <select value={monitorBoard} onChange={(e) => setMonitor(e.target.value)} aria-label="Serial monitor board">
-                    {boards.map((b) => (
+                    {monitored.map((b) => (
                       <option key={b} value={b}>{b}</option>
                     ))}
                   </select>
                 )}
                 <pre data-testid={tab} ref={outRef}>{tab === 'serial' ? serial : sketch || '(no sketch)'}</pre>
-                {tab === 'serial' && monitorBoard && (
+                {tab === 'serial' && monitorBoard && boards.includes(monitorBoard) && (
                   <form className="serial-input" onSubmit={sendSerial}>
                     <input name="line" placeholder={`Send to ${monitorBoard} (Enter)`} aria-label="Serial input" autoComplete="off" />
                     <button type="submit">Send</button>

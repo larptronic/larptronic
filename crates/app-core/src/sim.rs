@@ -9,6 +9,8 @@ use crate::project::Project;
 use circuit_solver::{Circuit, Element, Node, Solution, VT};
 use libm::{exp, log, pow};
 use mcu_fast::{FastBoard, Request, Step};
+use part_library::{ModelKind, PinKind};
+use script_host::{AST, Dynamic, Hook, Io, ScriptHost};
 use serde::{Deserialize, Serialize};
 use sim_core::{PS_PER_MS, PS_PER_S, PS_PER_US, SimTime, Trace};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -166,6 +168,28 @@ struct Board {
     radio: Option<Radio>,
 }
 
+/// A user component instance running its Rhai behavior (§8.3).
+struct ScriptPart {
+    part: usize,
+    /// `None` when the script did not compile (the part is faulted from the start).
+    ast: Option<AST>,
+    state: Dynamic,
+    /// Pins the script drives → volts (behind `r_out`, relative to ground).
+    drives: BTreeMap<String, f64>,
+    /// Last logic level seen on each input pin, for `on_pin_change`.
+    levels: BTreeMap<String, bool>,
+    timer: Option<SimTime>,
+    faulted: bool,
+}
+
+/// Script pin defaults when the component declares no `vih`/`vil`/`r_out` params (TTL-like
+/// thresholds work for 3.3 V and 5 V logic).
+const SCRIPT_VIH: f64 = 2.0;
+const SCRIPT_VIL: f64 = 0.8;
+const SCRIPT_R_OUT: f64 = 25.0;
+/// Pin-change hooks may drive pins that trigger other hooks; this bounds one cascade.
+const MAX_REACT_ROUNDS: usize = 16;
+
 /// ESP-NOW endpoint of a board with a radio.
 struct Radio {
     mac: [u8; 6],
@@ -237,6 +261,10 @@ pub struct Simulator {
     seen: BTreeSet<(String, String)>,
     /// When the shared 2.4 GHz channel is next free.
     air_free: SimTime,
+    /// Rhai host, created only when the project has script parts.
+    host: Option<ScriptHost>,
+    scripts: Vec<ScriptPart>,
+    scripts_started: bool,
 }
 
 impl Simulator {
@@ -297,6 +325,30 @@ impl Simulator {
                 "firmware given for `{id}`, which is not a board in the project"
             ));
         }
+        let script_parts: Vec<usize> = (0..project.parts.len())
+            .filter(|&i| {
+                project
+                    .def(&project.parts[i].kind)
+                    .is_some_and(|d| d.model.kind == ModelKind::Script)
+            })
+            .collect();
+        let host = (!script_parts.is_empty()).then(ScriptHost::new);
+        let scripts = script_parts
+            .into_iter()
+            .map(|part| {
+                let def = project.def(&project.parts[part].kind).expect("script part");
+                let src = def.model.source.as_deref().unwrap_or("");
+                ScriptPart {
+                    part,
+                    ast: host.as_ref().and_then(|h| h.compile(src).ok()),
+                    state: ScriptHost::new_state(),
+                    drives: BTreeMap::new(),
+                    levels: BTreeMap::new(),
+                    timer: None,
+                    faulted: false,
+                }
+            })
+            .collect();
         let mut stims = vec![];
         for s in stimuli {
             check_target(&project, &s.part, &s.action)?;
@@ -324,6 +376,9 @@ impl Simulator {
             diagnostics: vec![],
             seen: BTreeSet::new(),
             air_free: 0,
+            host,
+            scripts,
+            scripts_started: false,
         })
     }
 
@@ -348,6 +403,8 @@ impl Simulator {
     /// Advances virtual time to `t_end` (or until nothing is left to happen).
     pub fn run_until(&mut self, t_end: SimTime) {
         self.ensure_solved();
+        self.start_scripts();
+        self.react(); // a stimulus injected since the last run may have moved a script input
         loop {
             for b in &mut self.boards {
                 if let (None, Some(fw)) = (&b.next, &mut b.fw) {
@@ -363,21 +420,30 @@ impl Simulator {
                     _ => None,
                 })
                 .min();
-            let stim_t = self.stimuli.get(self.next_stim).map(|(t, _)| *t);
-            match (stim_t, board_next) {
-                (Some(ts), bn) if ts <= t_end && bn.is_none_or(|(tb, _)| ts <= tb) => {
-                    self.advance(ts);
-                    self.apply_stimulus();
-                }
-                (_, Some((tb, i))) if tb <= t_end => {
-                    self.advance(tb);
-                    self.service(i);
+            // Equal times: stimuli, then boards (by index), then script timers (by part order).
+            let stim = self.stimuli.get(self.next_stim).map(|(t, _)| (*t, 0, 0));
+            let board = board_next.map(|(t, i)| (t, 1, i));
+            let script = (self.scripts.iter().enumerate())
+                .filter_map(|(k, s)| s.timer.map(|t| (t, 2, k)))
+                .min();
+            match [stim, board, script].into_iter().flatten().min() {
+                Some((t, class, i)) if t <= t_end => {
+                    self.advance(t);
+                    match class {
+                        0 => self.apply_stimulus(),
+                        1 => self.service(i),
+                        _ => {
+                            self.scripts[i].timer = None;
+                            self.run_hook(i, Hook::Timer);
+                        }
+                    }
                 }
                 _ => {
                     self.advance(t_end);
                     break;
                 }
             }
+            self.react();
             self.report_halts();
         }
     }
@@ -677,6 +743,204 @@ impl Simulator {
 
     /// Bytes on board `b`'s UART `k` that have arrived by `t`. Bytes that arrived while the
     /// buffer was full are dropped here: between two reads the buffer can only fill.
+    /// Runs every script's `init` once, then samples input levels so only later changes fire.
+    fn start_scripts(&mut self) {
+        if std::mem::replace(&mut self.scripts_started, true) {
+            return;
+        }
+        for k in 0..self.scripts.len() {
+            if self.scripts[k].ast.is_none() {
+                let part = &self.project.parts[self.scripts[k].part];
+                let src = self
+                    .project
+                    .def(&part.kind)
+                    .and_then(|d| d.model.source.clone());
+                let err = self
+                    .host
+                    .as_ref()
+                    .expect("host")
+                    .compile(src.as_deref().unwrap_or(""))
+                    .err();
+                self.fault(
+                    k,
+                    format!("script does not compile: {}", err.unwrap_or_default()),
+                );
+            } else {
+                self.run_hook(k, Hook::Init);
+            }
+        }
+        for (k, pin, high) in self.level_changes() {
+            self.scripts[k].levels.insert(pin, high);
+        }
+    }
+
+    /// Inputs of running scripts whose logic level changed (with hysteresis between VIL and VIH).
+    fn level_changes(&mut self) -> Vec<(usize, String, bool)> {
+        self.ensure_solved();
+        let mut out = vec![];
+        for (k, sp) in self.scripts.iter().enumerate().filter(|(_, s)| !s.faulted) {
+            let part = &self.project.parts[sp.part];
+            let def = self.project.def(&part.kind).expect("script part");
+            let (vih, vil) = (
+                self.script_param(sp.part, "vih", SCRIPT_VIH),
+                self.script_param(sp.part, "vil", SCRIPT_VIL),
+            );
+            for pin in def
+                .pins
+                .iter()
+                .filter(|p| matches!(p.electrical.kind, PinKind::Io | PinKind::Passive))
+            {
+                if sp.drives.contains_key(&pin.id) {
+                    continue;
+                }
+                let v = self.solved.as_ref().expect("solved").on.v
+                    [self.pin_node[&format!("{}.{}", part.id, pin.id)]];
+                let was = sp.levels.get(&pin.id).copied();
+                let now = if v >= vih {
+                    true
+                } else if v <= vil {
+                    false
+                } else {
+                    was.unwrap_or(false)
+                };
+                if was != Some(now) {
+                    out.push((k, pin.id.clone(), now));
+                }
+            }
+        }
+        out
+    }
+
+    /// Fires `on_pin_change` for every script input that changed, until the circuit settles.
+    fn react(&mut self) {
+        if !self.scripts_started || self.scripts.is_empty() {
+            return;
+        }
+        for _ in 0..MAX_REACT_ROUNDS {
+            let changes = self.level_changes();
+            if changes.is_empty() {
+                return;
+            }
+            for (k, pin, high) in changes {
+                self.scripts[k].levels.insert(pin.clone(), high);
+                self.run_hook(k, Hook::PinChange(&pin, high));
+            }
+        }
+        let id = self.project.parts[self.scripts[0].part].id.clone();
+        self.diag(
+            "SCRIPT_OSCILLATION",
+            Severity::Warning,
+            &id,
+            format!("script pins kept changing after {MAX_REACT_ROUNDS} rounds at one instant"),
+        );
+    }
+
+    fn script_param(&self, idx: usize, key: &str, default: f64) -> f64 {
+        let has = self
+            .project
+            .def(&self.project.parts[idx].kind)
+            .is_some_and(|d| d.model.params.contains_key(key));
+        if has { self.param(idx, key) } else { default }
+    }
+
+    /// Runs one hook of script `k` and applies what it asked for.
+    fn run_hook(&mut self, k: usize, hook: Hook) {
+        if self.scripts[k].faulted {
+            return;
+        }
+        self.ensure_solved();
+        let idx = self.scripts[k].part;
+        let part = &self.project.parts[idx];
+        let def = self.project.def(&part.kind).expect("script part");
+        let s = self.solved.as_ref().expect("solved");
+        let io = Io {
+            now_ms: self.now as f64 / PS_PER_MS as f64,
+            volts: def
+                .pins
+                .iter()
+                .map(|p| {
+                    (
+                        p.id.clone(),
+                        s.on.v[self.pin_node[&format!("{}.{}", part.id, p.id)]],
+                    )
+                })
+                .collect(),
+            vih: self.script_param(idx, "vih", SCRIPT_VIH),
+            params: def
+                .model
+                .params
+                .keys()
+                .map(|key| (key.clone(), self.param(idx, key)))
+                .collect(),
+            ..Io::default()
+        };
+        let id = part.id.clone();
+        let mut state = std::mem::take(&mut self.scripts[k].state);
+        let sp = &self.scripts[k];
+        let result = self.host.as_ref().expect("host").call(
+            sp.ast.as_ref().expect("compiled"),
+            &mut state,
+            hook,
+            io,
+        );
+        self.scripts[k].state = state;
+        let out = match result {
+            Ok(out) => out,
+            Err(msg) => return self.fault(k, msg),
+        };
+        if !out.printed.is_empty() {
+            self.trace.record(self.now, 15, out.printed.as_bytes());
+            self.serial
+                .entry(id.clone())
+                .or_default()
+                .extend_from_slice(out.printed.as_bytes());
+        }
+        if let Some(ms) = out.timer_ms {
+            // At least 1 µs ahead: a zero-delay timer that re-arms itself must still let time pass.
+            self.scripts[k].timer =
+                Some(self.now + ((ms * PS_PER_MS as f64) as SimTime).max(PS_PER_US));
+        }
+        let mut changed = false;
+        for (pin, v) in out.drives {
+            let drives = &mut self.scripts[k].drives;
+            changed |= match v {
+                Some(v) => drives.insert(pin.clone(), v) != Some(v),
+                None => drives.remove(&pin).is_some(),
+            };
+            if v.is_none() {
+                self.scripts[k].levels.remove(&pin); // re-sampled as an input from now on
+            }
+        }
+        if changed {
+            let mut rec = id.into_bytes();
+            for (pin, v) in &self.scripts[k].drives {
+                rec.extend_from_slice(pin.as_bytes());
+                rec.extend_from_slice(&v.to_le_bytes());
+            }
+            self.trace.record(self.now, 14, &rec);
+            self.solved = None;
+            self.cache.clear(); // cached solutions were built with the old script drives
+        }
+    }
+
+    /// Stops a script after an error: its pins are released and its hooks no longer run.
+    fn fault(&mut self, k: usize, msg: String) {
+        let sp = &mut self.scripts[k];
+        sp.faulted = true;
+        sp.timer = None;
+        if !std::mem::take(&mut sp.drives).is_empty() {
+            self.solved = None;
+            self.cache.clear();
+        }
+        let id = self.project.parts[sp.part].id.clone();
+        self.diag(
+            "SCRIPT_FAULT",
+            Severity::Error,
+            &id,
+            format!("{msg}; the component stopped"),
+        );
+    }
+
     /// Frames on board `b`'s radio that have arrived by `t`, after dropping those that found
     /// the receive buffer full (between two reads the buffer can only fill).
     fn radio_ready(&mut self, b: usize, t: SimTime) -> usize {
@@ -1415,6 +1679,19 @@ impl Simulator {
                 _ => {}
             }
         }
+        for sp in &self.scripts {
+            let id = self.project.parts[sp.part].id.as_str();
+            let r = self.script_param(sp.part, "r_out", SCRIPT_R_OUT);
+            for (pin, &v) in &sp.drives {
+                let el = Element::Source {
+                    pos: node(id, pin),
+                    neg: 0,
+                    v,
+                    r,
+                };
+                push(&mut c, el, sp.part, Role::Body);
+            }
+        }
         (c, tags)
     }
 
@@ -1708,7 +1985,7 @@ fn build_nets(project: &Project) -> (BTreeMap<String, Node>, usize) {
     let mut names = vec![];
     let mut index = BTreeMap::new();
     for part in &project.parts {
-        for pin in parts::def(&part.kind).map_or(&[][..], |d| &d.pins) {
+        for pin in project.def(&part.kind).map_or(&[][..], |d| &d.pins) {
             let pin = &pin.id;
             let name = format!("{}.{pin}", part.id);
             index.insert(name.clone(), names.len());
@@ -1738,6 +2015,21 @@ fn build_nets(project: &Project) -> (BTreeMap<String, Node>, usize) {
         .filter(|p| parts::board(&p.kind).is_some())
         .map(|p| index[&format!("{}.GND", p.id)])
         .collect();
+    // A user component's ground pins are its reference: script drives are relative to ground.
+    for p in &project.parts {
+        if let Some(d) = project
+            .def(&p.kind)
+            .filter(|d| d.model.kind == ModelKind::Script)
+        {
+            for pin in d
+                .pins
+                .iter()
+                .filter(|q| q.electrical.kind == PinKind::Ground)
+            {
+                grounds.push(index[&format!("{}.{}", p.id, pin.id)]);
+            }
+        }
+    }
     // Without a board the first battery's negative terminal is the reference: a circuit held
     // only by GMIN is too ill-conditioned for Newton to converge.
     if let (true, Some(bat)) = (

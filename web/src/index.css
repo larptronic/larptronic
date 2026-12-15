@@ -42,3 +42,5 @@ footer .state.running { color: #6fd38a; }
 footer .hint { margin-left: auto; font-family: system-ui, sans-serif; }
 .serial-input { display: flex; gap: 6px; margin-top: 6px; }
 .serial-input input { flex: 1; }
+.component-editor { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.component-editor .row { display: flex; gap: 6px; }

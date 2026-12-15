@@ -783,7 +783,7 @@ Total Phase 1 ≈ **203–263 ew** → **≈ 1.8–2.3 years** for 2–3 enginee
 
 **Deferred to Phase 2** (descoping applied in v0.3, ≈ −33 ew): sweep, loft and shell features; IGES import; hexapod mode (leg IK, gait generator, stability checks). RP2040 and ESP32-C3 accurate emulation and PICOBOOT flashing were already deferred in v0.2. M1c ships drones + URDF/CAD-assembly arms. Design sections for deferred items stay in this document so extension points remain valid.
 
-### 11.1.1 Implementation status (2026-12-14)
+### 11.1.1 Implementation status (2026-12-15)
 
 M0 complete: CI and Pages deploy run green on `main`; installers not yet built. Done and tested:
 - `sim-core` (virtual time, trace hash), `circuit-solver` (Newton nodal DC solver), `mcu-fast` (sketch.wasm in wasmi with resumable I/O traps and fuel-based time and preemption: **spike 1 validated** with wasmi 2.0.6; needs the `auto-dispatch` feature or debug builds overflow the stack), `app-core` (project, commands, undo/redo, netlist, simulator, checks), `sim-wasm`, `lt` CLI.
@@ -826,6 +826,15 @@ Deviations: dropped instead of garbled bytes on errors; writes never block (no T
 - Example `espnow-remote` (a button on one ESP32 broadcasts, the other lights an LED and acknowledges by unicast) is in the acceptance, determinism and e2e suites.
 
 Deviations: no range, interference, loss or channel model (the §4.6 seeded loss model is not built yet); `send` returns at once instead of waiting for the ACK; `recv` polls every 250 µs; no encryption (LMK/PMK), RSSI or `irecv` buffer reuse; Wi-Fi itself (association, IP) is not modelled.
+
+**User components (Rhai, §8.3)** done:
+- A project carries its own part definitions (`project.components`, ids `user/<name>`, `model.kind: script`, Rhai source in `model.source`), validated with the pack rules; undoable `defineComponent`/`removeComponent`. Saving refuses syntax errors and changes that would break existing instances (a pin used by a wire or probe, a param an instance sets); removing refuses a component still in use. A project with a broken component still loads: the problem shows up when it runs.
+- Crate `script-host` (Rhai 1.27, no modules, no time, no `eval`): hooks `init()`, `on_pin_change(pin, high)`, `on_timer()`, state in `this`; API `read`, `is_high`, `drive(pin, volts)`, `release`, `timer(ms)`, `now_ms`, `param`, `print` (to the part's monitor). Limits per hook call: 100 k operations, call depth 32, strings 4 KiB, arrays 1024, maps 256.
+- In the simulator a driven pin is a source with `r_out` (default 25 Ω) to ground; inputs use hysteresis (`vih`/`vil` params, default 2.0/0.8 V). Script timers are scheduled with boards and stimuli (ties: stimuli, boards, scripts); after each event the circuit is re-solved and pin changes delivered, up to 16 rounds (`SCRIPT_OSCILLATION`).
+- A script error or budget overrun faults the component (`SCRIPT_FAULT`, its pins released); the simulation goes on.
+- Web: "Project components" in the Add part menu, a component editor (pins, params, source), a generic box layout, script output in the serial monitor. Example `user-component` (an Uno enables a Rhai blinker and counts its edges) is in the acceptance, determinism and e2e suites.
+
+Deviations: no `on_i2c`/`on_spi`/`on_uart`/`solve_stamp` hooks, no SVG/glTF visual and no custom layouts; one timer per component; drives are ideal sources behind a resistor (no current limit or analog load model); no fuzzing of the sandbox yet.
 
 Not started in M0: toolchain download on demand (desktop uses the system clang).
 
