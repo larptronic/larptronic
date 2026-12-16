@@ -313,6 +313,21 @@ struct MechSim {
     motors: Vec<Option<usize>>,
     /// Per joint: its motor's back-EMF in `EMF_STEP`s (0 without a motor).
     emf: Vec<i32>,
+    mounts: Vec<Mounted>,
+}
+
+/// A circuit sensor fed from the bench through its live params, every step.
+#[derive(Clone)]
+enum Mounted {
+    /// An MPU6050 lying flat on a body, its x along the body's x: `ax…gz` in g and °/s.
+    Imu { part: usize, body: usize },
+    /// An encoder on a joint: `position` in detents, from the joint angle unwrapped (rad).
+    Encoder {
+        part: usize,
+        joint: usize,
+        turned: f64,
+        last: f64,
+    },
 }
 
 /// What a solved circuit depends on besides the project: pin drives, servo loads, back-EMFs.
@@ -638,7 +653,45 @@ impl Simulator {
                             }),
                     })
                     .collect::<Result<Vec<_>, String>>()?;
+                let mounts = (m.mounts.iter())
+                    .map(|mt| {
+                        let part = (project.parts.iter())
+                            .position(|p| p.id == mt.part)
+                            .ok_or_else(|| format!("mech mount: unknown part `{}`", mt.part))?;
+                        let kind = &project.parts[part].kind;
+                        let index = |ids: Vec<&String>, id: &str| {
+                            ids.iter()
+                                .position(|x| *x == id)
+                                .ok_or_else(|| format!("mech mount `{}`: unknown `{id}`", mt.part))
+                        };
+                        match (&mt.body, &mt.joint) {
+                            (Some(b), None) if parts::model(kind) == "mpu6050" => {
+                                Ok(Mounted::Imu {
+                                    part,
+                                    body: index(m.bodies.iter().map(|b| &b.id).collect(), b)?,
+                                })
+                            }
+                            (None, Some(j))
+                                if project.def(kind).is_some_and(|d| {
+                                    d.model.params.contains_key("detents_per_rev")
+                                }) =>
+                            {
+                                Ok(Mounted::Encoder {
+                                    part,
+                                    joint: index(m.joints.iter().map(|j| &j.id).collect(), j)?,
+                                    turned: 0.0,
+                                    last: 0.0,
+                                })
+                            }
+                            _ => Err(format!(
+                                "mech mount `{}`: an MPU6050 rides a body, an encoder a joint",
+                                mt.part
+                            )),
+                        }
+                    })
+                    .collect::<Result<Vec<_>, String>>()?;
                 Some(MechSim {
+                    mounts,
                     emf: vec![0; motors.len()],
                     motors,
                     world,
@@ -1097,7 +1150,11 @@ impl Simulator {
                 Some((j, gear * (k * i - self.param(p, "friction") * w), k * gear))
             })
             .collect();
-        let (m, trace) = (self.mech.as_mut().expect("mech"), &mut self.trace);
+        let (m, trace, ov) = (
+            self.mech.as_mut().expect("mech"),
+            &mut self.trace,
+            &mut self.overrides,
+        );
         let now = m.next;
         for &(j, tau, _) in &wheels {
             m.world.drive_torque(j, tau as f32);
@@ -1111,6 +1168,45 @@ impl Simulator {
         }
         m.world.step();
         m.steps += 1;
+        for mt in &mut m.mounts {
+            match mt {
+                Mounted::Imu { part, body } => {
+                    let (f, w) = m.world.imu(*body);
+                    let g = |x: f32| f64::from(x) / 9.80665;
+                    let deg = |x: f32| f64::from(x).to_degrees();
+                    // Chip z up the body's y, so its y is the body's −z.
+                    let vals = [
+                        ("ax", g(f[0])),
+                        ("ay", g(-f[2])),
+                        ("az", g(f[1])),
+                        ("gx", deg(w[0])),
+                        ("gy", deg(-w[2])),
+                        ("gz", deg(w[1])),
+                    ];
+                    for (k, v) in vals {
+                        ov.insert((*part, k.into()), v);
+                    }
+                }
+                Mounted::Encoder {
+                    part,
+                    joint,
+                    turned,
+                    last,
+                } => {
+                    let a = f64::from(m.world.angle(*joint));
+                    let d = a - *last;
+                    *turned += d - core::f64::consts::TAU * (d / core::f64::consts::TAU).round();
+                    *last = a;
+                    let per_rev = self
+                        .project
+                        .param(&self.project.parts[*part], "detents_per_rev");
+                    ov.insert(
+                        (*part, "position".into()),
+                        *turned / core::f64::consts::TAU * per_rev,
+                    );
+                }
+            }
+        }
         if m.steps % 10 == 0 {
             let mut rec = vec![];
             for b in 0..m.world.len() {

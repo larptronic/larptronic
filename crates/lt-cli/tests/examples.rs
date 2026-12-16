@@ -1193,11 +1193,27 @@ fn robot_car_drives_and_spins_in_both_modes() {
         let (x, z) = (p[0].as_f64().unwrap(), p[2].as_f64().unwrap());
         assert!((x - 0.45).abs() < 0.03 && z.abs() < 5e-3, "{p}");
     }
-    // Then half a second of spinning in place turns it by more than 90°.
+    // Then half a second of spinning in place (left wheel forward) turns it right by > 90°.
     let spun = run("robot-car", "1500ms");
     let q = &spun["mech"]["bodies"]["chassis"]["quat"];
     let yaw = 2.0 * q[1].as_f64().unwrap().abs().asin().to_degrees();
-    assert!(yaw > 90.0, "{yaw}° from {q}");
+    assert!(
+        yaw > 90.0 && q[1].as_f64().unwrap() < 0.0,
+        "{yaw}° from {q}"
+    );
+    // The bench feeds the mounted sensors: the left wheel's KY-040 counts ~2.2 turns × 20
+    // detents going forward, and the chassis MPU-6050 sees the right turn as negative yaw.
+    let serial = spun["serial"]["uno"].as_str().unwrap();
+    let field = |line: &str, key: &str| -> f64 {
+        let rest = &line[line.find(key).unwrap() + key.len() + 1..];
+        rest.split_whitespace().next().unwrap().parse().unwrap()
+    };
+    let first = |phase: &str| serial.lines().find(|l| l.starts_with(phase)).unwrap();
+    let enc = field(first("spin"), "enc");
+    assert!((enc - 44.0).abs() <= 4.0, "{serial}");
+    let last_spin = serial.lines().rfind(|l| l.starts_with("spin")).unwrap();
+    let yaw_rate = field(last_spin, "yaw");
+    assert!(yaw_rate < -150.0, "{serial}");
     // A wheel joint bound to a part that is not a DC motor is refused.
     let dir = variant("robot-car", "badmotor", |d| {
         edit_file(
@@ -1212,4 +1228,18 @@ fn robot_car_drives_and_spins_in_both_modes() {
         .unwrap();
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("`drv` is not a DC motor"));
+    // An encoder rides a joint, not a body.
+    let dir = variant("robot-car", "badmount", |d| {
+        edit_file(
+            &d.join("project.json"),
+            "\"part\": \"enc\",\n        \"joint\": \"left\"",
+            "\"part\": \"enc\",\n        \"body\": \"chassis\"",
+        );
+    });
+    let out = Command::new(env!("CARGO_BIN_EXE_lt"))
+        .args(["run", dir.to_str().unwrap(), "--for", "0.1s"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("an encoder a joint"));
 }

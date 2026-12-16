@@ -328,7 +328,7 @@
     "schema": 1,
     "id": "core/rotary-encoder-ky040",
     "name": "Rotary encoder module with push button (KY-040)",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "category": [
       "input",
       "encoder"
@@ -373,6 +373,7 @@
       "id": "script",
       "params": {
         "position": 0,
+        "detents_per_rev": 20,
         "pressed": 0,
         "vih": 2.0,
         "vil": 0.8,
