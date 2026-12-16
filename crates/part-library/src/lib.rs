@@ -324,6 +324,46 @@ pub const BUILTINS: &[Builtin] = &[
         pins: Some(&["VCC", "GND", "SDA", "SCL"]),
         params: &["addr", "temp_c", "r_load", "v_min", "v_max"],
     },
+    // Hobby servo: pulse width `us_min`–`us_max` → 0–`range_deg`, slewing at `deg_per_s`;
+    // `load_nm` (live) at or above `torque_nm` stalls it (supply through `r_stall`, else `r_load`).
+    Builtin {
+        id: "servo",
+        pins: Some(&["GND", "VCC", "SIG"]),
+        params: &[
+            "us_min",
+            "us_max",
+            "range_deg",
+            "deg_per_s",
+            "torque_nm",
+            "load_nm",
+            "r_load",
+            "r_stall",
+            "v_min",
+            "v_max",
+        ],
+    },
+    // Brushed DC motor at steady state: armature `r`, constant `k`, viscous `friction` at the
+    // motor shaft; gearbox ratio `gear`; `load_nm` (live) at the output shaft.
+    Builtin {
+        id: "dc_motor",
+        pins: Some(&["1", "2"]),
+        params: &["r", "k", "friction", "gear", "load_nm"],
+    },
+    // Passive buzzer: sounds at the frequency of the pulses on `+`; draws through `r_load`.
+    Builtin {
+        id: "buzzer",
+        pins: Some(&["+", "-"]),
+        params: &["r_load"],
+    },
+    // L298N dual H-bridge module: logic threshold `vih`, inputs `r_in` to GND, ENA/ENB jumpers
+    // as 5 V through `r_en`; each output switch is a `vsat` junction (at 1 A) plus `r_on`.
+    Builtin {
+        id: "l298n",
+        pins: Some(&[
+            "IN1", "IN2", "IN3", "IN4", "ENA", "ENB", "OUT1", "OUT2", "OUT3", "OUT4", "VS", "GND",
+        ]),
+        params: &["vih", "r_in", "r_en", "vsat", "r_on", "i_max"],
+    },
 ];
 
 #[derive(Debug, Clone)]

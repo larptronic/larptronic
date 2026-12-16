@@ -91,14 +91,20 @@ fn interrupts_uart_adc_pwm_and_eeprom() {
          t=1000 a0=512 int0=2 pc=4\n"
     );
     assert_eq!(w.adc_reads, 4);
-    // OCR1A = 512 / 4 = 128 in 8-bit fast PWM: duty 129/256 of 255.
+    // OCR1A = 512 / 4 = 128 in 8-bit fast PWM: high 129 of every 256 timer ticks.
     let last_pwm = w
         .pins
         .iter()
         .rev()
-        .find(|p| matches!(p.1, Request::AnalogWrite { pin: 9, .. }));
-    assert_eq!(
-        last_pwm.map(|p| &p.1),
-        Some(&Request::AnalogWrite { pin: 9, value: 128 })
-    );
+        .find_map(|p| match p.1 {
+            Request::PwmWrite {
+                pin: 9,
+                period_ns,
+                high_ns,
+            } => Some((period_ns, high_ns)),
+            _ => None,
+        })
+        .expect("PWM on pin 9");
+    assert_eq!(last_pwm.0 % 16_000, 0, "256 ticks of 62.5 ns × prescaler");
+    assert_eq!(last_pwm.1 as u64 * 256, last_pwm.0 as u64 * 129);
 }

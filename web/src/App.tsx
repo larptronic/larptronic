@@ -18,8 +18,10 @@ const LIVE: Record<string, { key: string; label: string; min: number; max: numbe
   ldr: [{ key: 'lux', label: 'Light, 1–100k lux (live)', min: 1, max: 100_000, log: true }],
   ntc: [{ key: 'temp_c', label: 'Temperature, −20–120 °C (live)', min: -20, max: 120 }],
   lm75: [{ key: 'temp_c', label: 'Temperature, −55–125 °C (live)', min: -55, max: 125 }],
+  servo: [{ key: 'load_nm', label: 'Load torque, 0–0.3 N·m (live)', min: 0, max: 0.3 }],
+  dc_motor: [{ key: 'load_nm', label: 'Load torque, 0–0.5 N·m (live)', min: 0, max: 0.5 }],
 };
-const PARAM_LABELS: Record<string, string> = { ohms: 'Resistance (Ω)', watts: 'Power rating (W)', vf: 'Forward voltage (V)', if_ref: 'Reference current (A)', n: 'Ideality', rs: 'Series R (Ω)', if_max: 'Max current (A)', pos: 'Position (0–1)', vr_max: 'Max reverse voltage (V)', vz: 'Zener voltage (V)', iz_ref: 'Zener test current (A)', rz: 'Zener impedance (Ω)', p_max: 'Max power (W)', on: 'On (0/1)', v: 'Voltage (V)', r_int: 'Internal resistance (Ω)', i_max: 'Max current (A)', r10: 'Resistance at 10 lux (Ω)', gamma: 'Gamma', r_dark: 'Dark resistance (Ω)', lux: 'Light (lux)', r25: 'Resistance at 25 °C (Ω)', beta: 'Beta (K)', temp_c: 'Temperature (°C)', bf: 'Forward gain β', br: 'Reverse gain', vbe: 'Vbe at ref. current (V)', ic_ref: 'Ref. collector current (A)', ic_max: 'Max collector current (A)', vth: 'Threshold voltage (V)', k: 'Transconductance k (A/V²)', lambda: 'Channel-length modulation (1/V)', vgs_max: 'Max |Vgs| (V)', id_max: 'Max drain current (A)', accurate: 'Accurate mode', addr: 'I2C address (decimal)', r_load: 'Supply load (Ω)', v_min: 'Min supply (V)', v_max: 'Max supply (V)' };
+const PARAM_LABELS: Record<string, string> = { ohms: 'Resistance (Ω)', watts: 'Power rating (W)', vf: 'Forward voltage (V)', if_ref: 'Reference current (A)', n: 'Ideality', rs: 'Series R (Ω)', if_max: 'Max current (A)', pos: 'Position (0–1)', vr_max: 'Max reverse voltage (V)', vz: 'Zener voltage (V)', iz_ref: 'Zener test current (A)', rz: 'Zener impedance (Ω)', p_max: 'Max power (W)', on: 'On (0/1)', v: 'Voltage (V)', r_int: 'Internal resistance (Ω)', i_max: 'Max current (A)', r10: 'Resistance at 10 lux (Ω)', gamma: 'Gamma', r_dark: 'Dark resistance (Ω)', lux: 'Light (lux)', r25: 'Resistance at 25 °C (Ω)', beta: 'Beta (K)', temp_c: 'Temperature (°C)', bf: 'Forward gain β', br: 'Reverse gain', vbe: 'Vbe at ref. current (V)', ic_ref: 'Ref. collector current (A)', ic_max: 'Max collector current (A)', vth: 'Threshold voltage (V)', k: 'Transconductance k (A/V²)', lambda: 'Channel-length modulation (1/V)', vgs_max: 'Max |Vgs| (V)', id_max: 'Max drain current (A)', accurate: 'Accurate mode', addr: 'I2C address (decimal)', r_load: 'Supply load (Ω)', v_min: 'Min supply (V)', v_max: 'Max supply (V)', us_min: 'Pulse at 0° (µs)', us_max: 'Pulse at full range (µs)', range_deg: 'Range (°)', deg_per_s: 'Speed (°/s)', torque_nm: 'Stall torque (N·m)', load_nm: 'Load torque (N·m)', r_stall: 'Stall load (Ω)', r: 'Winding resistance (Ω)', friction: 'Friction (N·m·s)', gear: 'Gear ratio', vih: 'Input high threshold (V)', r_in: 'Input resistance (Ω)', r_en: 'Enable pull-up (Ω)', vsat: 'Saturation drop at 1 A (V)', r_on: 'On resistance (Ω)' };
 /** On/off parameters, shown as checkboxes. */
 const FLAGS = new Set(['on', 'accurate']);
 /** Starting point for a board that has no sketch yet. */
@@ -521,6 +523,14 @@ export function App() {
                     <pre className="field" aria-label={`${sel.id} shows`}>
                       {d.on ? d.rows.join('\n') : '(display off)'}
                     </pre>
+                  );
+                })()}
+                {(() => {
+                  const a = report?.actuators?.[sel.id];
+                  return a && (
+                    <div className="field" aria-label={`${sel.id} state`}>
+                      {a.kind === 'servo' ? `Angle ${a.angle_deg}°` : a.kind === 'motor' ? `Output shaft ${a.rpm} rpm` : a.hz > 0 ? `Tone ${Math.round(a.hz)} Hz` : 'Silent'}
+                    </div>
                   );
                 })()}
               </>

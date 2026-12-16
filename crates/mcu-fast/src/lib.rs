@@ -219,6 +219,18 @@ impl FastBoard {
                 io(Request::I2cStop)
             })
             .map_err(e)?
+            .func_wrap(
+                "hal",
+                "pwm_write",
+                move |_: Caller<Host>, pin: i32, period_ns: i32, high_ns: i32| {
+                    io(Request::PwmWrite {
+                        pin: pin as u8,
+                        period_ns: period_ns.max(0) as u32,
+                        high_ns: high_ns.max(0) as u32,
+                    })
+                },
+            )
+            .map_err(e)?
             .func_wrap("hal", "radio_mac", move |_: Caller<Host>, ptr: i32| {
                 io(Request::RadioMac { ptr: ptr as u32 })
             })

@@ -57,6 +57,17 @@ pub enum Element {
         k: f64,
         lambda: f64,
     },
+    /// Permanent-magnet DC motor at mechanical steady state: armature resistance `r` (Ω),
+    /// torque/back-EMF constant `k` (N·m/A = V·s/rad), viscous friction `b` (N·m·s/rad) and a
+    /// load torque `tau` (N·m) opposing the rotation. Current flows `a` → `b`.
+    Motor {
+        a: Node,
+        b: Node,
+        r: f64,
+        k: f64,
+        friction: f64,
+        tau: f64,
+    },
 }
 
 #[derive(Debug, Clone, Default)]
@@ -116,6 +127,7 @@ impl Circuit {
                         let vgs = p * (v[g] - v[s]);
                         [d[0] + (vgs - d[0]).clamp(-1.0, 1.0), p * (v[dn] - v[s])]
                     }
+                    Element::Motor { a, b, .. } => [v[a] - v[b], 0.0],
                     _ => continue,
                 };
                 junction_moved |=
@@ -236,6 +248,18 @@ impl Circuit {
                     let i0 = p * (id - gm * vgs - gds * vds);
                     stamp_vccs(dn, s, i0, &[(gate, s, gm), (dn, s, gds)], &mut g, &mut rhs);
                 }
+                Element::Motor {
+                    a,
+                    b,
+                    r,
+                    k,
+                    friction,
+                    tau,
+                } => {
+                    let (i, gm) = motor(d, r, k, friction, tau);
+                    stamp_g(a, b, gm, &mut g);
+                    stamp_i(a, b, i - gm * d, &mut rhs);
+                }
             }
         }
         gauss(&mut g, &mut rhs, m);
@@ -253,6 +277,26 @@ impl Solution {
             Element::Diode { a, k, is, n } => diode(self.v[a] - self.v[k], is, n).0,
             Element::Bjt { .. } => self.bjt(e).0,
             Element::Mosfet { .. } => self.mosfet(e),
+            Element::Motor {
+                a,
+                b,
+                r,
+                k,
+                friction,
+                tau,
+            } => motor(self.v[a] - self.v[b], r, k, friction, tau).0,
+        }
+    }
+
+    /// Shaft speed of a motor (rad/s, positive when current flows `a` → `b`): the back-EMF
+    /// over `k`. Zero for any other element, and for a stalled motor.
+    pub fn speed(&self, e: &Element) -> f64 {
+        match *e {
+            Element::Motor { a, b, r, k, .. } => {
+                let v = self.v[a] - self.v[b];
+                (v - self.current(e) * r) / k
+            }
+            _ => 0.0,
         }
     }
 
@@ -268,6 +312,7 @@ impl Solution {
                 ic * (v[c] - v[em]) + ib * (v[b] - v[em])
             }
             Element::Mosfet { d, s, .. } => i * (v[d] - v[s]),
+            Element::Motor { r, .. } => i * i * r, // copper loss; the rest becomes shaft work
         }
     }
 
@@ -314,6 +359,17 @@ impl Solution {
             -p * mosfet(vgs - vds, -vds, vth, k, lambda).0
         }
     }
+}
+
+/// Motor current and its slope at terminal voltage `v`. Below the stall voltage `r·tau/k` the
+/// load holds the shaft (current `v/r`); above it, `k·i = friction·ω + tau` with `v = i·r + k·ω`.
+/// Piecewise linear and continuous at the stall voltage.
+fn motor(v: f64, r: f64, k: f64, friction: f64, tau: f64) -> (f64, f64) {
+    if v.abs() <= r * tau / k {
+        return (v / r, 1.0 / r);
+    }
+    let den = r * friction + k * k;
+    ((v * friction + v.signum() * k * tau) / den, friction / den)
 }
 
 fn polarity(flipped: bool) -> f64 {
@@ -548,7 +604,9 @@ mod tests {
     fn terminals(e: &Element, s: &Solution) -> Vec<(Node, f64)> {
         let i = s.current(e);
         match *e {
-            Element::Resistor { a, b, .. } | Element::Diode { a, k: b, .. } => {
+            Element::Resistor { a, b, .. }
+            | Element::Diode { a, k: b, .. }
+            | Element::Motor { a, b, .. } => {
                 vec![(a, i), (b, -i)]
             }
             Element::Source { pos, neg, .. } => vec![(pos, -i), (neg, i)],
@@ -693,6 +751,51 @@ mod tests {
             "collector current flows out"
         );
         assert_kcl(&c, &s);
+    }
+
+    #[test]
+    fn motor_runs_loads_and_stalls() {
+        // Small 6 V hobby motor: 3 Ω, k = 5.67 mV·s/rad, 1.19 µN·m·s/rad friction.
+        let run = |tau: f64, v: f64| {
+            let m = Element::Motor {
+                a: 1,
+                b: 0,
+                r: 3.0,
+                k: 0.00567,
+                friction: 1.19e-6,
+                tau,
+            };
+            let c = Circuit {
+                nodes: 2,
+                elements: vec![
+                    Element::Source {
+                        pos: 1,
+                        neg: 0,
+                        v,
+                        r: 0.01,
+                    },
+                    m.clone(),
+                ],
+            };
+            let s = c.solve();
+            assert!(s.converged);
+            (s.current(&m), s.speed(&m))
+        };
+        let (i, w) = run(0.0, 6.0);
+        assert!(
+            (0.18..0.22).contains(&i) && (900.0..1000.0).contains(&w),
+            "{i} A {w} rad/s"
+        );
+        // Half the stall torque (k·V/r = 11.3 mN·m): about half the stall current.
+        let (i, w) = run(0.0057, 6.0);
+        assert!((0.95..1.15).contains(&i) && w > 400.0, "{i} A {w} rad/s");
+        let (i, w) = run(0.02, 6.0);
+        assert!(
+            (i - 6.0 / 3.01).abs() < 1e-3 && w.abs() < 1e-6,
+            "stalled: {i} A {w} rad/s"
+        );
+        let (i, w) = run(0.0, -6.0);
+        assert!(i < -0.18 && w < -900.0, "reverse: {i} A {w} rad/s");
     }
 
     #[test]

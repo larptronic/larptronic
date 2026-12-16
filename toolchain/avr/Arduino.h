@@ -54,12 +54,16 @@ unsigned long millis();
 void delay(unsigned long ms);
 void delayMicroseconds(unsigned int us);
 void attachInterrupt(uint8_t n, void (*fn)(), int mode);
+// Square wave on any pin from the Timer2 compare interrupt (PWM on pins 3 and 11 stops meanwhile).
+void tone(uint8_t pin, unsigned int hz, unsigned long ms = 0);
+void noTone(uint8_t pin);
 void detachInterrupt(uint8_t n);
 inline void interrupts() { sei(); }
 inline void noInterrupts() { cli(); }
 
-template <class T, class U> inline auto min(T a, U b) -> decltype(a < b ? a : b) { return a < b ? a : b; }
-template <class T, class U> inline auto max(T a, U b) -> decltype(a > b ? a : b) { return a > b ? a : b; }
+// T(a)/U(b): a prvalue conditional has the common type; `a < b ? a : b` would be T& when T == U.
+template <class T, class U> inline auto min(T a, U b) -> decltype(a < b ? T(a) : U(b)) { return a < b ? a : b; }
+template <class T, class U> inline auto max(T a, U b) -> decltype(a > b ? T(a) : U(b)) { return a > b ? a : b; }
 template <class T> inline T abs(T x) { return x < 0 ? -x : x; }
 template <class T, class L, class H> inline T constrain(T x, L lo, H hi) { return x < lo ? lo : (x > hi ? hi : x); }
 inline long map(long x, long in_min, long in_max, long out_min, long out_max) {

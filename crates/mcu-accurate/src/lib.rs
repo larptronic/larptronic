@@ -127,8 +127,11 @@ enum Pin {
     Input,
     Pullup,
     Out(bool),
-    /// Timer-driven: duty 0–255, as `analogWrite`.
-    Pwm(u8),
+    /// Timer-driven pulse train.
+    Pwm {
+        high_ns: u32,
+        period_ns: u32,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -335,7 +338,15 @@ impl Timer {
         }
         let (kind, top) = self.mode();
         let ocr = if ch == 0 { self.ocra } else { self.ocrb };
-        let pwm = |duty: f64| Pin::Pwm((duty.clamp(0.0, 1.0) * 255.0 + 0.5) as u8);
+        let p = self.prescale();
+        // Period in CPU cycles → pulse train (62.5 ns per cycle at 16 MHz).
+        let pwm = |duty: f64, cycles: u64| {
+            let period_ns = (cycles * 125 / 2).min(u32::MAX as u64) as u32;
+            Pin::Pwm {
+                high_ns: (duty.clamp(0.0, 1.0) * period_ns as f64 + 0.5) as u32,
+                period_ns,
+            }
+        };
         // COM = 1 toggles channel A when TOP is OCRA (or ICR1 in fast mode): a 50% square wave.
         let toggles = ch == 0
             && if self.wide {
@@ -343,11 +354,14 @@ impl Timer {
             } else {
                 self.wgm() & 4 != 0
             };
+        let max = self.max() as u64;
         Some(match (kind, com) {
-            (Kind::Normal | Kind::Ctc, 1) => pwm(0.5),
+            (Kind::Normal, 1) => pwm(0.5, 2 * (max + 1) * p),
+            (Kind::Ctc, 1) => pwm(0.5, 2 * (top as u64 + 1) * p),
             (Kind::Normal | Kind::Ctc, 2) => Pin::Out(false),
             (Kind::Normal | Kind::Ctc, _) => Pin::Out(true),
-            (_, 1) if toggles => pwm(0.5),
+            (Kind::Fast, 1) if toggles => pwm(0.5, 2 * (top as u64 + 1) * p),
+            (_, 1) if toggles => pwm(0.5, 4 * top as u64 * p),
             (_, 1) => return None,
             (Kind::Fast, _) => {
                 let d = if ocr >= top {
@@ -355,7 +369,7 @@ impl Timer {
                 } else {
                     (ocr as f64 + 1.0) / (top as f64 + 1.0)
                 };
-                pwm(if com == 3 { 1.0 - d } else { d })
+                pwm(if com == 3 { 1.0 - d } else { d }, (top as u64 + 1) * p)
             }
             (Kind::Phase, _) => {
                 let d = if top == 0 {
@@ -363,7 +377,7 @@ impl Timer {
                 } else {
                     ocr.min(top) as f64 / top as f64
                 };
-                pwm(if com == 3 { 1.0 - d } else { d })
+                pwm(if com == 3 { 1.0 - d } else { d }, 2 * top as u64 * p)
             }
         })
     }
@@ -879,7 +893,7 @@ impl Avr {
             }
             self.emitted[pin] = new;
             let p = pin as u8;
-            let was_out = matches!(old, Pin::Out(_) | Pin::Pwm(_));
+            let was_out = matches!(old, Pin::Out(_) | Pin::Pwm { .. });
             match new {
                 Pin::Input => self.emit(Request::PinMode { pin: p, mode: 0 }),
                 Pin::Pullup => self.emit(Request::PinMode { pin: p, mode: 2 }),
@@ -891,13 +905,14 @@ impl Avr {
                         self.emit(Request::DigitalWrite { pin: p, high });
                     }
                 }
-                Pin::Pwm(d) => {
+                Pin::Pwm { high_ns, period_ns } => {
                     if !was_out {
                         self.emit(Request::PinMode { pin: p, mode: 1 });
                     }
-                    self.emit(Request::AnalogWrite {
+                    self.emit(Request::PwmWrite {
                         pin: p,
-                        value: d as i32,
+                        period_ns,
+                        high_ns,
                     });
                 }
             }

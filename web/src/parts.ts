@@ -1,7 +1,9 @@
 // Canvas2D layouts named by a part's `visual.layout` (clean-room, schematic-style artwork).
 // shortcut: drawn with Canvas2D into one texture per part; SVG artwork + atlas come with the asset pipeline.
-import type { Display, Part } from './backend/types';
+import type { Actuator, Display, Part } from './backend/types';
 import { partDef } from './library';
+
+export type Live = Display | Actuator;
 
 export interface PartLayout {
   w: number;
@@ -10,8 +12,8 @@ export interface PartLayout {
   /** Glow spots driven by `RunReport.leds_ma` keys, relative to the part origin; color defaults to `visual.color`. */
   leds?: { key: (p: Part) => string; at: [number, number]; r: number; color?: string }[];
   draw(ctx: CanvasRenderingContext2D, part: Part): void;
-  /** Live screen at `at` (w×h world units), drawn into its own `px`-sized canvas from `RunReport.displays[part.id]`. */
-  screen?: { at: [number, number]; w: number; h: number; px: [number, number]; draw(ctx: CanvasRenderingContext2D, d: Display | undefined): void };
+  /** Live screen at `at` (w×h world units), drawn into its own `px`-sized canvas from `RunReport.displays[part.id]` or `.actuators[part.id]`. */
+  screen?: { at: [number, number]; w: number; h: number; px: [number, number]; draw(ctx: CanvasRenderingContext2D, d: Live | undefined): void };
 }
 
 const UNO_TOP = ['D13', 'D12', 'D11', 'D10', 'D9', 'D8', 'D7', 'D6', 'D5', 'D4', 'D3', 'D2', 'D1', 'D0'];
@@ -385,8 +387,8 @@ Object.assign(LAYOUTS, {
 } satisfies Record<string, PartLayout>);
 
 /** Module board with a header (`pins` left to right at y = 6) and a screen window. */
-function module(w: number, h: number, color: string, names: string[], title: (p: Part) => string): PartLayout {
-  const pins = Object.fromEntries(names.map((n, i) => [n, [w / 2 - ((names.length - 1) * 14) / 2 + i * 14, 6] as [number, number]]));
+function module(w: number, h: number, color: string, names: string[], title: (p: Part) => string, step = 14): PartLayout {
+  const pins = Object.fromEntries(names.map((n, i) => [n, [w / 2 - ((names.length - 1) * step) / 2 + i * step, 6] as [number, number]]));
   return {
     w,
     h,
@@ -449,6 +451,59 @@ Object.assign(LAYOUTS, {
   },
   // LM75A breakout: header VCC GND SDA SCL; the temperature is a live input.
   lm75: module(70, 48, '#5b1a4a', ['VCC', 'GND', 'SDA', 'SCL'], (p) => `${p.id} · LM75A ${p.params?.temp_c ?? partDef(p.kind)?.model.params.temp_c} °C`),
+} satisfies Record<string, PartLayout>);
+
+/** Dark readout window for an actuator's live value. */
+function readout(ctx: CanvasRenderingContext2D, text: string, w: number, h: number) {
+  ctx.fillStyle = '#10141a';
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = '#9fe870';
+  ctx.font = `${Math.round(h * 0.45)}px monospace`;
+  ctx.textAlign = 'center';
+  ctx.fillText(text, w / 2, h * 0.68);
+}
+
+Object.assign(LAYOUTS, {
+  // Hobby servo: header GND VCC SIG; the horn turns to the reported angle (0° pointing left).
+  servo: {
+    ...module(80, 80, '#2b4f9e', ['GND', 'VCC', 'SIG'], (p) => `${p.id} · servo`),
+    screen: {
+      at: [10, 22],
+      w: 60,
+      h: 46,
+      px: [120, 92],
+      draw(ctx, d) {
+        const a = d?.kind === 'servo' ? d.angle_deg : 90;
+        ctx.fillStyle = '#16264d';
+        ctx.fillRect(0, 0, 120, 92);
+        const [cx, cy] = [60, 70];
+        ctx.strokeStyle = '#f2f2f2';
+        ctx.lineWidth = 10;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        const rad = Math.PI - (a * Math.PI) / 180;
+        ctx.lineTo(cx + 46 * Math.cos(rad), cy - 46 * Math.sin(rad));
+        ctx.stroke();
+        ctx.fillStyle = '#9fe870';
+        ctx.font = '16px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`${a.toFixed(0)}°`, cx, 88);
+      },
+    },
+  },
+  // Gear motor: terminals 1 and 2; the readout shows output-shaft rpm (sign = direction).
+  motor: {
+    ...module(70, 56, '#c9a227', ['1', '2'], (p) => `${p.id} · motor`),
+    screen: { at: [6, 22], w: 58, h: 22, px: [116, 44], draw: (ctx, d) => readout(ctx, d?.kind === 'motor' ? `${d.rpm} rpm` : '—', 116, 44) },
+  },
+  // Passive buzzer: + and −; the readout shows the tone frequency.
+  buzzer: {
+    ...module(60, 52, '#222', ['+', '-'], (p) => `${p.id} · buzzer`),
+    screen: { at: [6, 22], w: 48, h: 18, px: [96, 36], draw: (ctx, d) => readout(ctx, d?.kind === 'tone' && d.hz > 0 ? `${Math.round(d.hz)} Hz` : 'silent', 96, 36) },
+  },
+  // L298N dual H-bridge module.
+  l298n: module(220, 48, '#a3262a', ['IN1', 'IN2', 'IN3', 'IN4', 'ENA', 'ENB', 'OUT1', 'OUT2', 'OUT3', 'OUT4', 'VS', 'GND'], (p) => `${p.id} · L298N`, 18),
 } satisfies Record<string, PartLayout>);
 
 // Project components get a generic box: pins down the left side, then the right, labelled.

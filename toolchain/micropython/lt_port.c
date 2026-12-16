@@ -24,6 +24,7 @@ HAL(i2c_start) int32_t hal_i2c_start(int32_t sda, int32_t scl, int32_t addr, int
 HAL(i2c_write) int32_t hal_i2c_write(int32_t byte);
 HAL(i2c_read) int32_t hal_i2c_read(int32_t ack);
 HAL(i2c_stop) void hal_i2c_stop(void);
+HAL(pwm_write) void hal_pwm_write(int32_t pin, int32_t period_ns, int32_t high_ns);
 HAL(radio_mac) void hal_radio_mac(void *out);
 HAL(radio_active) void hal_radio_active(int32_t on);
 HAL(radio_send) int32_t hal_radio_send(const void *peer, const void *data, int32_t len);
@@ -520,6 +521,111 @@ static MP_DEFINE_CONST_DICT(i2c_locals, i2c_locals_table);
 static MP_DEFINE_CONST_OBJ_TYPE(i2c_type, MP_QSTR_I2C, MP_TYPE_FLAG_NONE, make_new, i2c_make_new, locals_dict, &i2c_locals);
 static MP_DEFINE_CONST_OBJ_TYPE(soft_i2c_type, MP_QSTR_SoftI2C, MP_TYPE_FLAG_NONE, make_new, i2c_make_new, locals_dict, &i2c_locals);
 
+// ---- machine.PWM(pin, freq=5000, duty_u16=32768 | duty_ns=...): one host PWM pin each ----
+
+typedef struct {
+    mp_obj_base_t base;
+    mp_int_t id;
+    uint32_t period_ns, high_ns;
+} pwm_obj_t;
+
+static void pwm_apply(pwm_obj_t *s) {
+    hal_pwm_write(s->id, s->period_ns, s->high_ns > s->period_ns ? s->period_ns : s->high_ns);
+}
+
+// init(*, freq, duty_u16, duty_ns): a duty set as a fraction keeps it when freq changes.
+static void pwm_init_helper(pwm_obj_t *s, size_t n_args, const mp_obj_t *pos, mp_map_t *kw) {
+    enum { ARG_freq, ARG_duty_u16, ARG_duty_ns };
+    static const mp_arg_t allowed[] = {
+        { MP_QSTR_freq, MP_ARG_KW_ONLY | MP_ARG_INT, { .u_int = -1 } },
+        { MP_QSTR_duty_u16, MP_ARG_KW_ONLY | MP_ARG_INT, { .u_int = -1 } },
+        { MP_QSTR_duty_ns, MP_ARG_KW_ONLY | MP_ARG_INT, { .u_int = -1 } },
+    };
+    mp_arg_val_t a[MP_ARRAY_SIZE(allowed)];
+    mp_arg_parse_all(n_args, pos, kw, MP_ARRAY_SIZE(allowed), allowed, a);
+    if (a[ARG_freq].u_int == 0 || a[ARG_freq].u_int > 40000000) {
+        mp_raise_ValueError(MP_ERROR_TEXT("freq out of range"));
+    }
+    if (a[ARG_freq].u_int > 0) {
+        uint32_t old = s->period_ns;
+        s->period_ns = 1000000000u / a[ARG_freq].u_int;
+        s->high_ns = old ? (uint32_t)((uint64_t)s->high_ns * s->period_ns / old) : 0;
+    }
+    if (a[ARG_duty_u16].u_int >= 0) {
+        s->high_ns = (uint64_t)MIN(a[ARG_duty_u16].u_int, 65535) * s->period_ns / 65535;
+    }
+    if (a[ARG_duty_ns].u_int >= 0) {
+        s->high_ns = a[ARG_duty_ns].u_int;
+    }
+    pwm_apply(s);
+}
+
+static mp_obj_t pwm_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_kw, const mp_obj_t *args) {
+    mp_arg_check_num(n_args, n_kw, 1, 1, true);
+    pwm_obj_t *s = mp_obj_malloc(pwm_obj_t, type);
+    s->id = mp_obj_is_type(args[0], &pin_type) ? ((pin_obj_t *)MP_OBJ_TO_PTR(args[0]))->id : mp_obj_get_int(args[0]);
+    s->period_ns = 200000; // 5 kHz, half duty: the ESP32 port's defaults
+    s->high_ns = 100000;
+    hal_pin_mode(s->id, PIN_OUT);
+    mp_map_t kw;
+    mp_map_init_fixed_table(&kw, n_kw, args + n_args);
+    pwm_init_helper(s, 0, NULL, &kw);
+    return MP_OBJ_FROM_PTR(s);
+}
+
+static mp_obj_t pwm_init(size_t n_args, const mp_obj_t *pos, mp_map_t *kw) {
+    pwm_init_helper(MP_OBJ_TO_PTR(pos[0]), n_args - 1, pos + 1, kw);
+    return mp_const_none;
+}
+static mp_obj_t pwm_deinit(mp_obj_t self) {
+    pwm_obj_t *s = MP_OBJ_TO_PTR(self);
+    s->high_ns = 0;
+    pwm_apply(s);
+    return mp_const_none;
+}
+static mp_obj_t pwm_freq(size_t n_args, const mp_obj_t *args) {
+    pwm_obj_t *s = MP_OBJ_TO_PTR(args[0]);
+    if (n_args == 1) {
+        return mp_obj_new_int(1000000000u / s->period_ns);
+    }
+    mp_map_elem_t kw = { MP_OBJ_NEW_QSTR(MP_QSTR_freq), args[1] };
+    mp_map_t m = { .all_keys_are_qstrs = 1, .is_fixed = 1, .is_ordered = 1, .used = 1, .alloc = 1, .table = &kw };
+    pwm_init_helper(s, 0, NULL, &m);
+    return mp_const_none;
+}
+static mp_obj_t pwm_duty_u16(size_t n_args, const mp_obj_t *args) {
+    pwm_obj_t *s = MP_OBJ_TO_PTR(args[0]);
+    if (n_args == 1) {
+        return mp_obj_new_int((uint64_t)s->high_ns * 65535 / s->period_ns);
+    }
+    s->high_ns = (uint64_t)MIN(MAX(mp_obj_get_int(args[1]), 0), 65535) * s->period_ns / 65535;
+    pwm_apply(s);
+    return mp_const_none;
+}
+static mp_obj_t pwm_duty_ns(size_t n_args, const mp_obj_t *args) {
+    pwm_obj_t *s = MP_OBJ_TO_PTR(args[0]);
+    if (n_args == 1) {
+        return mp_obj_new_int(s->high_ns);
+    }
+    s->high_ns = MAX(mp_obj_get_int(args[1]), 0);
+    pwm_apply(s);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_KW(pwm_init_obj, 1, pwm_init);
+static MP_DEFINE_CONST_FUN_OBJ_1(pwm_deinit_obj, pwm_deinit);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(pwm_freq_obj, 1, 2, pwm_freq);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(pwm_duty_u16_obj, 1, 2, pwm_duty_u16);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(pwm_duty_ns_obj, 1, 2, pwm_duty_ns);
+static const mp_rom_map_elem_t pwm_locals_table[] = {
+    { MP_ROM_QSTR(MP_QSTR_init), MP_ROM_PTR(&pwm_init_obj) },
+    { MP_ROM_QSTR(MP_QSTR_deinit), MP_ROM_PTR(&pwm_deinit_obj) },
+    { MP_ROM_QSTR(MP_QSTR_freq), MP_ROM_PTR(&pwm_freq_obj) },
+    { MP_ROM_QSTR(MP_QSTR_duty_u16), MP_ROM_PTR(&pwm_duty_u16_obj) },
+    { MP_ROM_QSTR(MP_QSTR_duty_ns), MP_ROM_PTR(&pwm_duty_ns_obj) },
+};
+static MP_DEFINE_CONST_DICT(pwm_locals, pwm_locals_table);
+static MP_DEFINE_CONST_OBJ_TYPE(pwm_type, MP_QSTR_PWM, MP_TYPE_FLAG_NONE, make_new, pwm_make_new, locals_dict, &pwm_locals);
+
 static const mp_rom_map_elem_t machine_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_machine) },
     { MP_ROM_QSTR(MP_QSTR_Pin), MP_ROM_PTR(&pin_type) },
@@ -527,6 +633,7 @@ static const mp_rom_map_elem_t machine_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_UART), MP_ROM_PTR(&uart_type) },
     { MP_ROM_QSTR(MP_QSTR_I2C), MP_ROM_PTR(&i2c_type) },
     { MP_ROM_QSTR(MP_QSTR_SoftI2C), MP_ROM_PTR(&soft_i2c_type) },
+    { MP_ROM_QSTR(MP_QSTR_PWM), MP_ROM_PTR(&pwm_type) },
 };
 static MP_DEFINE_CONST_DICT(machine_globals, machine_globals_table);
 const mp_obj_module_t lt_machine_module = { .base = { &mp_type_module }, .globals = (mp_obj_dict_t *)&machine_globals };

@@ -285,3 +285,12 @@ test('I2C displays show the sketch output on the canvas and in the inspector', a
   await page.mouse.click(...(await toScreen(page, 500, 76)));
   await expect(page.getByLabel('lcd shows')).toHaveText('Temperature:    \n23.5°C          ');
 });
+
+test('actuators show angle, speed and tone on the canvas and in the inspector', async ({ page }) => {
+  await open(page, 'actuators');
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByTestId('serial')).toContainText('45 rev 456');
+  // Servo "arm" spans world (520,0)–(600,80): click its lower edge.
+  await page.mouse.click(...(await toScreen(page, 560, 76)));
+  await expect(page.getByLabel('arm state')).toHaveText('Angle 45°');
+});
