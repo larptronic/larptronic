@@ -26,6 +26,22 @@ export interface Project {
   components?: PartDef[];
   /** Ambient temperature for the thermal rules (°C); 25 when absent. */
   ambient_c?: number;
+  /** The 3D bench: rigid bodies (m, kg; y up) and joints, some driven by servos. */
+  mech?: Mech;
+}
+
+export type Shape = { box: [number, number, number] } | { cylinder: { radius: number; height: number } } | { ball: { radius: number } };
+
+export interface Mech {
+  gravity?: [number, number, number];
+  bodies: { id: string; shape: Shape; pos: [number, number, number]; mass_kg?: number; fixed?: boolean }[];
+  joints?: { id: string; a: string; b: string; anchor: [number, number, number]; axis: [number, number, number]; limits_deg?: [number, number]; servo?: string; zero_deg?: number }[];
+}
+
+/** Body poses (position, quaternion x y z w) and joint angles at the end of the run. */
+export interface MechReport {
+  bodies: Record<string, { pos: [number, number, number]; quat: [number, number, number, number] }>;
+  joints_deg: Record<string, number>;
 }
 
 /** Voltmeter: endpoint `a` relative to `b` (ground when absent). */
@@ -77,6 +93,7 @@ export interface RunReport {
   displays?: Record<string, Display>;
   /** Actuator part id → its live state (absent while nothing has an actuator). */
   actuators?: Record<string, Actuator>;
+  mech?: MechReport;
 }
 
 export type Actuator = { kind: 'servo'; angle_deg: number } | { kind: 'motor'; rpm: number } | { kind: 'tone'; hz: number } | { kind: 'stepper'; angle_deg: number; steps: number };

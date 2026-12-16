@@ -23,6 +23,9 @@ pub struct Project {
     /// Ambient temperature for the thermal rules (°C); 25 °C when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ambient_c: Option<f64>,
+    /// The 3D bench: rigid bodies and joints, some driven by the circuit's servos.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mech: Option<physics::Mech>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -111,6 +114,7 @@ impl Project {
             probes: vec![],
             components: vec![],
             ambient_c: None,
+            mech: None,
         }
     }
 

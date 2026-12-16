@@ -1028,6 +1028,17 @@ Deviations:
 - Keypad: one key at a time; no bounce. Encoder: no bounce, the detent count is the live param (no free spinning). Soil/water: linear approximations of a typical module, not calibrated curves.
 - NeoPixel/WS2812 is not in this round: its 800 kHz one-wire protocol needs ~0.4/0.8 µs pulse widths, which the firmware produces with cycle-counted assembly (AVR) or the RMT peripheral (ESP32). Fast mode has neither cycle timing nor RMT, so only accurate mode could decode it, and a part that works in one mode only breaks the both-modes rule of the examples.
 
+**3D bench, first slice** (start of M1c; no CAD yet):
+- Crate `physics`: Rapier 0.36 (`f32`, `enhanced-determinism`), fixed 1 ms step, y up, SI units. Bodies are primitives (box, cylinder, ball) with a mass, fixed or dynamic, placed unrotated; joints are revolute (world anchor and axis, optional limits, no contacts between the two bodies). A servo-driven joint is a force-based position motor: rated torque at 2° error (`torque_nm` / 0.035 rad), critically damped for the inertia of the chain it swings (parallel-axis sum, start pose), torque capped at `torque_nm`. `World` is `Clone` (Rapier's pipelines are workspaces and start fresh), so timeline keyframes keep working.
+- Project format: optional `mech { gravity, bodies[], joints[] }`; a joint's `servo` names a circuit servo part and `zero_deg` the servo angle at the joint's start pose. Unknown bodies, non-servo bindings, zero axes and non-positive sizes/masses are refused when the simulator is built.
+- Co-simulation in `app-core`: when virtual time advances, the bench steps every 1 ms; each joint targets its servo's slewing angle with the rated torque while the servo is powered and receives a valid pulse train, and is limp otherwise. Body poses (f32 bits) go to the trace every 10 ms (tag 24), so the native-vs-wasm determinism check covers the physics; `RunReport.mech` gives body poses (0.1 mm) and joint angles (0.1°).
+- Web: "Circuit | 3D bench" switch when the project has a `mech` section; three.js perspective view with orbit controls, rendered on demand, bodies at the reported poses, joint angles in the overlay.
+- Example `servo-arm` (two pots → two SG90 servos → shoulder/elbow of a two-link arm): pose acceptance in both modes, non-servo binding refused, determinism, e2e. Core wasm 0.8 → 1.4 MB brotli.
+
+Deviations:
+- One-way coupling: the joint's load does not reach the servo model (no current draw under load, no stall warning from the bench); a servo's angle is where it was commanded, not where the arm is (the slew starts from the servo's last commanded angle, not the arm's measured one).
+- No meshes, CAD bodies, initial rotations, other joint kinds, gears, collisions checks or URDF yet; contacts between non-jointed bodies are simulated but not reported.
+
 Not started in M0: toolchain download on demand (desktop uses the system clang).
 
 Performance budgets measurable in M0 are gated in CI (`scripts/perf.mjs`): Uno fast-mode RTF on a CPU-bound sketch (`bench/uno-busy`: ~46× native, ~15× wasm under Node), edit → diagnostics on a 200-part circuit (~24 ms p95), LED fault reported at once, core wasm 0.3 MB brotli. Reaching the RTF budget needed a cache of solved circuits per pin-drive state (re-solving on every `digitalWrite` gave 3.5×). Sketch builds compile and link in separate clang calls, so a `wasm-opt` in PATH no longer changes the firmware.

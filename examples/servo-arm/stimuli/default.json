@@ -1,0 +1,16 @@
+[
+  {
+    "t_ms": 300,
+    "part": "pot1",
+    "action": "set",
+    "key": "pos",
+    "value": 1.0
+  },
+  {
+    "t_ms": 300,
+    "part": "pot2",
+    "action": "set",
+    "key": "pos",
+    "value": 0.0
+  }
+]

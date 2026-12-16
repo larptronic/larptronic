@@ -351,3 +351,14 @@ test('parts v4: DS3231 clock on a TM1637, input modules', async ({ page }) => {
   await page.getByRole('button', { name: 'Run' }).click();
   await expect(page.getByTestId('serial')).toContainText('soil 808 dry');
 });
+
+test('3D bench: two servos move a two-joint arm', async ({ page }) => {
+  await open(page, 'servo-arm');
+  await page.getByRole('button', { name: '3D bench' }).click();
+  await expect(page.getByTestId('bench')).toBeVisible();
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByTestId('serial')).toContainText('89 89');
+  await expect(page.getByTestId('bench-joints')).toHaveText('elbow -1.2° · shoulder -1.6°');
+  await page.getByRole('button', { name: 'Circuit' }).click();
+  await expect(page.getByTestId('bench')).toHaveCount(0);
+});

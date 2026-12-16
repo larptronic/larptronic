@@ -1,0 +1,92 @@
+// 3D bench (§6.6): the project's rigid bodies at the poses the core reports. Perspective
+// camera with orbit controls; renders on demand (camera moves, new poses), y up, metres.
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import type { Mech, MechReport } from '../backend/types';
+
+const COLORS = [0x3b82f6, 0xf59e0b, 0x10b981, 0xef4444, 0x8b5cf6, 0x14b8a6];
+
+export class BenchView {
+  private renderer: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private camera = new THREE.PerspectiveCamera(40, 1, 0.005, 20);
+  private controls: OrbitControls;
+  private bodies = new Map<string, THREE.Mesh>();
+  private ro: ResizeObserver;
+  private frame = 0;
+
+  constructor(private canvas: HTMLCanvasElement) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    this.renderer.setPixelRatio(window.devicePixelRatio);
+    this.scene.background = new THREE.Color(0x14171c);
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x30343a, 1.6));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.4);
+    sun.position.set(0.4, 0.8, 0.5);
+    this.scene.add(sun);
+    const grid = new THREE.GridHelper(0.6, 60, 0x4a5260, 0x262b33); // 1 cm squares
+    this.scene.add(grid);
+    this.camera.position.set(0.22, 0.2, 0.38);
+    this.controls = new OrbitControls(this.camera, canvas);
+    this.controls.target.set(0.06, 0.07, 0);
+    this.controls.addEventListener('change', () => this.invalidate());
+    this.ro = new ResizeObserver(() => this.invalidate());
+    this.ro.observe(canvas);
+    this.controls.update();
+  }
+
+  /** Rebuilds the bodies from the project's definitions, at their start poses. */
+  setMech(mech: Mech | undefined) {
+    for (const m of this.bodies.values()) {
+      this.scene.remove(m);
+      m.geometry.dispose();
+      (m.material as THREE.Material).dispose();
+    }
+    this.bodies.clear();
+    mech?.bodies.forEach((b, i) => {
+      const s = b.shape;
+      const geo =
+        'box' in s
+          ? new THREE.BoxGeometry(...s.box)
+          : 'cylinder' in s
+            ? new THREE.CylinderGeometry(s.cylinder.radius, s.cylinder.radius, s.cylinder.height, 32)
+            : new THREE.SphereGeometry(s.ball.radius, 24, 16);
+      const mat = new THREE.MeshStandardMaterial({ color: b.fixed ? 0x6b7280 : COLORS[i % COLORS.length], roughness: 0.6 });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(...b.pos);
+      this.scene.add(mesh);
+      this.bodies.set(b.id, mesh);
+    });
+    this.invalidate();
+  }
+
+  setPoses(r: MechReport | undefined) {
+    if (!r) return;
+    for (const [id, p] of Object.entries(r.bodies)) {
+      const m = this.bodies.get(id);
+      m?.position.set(...p.pos);
+      m?.quaternion.set(...p.quat);
+    }
+    this.invalidate();
+  }
+
+  private invalidate() {
+    if (this.frame) return;
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0;
+      const { clientWidth: w, clientHeight: h } = this.canvas;
+      if (!w || !h) return;
+      this.renderer.setSize(w, h, false);
+      this.camera.aspect = w / h;
+      this.camera.updateProjectionMatrix();
+      this.renderer.render(this.scene, this.camera);
+    });
+  }
+
+  dispose() {
+    cancelAnimationFrame(this.frame);
+    this.ro.disconnect();
+    this.controls.dispose();
+    this.setMech(undefined);
+    this.renderer.dispose();
+  }
+}
