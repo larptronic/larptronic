@@ -783,7 +783,7 @@ Total Phase 1 ≈ **203–263 ew** → **≈ 1.8–2.3 years** for 2–3 enginee
 
 **Deferred to Phase 2** (descoping applied in v0.3, ≈ −33 ew): sweep, loft and shell features; IGES import; hexapod mode (leg IK, gait generator, stability checks). RP2040 and ESP32-C3 accurate emulation and PICOBOOT flashing were already deferred in v0.2. M1c ships drones + URDF/CAD-assembly arms. Design sections for deferred items stay in this document so extension points remain valid.
 
-### 11.1.1 Implementation status (2026-12-15)
+### 11.1.1 Implementation status (2026-12-16)
 
 M0 complete: CI and Pages deploy run green on `main`; installers not yet built. Done and tested:
 - `sim-core` (virtual time, trace hash), `circuit-solver` (Newton nodal DC solver), `mcu-fast` (sketch.wasm in wasmi with resumable I/O traps and fuel-based time and preemption: **spike 1 validated** with wasmi 2.0.6; needs the `auto-dispatch` feature or debug builds overflow the stack), `app-core` (project, commands, undo/redo, netlist, simulator, checks), `sim-wasm`, `lt` CLI.
@@ -835,6 +835,31 @@ Deviations: no range, interference, loss or channel model (the §4.6 seeded loss
 - Web: "Project components" in the Add part menu, a component editor (pins, params, source), a generic box layout, script output in the serial monitor. Example `user-component` (an Uno enables a Rhai blinker and counts its edges) is in the acceptance, determinism and e2e suites.
 
 Deviations: no `on_i2c`/`on_spi`/`on_uart`/`solve_stamp` hooks, no SVG/glTF visual and no custom layouts; one timer per component; drives are ideal sources behind a resistor (no current limit or analog load model); no fuzzing of the sandbox yet.
+
+**Accurate AVR (§4.4)** done:
+- Crate `mcu-accurate`: a clean-room ATmega328P at 16 MHz. Flash is predecoded once into instructions (the whole ATmega328P set, with the manual's flags and cycle counts) and loaded from Intel HEX.
+- Peripherals as firmware sees them: GPIO (PINx toggle writes included), timers 0/1/2 in every waveform mode with overflow, compare and capture flags, USART0 (2-byte RX FIFO, overrun, UDRE/TXC), ADC (13/25 ADC clocks, free running, bandgap and temperature channels), INT0/INT1 and pin-change interrupts, EEPROM, interrupt priorities and the one-instruction delay after SEI/RETI, SLEEP.
+- Timers are not ticked per instruction: counters follow from the cycle count (shared prescaler) and are brought up to date on register access and at their next flag event, so idle and busy firmware run equally fast.
+- Same `Request`/`Step` protocol as fast mode (moved to `sim-core`), with Uno pin numbers.
+  - The core runs in batches that end at its first register write with an external effect (pin drive, timer PWM output as a duty, UART byte, ADC sample), or at the next event of anything else in the simulation.
+  - Pin levels (Schmitt trigger between VIL and VIH) and received UART bytes are pushed in before each batch.
+  - Two accurate cores leapfrog in 10 µs quanta; with fast boards, scripts and stimuli the schedule stays exact.
+- Firmware: `firmware/<board>/firmware.hex` chooses accurate mode for that board (CLI, web, desktop, `.ltp`). The web inspector can also load a `.hex` into an Uno. `scripts/build-avr.sh` builds C (avr-gcc + avr-libc) to HEX.
+- Tests:
+  - per-instruction flag and cycle tests;
+  - avr-gcc firmware in `crates/mcu-accurate/tests/fw` (cycle-exact `_delay_ms`, interrupt-driven UART, ADC, PWM, INT0, PCINT, EEPROM);
+  - example `uno-accurate` (pot → hardware PWM LED, INT0 button, serial echo) in the acceptance, determinism, perf and e2e suites.
+- Performance: RTF about 22× native, 18× wasm (budgets 5× / 2×).
+
+Deviations:
+- No Arduino core for accurate mode yet: firmware is plain avr-libc C or any HEX (the arduino-cli sidecar is still to come).
+- Only the ATmega328P with the Uno pinout (Nano shares it; Mega needs its own table).
+- No SPI, TWI, analog comparator, watchdog reset, clock prescaler or external timer clocks: their registers only store values.
+- OCR double buffering and the one-tick compare-match delay are not modelled; the ADC reference is always AVcc; UART frames are 8N1 whatever UCSR0C says; EEPROM writes complete at once.
+- Timer outputs reach the circuit as a PWM duty, not as edges.
+- No ELF loader and no simavr/avr8js differential runs yet.
+- `FLOATING_INPUT` and `UNDEFINED_LOGIC_LEVEL` are not reported for accurate boards (the core reads pins without asking).
+- Fast-mode timing is not yet calibrated against this core.
 
 Not started in M0: toolchain download on demand (desktop uses the system clang).
 

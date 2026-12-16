@@ -6,6 +6,9 @@ import { sketchFile } from './library';
 /** Relative path ("project.json", "firmware/uno/sketch.ino", ".build/uno.wasm") → bytes. */
 export type Files = Record<string, Uint8Array>;
 
+/** Accurate-mode firmware is Intel HEX text (`firmware/<board>/firmware.hex`); fast mode is wasm. */
+export const isHex = (fw?: Uint8Array) => fw?.[0] === 0x3a; // ':'
+
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
@@ -18,7 +21,7 @@ export function toFiles(project: Project, sketches: Record<string, string>, firm
     const kind = project.parts.find((p) => p.id === board)?.kind ?? '';
     files[`firmware/${board}/${sketchFile(kind)}`] = enc.encode(src);
   }
-  for (const [board, wasm] of Object.entries(firmware)) files[`.build/${board}.wasm`] = wasm;
+  for (const [board, fw] of Object.entries(firmware)) files[isHex(fw) ? `firmware/${board}/firmware.hex` : `.build/${board}.wasm`] = fw;
   return files;
 }
 
@@ -31,7 +34,9 @@ export function fromFiles(files: Files) {
     const s = path.match(/^firmware\/([^/]+)\/(?:sketch\.ino|main\.py)$/);
     if (s) sketches[s[1]] = dec.decode(bytes);
     const w = path.match(/^\.build\/([^/]+)\.wasm$/);
-    if (w) firmware[w[1]] = bytes;
+    if (w && !isHex(firmware[w[1]])) firmware[w[1]] = bytes;
+    const h = path.match(/^firmware\/([^/]+)\/firmware\.hex$/);
+    if (h) firmware[h[1]] = bytes; // a HEX file chooses accurate mode over a cached sketch build
   }
   return { project, sketches, firmware };
 }

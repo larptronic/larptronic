@@ -20,7 +20,9 @@ for (const name of readdirSync('examples')) {
   for (const part of project.parts) {
     const wasm = join(dir, '.build', `${part.id}.wasm`);
     const script = join(dir, 'firmware', part.id, 'main.py');
-    if (existsSync(script)) sim.addFirmware(part.id, readFileSync('toolchain/micropython/micropython.wasm'), readFileSync(script, 'utf8'));
+    const hex = join(dir, 'firmware', part.id, 'firmware.hex');
+    if (existsSync(hex)) sim.addFirmware(part.id, readFileSync(hex));
+    else if (existsSync(script)) sim.addFirmware(part.id, readFileSync('toolchain/micropython/micropython.wasm'), readFileSync(script, 'utf8'));
     else if (existsSync(wasm)) sim.addFirmware(part.id, readFileSync(wasm));
   }
   const web = JSON.parse(sim.runUntil(DURATION_MS));

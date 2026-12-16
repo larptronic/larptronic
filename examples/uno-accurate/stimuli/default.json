@@ -1,0 +1,6 @@
+[
+  { "t_ms": 400, "part": "btn", "action": "press" },
+  { "t_ms": 450, "part": "btn", "action": "release" },
+  { "t_ms": 600, "part": "pot", "action": "set", "key": "pos", "value": 0.8 },
+  { "t_ms": 900, "part": "uno", "action": "serial", "text": "hi" }
+]

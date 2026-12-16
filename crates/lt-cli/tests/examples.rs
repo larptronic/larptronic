@@ -377,3 +377,34 @@ fn broken_user_components_fault_gracefully() {
         let _ = std::fs::remove_dir_all(d);
     }
 }
+
+#[test]
+fn uno_accurate_runs_avr_firmware_instruction_by_instruction() {
+    let r = run("uno-accurate", "1.2s");
+    assert_eq!(
+        r["serial"]["uno"],
+        "accurate mode, ATmega328P @ 16 MHz\n\
+         t=0 a0=256 presses=0\nt=250 a0=256 presses=0\nt=500 a0=256 presses=1\n\
+         t=750 a0=818 presses=1\necho H\necho I\nt=1000 a0=818 presses=1\n"
+    );
+    assert!(codes(&r).is_empty(), "{r}");
+    // OCR1A = 818 / 4 = 204 of 255 through 220 Ω: the LED averages about 80% of its full current.
+    let ma = r["leds_ma"]["led1"].as_f64().unwrap();
+    assert!((8.0..11.0).contains(&ma), "{ma}");
+}
+
+#[test]
+fn bad_hex_firmware_is_refused() {
+    let dir = variant("uno-accurate", "badhex", |d| {
+        edit_file(&d.join("firmware/uno/firmware.hex"), ":10", ":11");
+    });
+    let out = Command::new(env!("CARGO_BIN_EXE_lt"))
+        .args(["run", dir.to_str().unwrap(), "--for", "10ms"])
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success() && err.contains("uno: HEX line 1"),
+        "{err}"
+    );
+}

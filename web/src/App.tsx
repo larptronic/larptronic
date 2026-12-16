@@ -6,7 +6,7 @@ import { ComponentEditor, NEW_COMPONENT } from './ComponentEditor';
 import { isBoard, isPython, modelOf, partDef, PARTS, setProjectComponents, sketchFile } from './library';
 import type { PartDef } from './library';
 import { CircuitView } from './render/CircuitView';
-import { folder, fromFiles, opfs, toFiles, unzip, zip, type Files } from './storage';
+import { folder, fromFiles, isHex, opfs, toFiles, unzip, zip, type Files } from './storage';
 
 const BASE = import.meta.env.BASE_URL;
 /** Parameters the user changes while the simulation runs (injected, not saved). */
@@ -31,6 +31,13 @@ async function exampleFiles(name: string): Promise<Files> {
   const json = new Uint8Array(await (await fetchOk(`${dir}project.json`)).arrayBuffer());
   const files: Files = { 'project.json': json };
   for (const part of (JSON.parse(new TextDecoder().decode(json)) as Project).parts.filter((x) => isBoard(x.kind))) {
+    // Accurate-mode examples ship HEX only; a missing file may come back as index.html, so check it.
+    const hex = await fetch(`${dir}${part.id}.hex`);
+    const bytes = hex.ok ? new Uint8Array(await hex.arrayBuffer()) : undefined;
+    if (isHex(bytes)) {
+      files[`firmware/${part.id}/firmware.hex`] = bytes!;
+      continue;
+    }
     // Ask only for files that exist: static hosts may answer a missing path with index.html.
     const py = isPython(part.kind);
     const wanted = [[`${part.id}.${py ? 'py' : 'ino'}`, `firmware/${part.id}/${sketchFile(part.kind)}`]];
@@ -66,6 +73,12 @@ export function App() {
   const [source, setSource] = useState('example:button');
   const [folderPath, setFolderPath] = useState<string | null>(null);
   const firmwareRef = useRef<Record<string, Uint8Array>>({});
+  // Boards running HEX firmware in accurate mode (shown in the inspector).
+  const [accurate, setAccurate] = useState<string[]>([]);
+  const setFirmwareBytes = (fw: Record<string, Uint8Array>) => {
+    firmwareRef.current = fw;
+    setAccurate(Object.keys(fw).filter((b) => isHex(fw[b])));
+  };
   const [project, setProject] = useState<Project | null>(null);
   const [report, setReport] = useState<RunReport | null>(null);
   const [sketch, setSketch] = useState('');
@@ -130,7 +143,7 @@ export function App() {
   const openFiles = async (files: Files) => {
     if (!backend) return;
     const { project: p, sketches, firmware } = fromFiles(files);
-    firmwareRef.current = firmware;
+    setFirmwareBytes(firmware);
     const all: Record<string, Firmware> = Object.fromEntries(Object.entries(firmware).map(([b, wasm]) => [b, { wasm }]));
     for (const part of p.parts.filter((x) => isPython(x.kind) && sketches[x.id] !== undefined)) {
       all[part.id] = { wasm: await micropython(), script: sketches[part.id] };
@@ -282,7 +295,7 @@ export function App() {
     setBuilding(true);
     try {
       const wasm = await backend.compile(sketch);
-      firmwareRef.current = { ...firmwareRef.current, [board.id]: wasm };
+      setFirmwareBytes({ ...firmwareRef.current, [board.id]: wasm });
       backend.setFirmware(board.id, { wasm });
       setError('');
       setTab('serial');
@@ -291,6 +304,14 @@ export function App() {
     } finally {
       setBuilding(false);
     }
+  };
+
+  const loadHex = async (board: string, file: File) => {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (!isHex(bytes)) return setError(`${file.name}: not an Intel HEX file`);
+    setFirmwareBytes({ ...firmwareRef.current, [board]: bytes });
+    backend?.setFirmware(board, { wasm: bytes });
+    setError('');
   };
 
   const sel = project?.parts.find((p) => p.id === selected);
@@ -389,6 +410,13 @@ export function App() {
             <section>
               <h3>{sel.id} <span className="muted">({partDef(sel.kind)?.name ?? sel.kind})</span></h3>
               {report?.radios?.[sel.id] && <p className="muted">ESP-NOW MAC {report.radios[sel.id]}</p>}
+              {accurate.includes(sel.id) && <p className="muted" data-testid="mode">Accurate mode: HEX firmware, run instruction by instruction</p>}
+              {partDef(sel.kind)?.board?.mcu === 'ATmega328P' && (
+                <label className="field">
+                  Run .hex firmware
+                  <input type="file" accept=".hex" aria-label="Load HEX firmware" onChange={(e) => e.target.files?.[0] && loadHex(sel.id, e.target.files[0])} />
+                </label>
+              )}
               {sel.kind.startsWith('user/') && <button onClick={() => editComponent(partDef(sel.kind)!)}>Edit component</button>}
               {Object.entries({ ...partDef(sel.kind)?.model.params, ...sel.params }).map(([k, v]) => (
                 <label key={k} className="field">

@@ -17,6 +17,10 @@ for dir in examples/*/; do
     [ -e "$script" ] || continue
     cp "$script" "$out/$name/$(basename "$(dirname "$script")").py"
   done
+  for hex in "$dir"firmware/*/firmware.hex; do
+    [ -e "$hex" ] || continue
+    cp "$hex" "$out/$name/$(basename "$(dirname "$hex")").hex"
+  done
   for sketch in "$dir"firmware/*/sketch.ino; do
     [ -e "$sketch" ] || continue
     board=$(basename "$(dirname "$sketch")")
