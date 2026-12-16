@@ -525,6 +525,8 @@ Object.assign(LAYOUTS, {
       },
     },
   },
+  // MCP3008 on a breakout: one 16-pin header.
+  mcp3008: module(270, 40, '#222', ['CH0', 'CH1', 'CH2', 'CH3', 'CH4', 'CH5', 'CH6', 'CH7', 'VCC', 'VREF', 'AGND', 'CLK', 'DOUT', 'DIN', 'CS', 'GND'], (p) => `${p.id} · MCP3008`, 16),
   // L298N dual H-bridge module.
   l298n: module(220, 48, '#a3262a', ['IN1', 'IN2', 'IN3', 'IN4', 'ENA', 'ENB', 'OUT1', 'OUT2', 'OUT3', 'OUT4', 'VS', 'GND'], (p) => `${p.id} · L298N`, 18),
 } satisfies Record<string, PartLayout>);

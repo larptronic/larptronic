@@ -25,6 +25,10 @@ HAL(i2c_write) int32_t hal_i2c_write(int32_t byte);
 HAL(i2c_read) int32_t hal_i2c_read(int32_t ack);
 HAL(i2c_stop) void hal_i2c_stop(void);
 HAL(spi_transfer) int32_t hal_spi_transfer(int32_t sck, int32_t mosi, int32_t miso, int32_t byte);
+HAL(attach_interrupt) void hal_attach_interrupt(int32_t pin, int32_t mode, int32_t slot);
+HAL(irq_enable) void hal_irq_enable(int32_t on);
+HAL(irq_wake) void hal_irq_wake(void);
+HAL(timer_set) void hal_timer_set(int32_t id, int64_t period_us, int32_t periodic, int32_t slot);
 HAL(pwm_write) void hal_pwm_write(int32_t pin, int32_t period_ns, int32_t high_ns);
 HAL(radio_mac) void hal_radio_mac(void *out);
 HAL(radio_active) void hal_radio_active(int32_t on);
@@ -105,17 +109,23 @@ __attribute__((export_name("loop"))) void loop(void) {
 static mp_obj_t ticks(int64_t v) {
     return MP_OBJ_NEW_SMALL_INT(v & (TICKS_PERIOD - 1));
 }
-static mp_obj_t time_sleep(mp_obj_t s) {
-    hal_delay_us((int64_t)(mp_obj_get_float(s) * 1e6f));
+// A handler that fires during the delay wakes it (lt_isr), runs here, then the sleep goes on.
+static mp_obj_t sleep_us(int64_t us) {
+    int64_t end = hal_micros() + us;
+    for (int64_t left = us; left > 0; left = end - hal_micros()) {
+        hal_delay_us(left);
+        mp_handle_pending(MP_HANDLE_PENDING_CALLBACKS_AND_EXCEPTIONS);
+    }
     return mp_const_none;
+}
+static mp_obj_t time_sleep(mp_obj_t s) {
+    return sleep_us((int64_t)(mp_obj_get_float(s) * 1e6f));
 }
 static mp_obj_t time_sleep_ms(mp_obj_t ms) {
-    hal_delay_us((int64_t)mp_obj_get_int(ms) * 1000);
-    return mp_const_none;
+    return sleep_us((int64_t)mp_obj_get_int(ms) * 1000);
 }
 static mp_obj_t time_sleep_us(mp_obj_t us) {
-    hal_delay_us(mp_obj_get_int(us));
-    return mp_const_none;
+    return sleep_us(mp_obj_get_int(us));
 }
 static mp_obj_t time_ticks_ms(void) {
     return ticks(hal_micros() / 1000);
@@ -145,6 +155,39 @@ static const mp_rom_map_elem_t time_globals_table[] = {
 static MP_DEFINE_CONST_DICT(time_globals, time_globals_table);
 const mp_obj_module_t lt_time_module = { .base = { &mp_type_module }, .globals = (mp_obj_dict_t *)&time_globals };
 MP_REGISTER_MODULE(MP_QSTR_time, lt_time_module);
+
+// ---- soft IRQs: Pin.irq and machine.Timer callbacks ----
+
+// Slot k holds (callback, arg) at handlers[2k]; pins use slots 0..39, timers 40..43.
+#define IRQ_PIN_SLOTS 40
+#define IRQ_TIMERS 4
+MP_REGISTER_ROOT_POINTER(mp_obj_t lt_irq_handlers[2 * (IRQ_PIN_SLOTS + IRQ_TIMERS)]);
+
+static bool irq_on = true;
+unsigned int lt_irq_off(void) {
+    bool was = irq_on;
+    irq_on = false;
+    hal_irq_enable(0);
+    return was;
+}
+void lt_irq_restore(unsigned int was_on) {
+    irq_on = was_on;
+    hal_irq_enable(was_on);
+}
+
+// The board calls this on an edge or timer deadline; the callback runs later in the main call.
+__attribute__((export_name("lt_isr"))) void lt_isr(int32_t slot) {
+    mp_obj_t *h = &MP_STATE_VM(lt_irq_handlers)[2 * slot];
+    if (h[0] != MP_OBJ_NULL && mp_sched_schedule(h[0], h[1])) {
+        hal_irq_wake();
+    }
+}
+
+static void irq_set(int slot, mp_obj_t callback, mp_obj_t arg) {
+    mp_obj_t *h = &MP_STATE_VM(lt_irq_handlers)[2 * slot];
+    h[0] = callback == mp_const_none ? MP_OBJ_NULL : callback;
+    h[1] = arg;
+}
 
 // ---- machine.Pin, machine.ADC ----
 
@@ -197,6 +240,27 @@ static mp_obj_t pin_off(mp_obj_t self) {
     hal_digital_write(((pin_obj_t *)MP_OBJ_TO_PTR(self))->id, 0);
     return mp_const_none;
 }
+// irq(handler=None, trigger=IRQ_FALLING | IRQ_RISING): ESP32 trigger bits to hal modes (CHANGE 1, FALLING 2, RISING 3).
+static mp_obj_t pin_irq(size_t n_args, const mp_obj_t *pos, mp_map_t *kw) {
+    enum { ARG_handler, ARG_trigger, ARG_hard };
+    static const mp_arg_t allowed[] = {
+        { MP_QSTR_handler, MP_ARG_OBJ, { .u_rom_obj = MP_ROM_NONE } },
+        { MP_QSTR_trigger, MP_ARG_INT, { .u_int = 3 } },
+        { MP_QSTR_hard, MP_ARG_BOOL, { .u_bool = false } }, // ignored: always soft
+    };
+    mp_arg_val_t a[MP_ARRAY_SIZE(allowed)];
+    mp_arg_parse_all(n_args - 1, pos + 1, kw, MP_ARRAY_SIZE(allowed), allowed, a);
+    mp_int_t id = ((pin_obj_t *)MP_OBJ_TO_PTR(pos[0]))->id;
+    mp_int_t trigger = a[ARG_trigger].u_int & 3;
+    if (id < 0 || id >= IRQ_PIN_SLOTS) {
+        mp_raise_ValueError(MP_ERROR_TEXT("invalid pin"));
+    }
+    bool off = a[ARG_handler].u_obj == mp_const_none || trigger == 0;
+    irq_set(id, off ? mp_const_none : a[ARG_handler].u_obj, pos[0]);
+    hal_attach_interrupt(id, off ? 0xff : trigger == 3 ? 1 : trigger == 2 ? 2 : 3, id);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_KW(pin_irq_obj, 1, pin_irq);
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(pin_value_obj, 1, 2, pin_value);
 static MP_DEFINE_CONST_FUN_OBJ_1(pin_on_obj, pin_on);
 static MP_DEFINE_CONST_FUN_OBJ_1(pin_off_obj, pin_off);
@@ -207,6 +271,9 @@ static const mp_rom_map_elem_t pin_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_IN), MP_ROM_INT(PIN_IN) },
     { MP_ROM_QSTR(MP_QSTR_OUT), MP_ROM_INT(PIN_OUT) },
     { MP_ROM_QSTR(MP_QSTR_PULL_UP), MP_ROM_INT(PIN_PULL_UP) },
+    { MP_ROM_QSTR(MP_QSTR_irq), MP_ROM_PTR(&pin_irq_obj) },
+    { MP_ROM_QSTR(MP_QSTR_IRQ_RISING), MP_ROM_INT(1) },
+    { MP_ROM_QSTR(MP_QSTR_IRQ_FALLING), MP_ROM_INT(2) },
 };
 static MP_DEFINE_CONST_DICT(pin_locals, pin_locals_table);
 static MP_DEFINE_CONST_OBJ_TYPE(pin_type, MP_QSTR_Pin, MP_TYPE_FLAG_NONE, make_new, pin_make_new, locals_dict, &pin_locals);
@@ -783,6 +850,69 @@ static const mp_rom_map_elem_t pwm_locals_table[] = {
 static MP_DEFINE_CONST_DICT(pwm_locals, pwm_locals_table);
 static MP_DEFINE_CONST_OBJ_TYPE(pwm_type, MP_QSTR_PWM, MP_TYPE_FLAG_NONE, make_new, pwm_make_new, locals_dict, &pwm_locals);
 
+// ---- machine.Timer: board timers (hal timer_set), callbacks as soft IRQs ----
+
+typedef struct {
+    mp_obj_base_t base;
+    mp_int_t id;
+} timer_obj_t;
+
+static mp_obj_t timer_init(size_t n_args, const mp_obj_t *pos, mp_map_t *kw) {
+    enum { ARG_mode, ARG_callback, ARG_period, ARG_freq };
+    static const mp_arg_t allowed[] = {
+        { MP_QSTR_mode, MP_ARG_KW_ONLY | MP_ARG_INT, { .u_int = 1 } },
+        { MP_QSTR_callback, MP_ARG_KW_ONLY | MP_ARG_OBJ, { .u_rom_obj = MP_ROM_NONE } },
+        { MP_QSTR_period, MP_ARG_KW_ONLY | MP_ARG_INT, { .u_int = -1 } },
+        { MP_QSTR_freq, MP_ARG_KW_ONLY | MP_ARG_OBJ, { .u_rom_obj = MP_ROM_NONE } },
+    };
+    mp_arg_val_t a[MP_ARRAY_SIZE(allowed)];
+    mp_arg_parse_all(n_args - 1, pos + 1, kw, MP_ARRAY_SIZE(allowed), allowed, a);
+    timer_obj_t *self = MP_OBJ_TO_PTR(pos[0]);
+    int64_t period_us = a[ARG_freq].u_obj != mp_const_none
+        ? (int64_t)(1e6f / mp_obj_get_float(a[ARG_freq].u_obj))
+        : (int64_t)a[ARG_period].u_int * 1000;
+    if (period_us <= 0) {
+        mp_raise_ValueError(MP_ERROR_TEXT("period"));
+    }
+    irq_set(IRQ_PIN_SLOTS + self->id, a[ARG_callback].u_obj, pos[0]);
+    hal_timer_set(self->id, period_us, a[ARG_mode].u_int == 1, IRQ_PIN_SLOTS + self->id);
+    return mp_const_none;
+}
+static mp_obj_t timer_deinit(mp_obj_t self_in) {
+    timer_obj_t *self = MP_OBJ_TO_PTR(self_in);
+    hal_timer_set(self->id, 0, 0, 0);
+    irq_set(IRQ_PIN_SLOTS + self->id, mp_const_none, mp_const_none);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_KW(timer_init_obj, 1, timer_init);
+static MP_DEFINE_CONST_FUN_OBJ_1(timer_deinit_obj, timer_deinit);
+static const mp_rom_map_elem_t timer_locals_table[] = {
+    { MP_ROM_QSTR(MP_QSTR_init), MP_ROM_PTR(&timer_init_obj) },
+    { MP_ROM_QSTR(MP_QSTR_deinit), MP_ROM_PTR(&timer_deinit_obj) },
+    { MP_ROM_QSTR(MP_QSTR_ONE_SHOT), MP_ROM_INT(0) },
+    { MP_ROM_QSTR(MP_QSTR_PERIODIC), MP_ROM_INT(1) },
+};
+static MP_DEFINE_CONST_DICT(timer_locals, timer_locals_table);
+
+// Timer(id, **init_kw): ids 0..3 like the ESP32's hardware timers.
+static mp_obj_t timer_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_kw, const mp_obj_t *args) {
+    mp_arg_check_num(n_args, n_kw, 1, 1, true);
+    mp_int_t id = mp_obj_get_int(args[0]);
+    if (id < 0 || id >= IRQ_TIMERS) {
+        mp_raise_ValueError(MP_ERROR_TEXT("invalid timer"));
+    }
+    timer_obj_t *self = mp_obj_malloc(timer_obj_t, type);
+    self->id = id;
+    if (n_kw > 0) {
+        mp_map_t kw;
+        mp_map_init_fixed_table(&kw, n_kw, args + n_args);
+        mp_obj_t pos = MP_OBJ_FROM_PTR(self);
+        timer_init(1, &pos, &kw);
+    }
+    return MP_OBJ_FROM_PTR(self);
+}
+static MP_DEFINE_CONST_OBJ_TYPE(timer_type, MP_QSTR_Timer, MP_TYPE_FLAG_NONE, make_new, timer_make_new, locals_dict, &timer_locals);
+
 static const mp_rom_map_elem_t machine_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_machine) },
     { MP_ROM_QSTR(MP_QSTR_Pin), MP_ROM_PTR(&pin_type) },
@@ -793,6 +923,7 @@ static const mp_rom_map_elem_t machine_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_PWM), MP_ROM_PTR(&pwm_type) },
     { MP_ROM_QSTR(MP_QSTR_SPI), MP_ROM_PTR(&spi_type) },
     { MP_ROM_QSTR(MP_QSTR_SoftSPI), MP_ROM_PTR(&soft_spi_type) },
+    { MP_ROM_QSTR(MP_QSTR_Timer), MP_ROM_PTR(&timer_type) },
 };
 static MP_DEFINE_CONST_DICT(machine_globals, machine_globals_table);
 const mp_obj_module_t lt_machine_module = { .base = { &mp_type_module }, .globals = (mp_obj_dict_t *)&machine_globals };

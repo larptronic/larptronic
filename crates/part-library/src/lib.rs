@@ -325,6 +325,15 @@ pub const BUILTINS: &[Builtin] = &[
         pins: Some(&["VCC", "GND", "DIN", "CS", "CLK"]),
         params: &["vih", "vil", "r_load", "v_min", "v_max"],
     },
+    // MCP3008 10-bit ADC (SPI): CHn (or pair) against VREF, result on DOUT.
+    Builtin {
+        id: "mcp3008",
+        pins: Some(&[
+            "VCC", "VREF", "GND", "AGND", "CLK", "DOUT", "DIN", "CS", "CH0", "CH1", "CH2", "CH3",
+            "CH4", "CH5", "CH6", "CH7",
+        ]),
+        params: &["vih", "vil", "r_load", "v_min", "v_max"],
+    },
     Builtin {
         id: "lm75",
         pins: Some(&["VCC", "GND", "SDA", "SCL"]),

@@ -15,8 +15,13 @@
 #define MICROPY_PY_MACHINE                      (0) // provided by lt_port.c
 #define MICROPY_ENABLE_EXTERNAL_IMPORT          (0)
 #define MICROPY_HELPER_REPL                     (0)
-#define MICROPY_ENABLE_SCHEDULER                (0)
+#define MICROPY_ENABLE_SCHEDULER                (1) // Pin.irq / Timer callbacks are soft IRQs
 #define MICROPY_PY_BUILTINS_FLOAT               (1)
 #define MICROPY_PY_MATH                         (1)
 #define MICROPY_PY_IO                           (0) // no filesystem
 #define MICROPY_STACK_CHECK                     (1)
+// Handlers (lt_isr) can run while the main call is paused anywhere: mask them around the scheduler queue.
+unsigned int lt_irq_off(void);
+void lt_irq_restore(unsigned int was_on);
+#define MICROPY_BEGIN_ATOMIC_SECTION()          lt_irq_off()
+#define MICROPY_END_ATOMIC_SECTION(state)       lt_irq_restore(state)

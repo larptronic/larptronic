@@ -483,6 +483,7 @@ fn uno_and_nano_sketches_give_the_same_output_in_both_modes() {
         "actuators",
         "interrupts",
         "spi-matrix",
+        "spi-adc",
     ] {
         let dir = variant(example, "accurate", |d| {
             let p = d.join("project.json");
@@ -567,6 +568,77 @@ fn spi_matrix_shows_the_scrolled_heart() {
         m["rows"],
         serde_json::json!(["00", "99", "ff", "ff", "f9", "f0", "60", "00"])
     );
+}
+
+#[test]
+fn esp32_irq_adc_counts_presses_and_samples_the_adc() {
+    let r = run("esp32-irq-adc", "1.6s");
+    assert!(codes(&r).is_empty(), "{:?}", codes(&r));
+    assert_eq!(
+        r["serial"]["esp32"],
+        "presses 1 adc 512\npresses 2 adc 1023\npresses 2 adc 1023\n"
+    );
+}
+
+#[test]
+fn spi_adc_reads_the_pot_and_draws_the_bar() {
+    let r = run("spi-adc", "1s");
+    assert!(codes(&r).is_empty(), "{:?}", codes(&r));
+    // Pot at 1/4 of 5 V, then 3/4 from 500 ms: codes 256 and 768.
+    assert_eq!(r["serial"]["uno"], "adc 256\r\nadc 256\r\nadc 768\r\n");
+    let rows = &r["displays"]["matrix"]["rows"];
+    assert_eq!(rows[5], "ff");
+    assert_eq!(rows[6], "00");
+}
+
+/// Pin.irq and machine.Timer callbacks run as soft IRQs, also inside time.sleep.
+#[test]
+fn esp32_pin_irq_and_timer_run_their_callbacks() {
+    let dir = variant("interrupts", "esp32-irq", |d| {
+        std::fs::remove_dir_all(d.join("firmware")).unwrap();
+        std::fs::create_dir_all(d.join("firmware/esp32")).unwrap();
+        std::fs::write(
+            d.join("project.json"),
+            r#"{ "format": 1, "name": "esp32-irq",
+              "parts": [ { "id": "esp32", "kind": "esp32", "x": 0, "y": 0 },
+                         { "id": "btn", "kind": "button", "x": 380, "y": 40 } ],
+              "wires": [ { "id": "w1", "a": "esp32.D4", "b": "btn.1" },
+                         { "id": "w2", "a": "btn.2", "b": "esp32.GND" } ] }"#,
+        )
+        .unwrap();
+        std::fs::write(
+            d.join("firmware/esp32/main.py"),
+            "from machine import Pin, Timer
+import time
+\
+             n = [0, 0]
+\
+             def press(p):
+    n[0] += 1
+\
+             def tick(t):
+    n[1] += 1
+\
+             Pin(4, Pin.IN, Pin.PULL_UP).irq(handler=press, trigger=Pin.IRQ_FALLING)
+\
+             tim = Timer(0, mode=Timer.PERIODIC, period=250, callback=tick)
+\
+             for i in range(3):
+    time.sleep_ms(400)
+    print(n)
+\
+             tim.deinit()
+\
+             time.sleep(1)
+\
+             print(n)
+",
+        )
+        .unwrap();
+    });
+    // Presses at 150, 550 and 700 ms (stimuli of the interrupts example).
+    let r = run_dir(&dir, "2.5s");
+    assert_eq!(r["serial"]["esp32"], "[1, 1]\n[3, 3]\n[3, 4]\n[3, 4]\n");
 }
 
 /// MicroPython machine.SPI reaches the bus; a MAX7219 on 3.3 V logic never sees CS high

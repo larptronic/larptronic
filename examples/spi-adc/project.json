@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "name": "spi-adc",
+  "parts": [
+    { "id": "uno", "kind": "uno", "x": 0.0, "y": 0.0 },
+    { "id": "adc", "kind": "core/mcp3008", "x": 400.0, "y": 180.0 },
+    { "id": "pot", "kind": "core/pot-10k", "params": { "pos": 0.25 }, "x": 560.0, "y": 200.0 },
+    { "id": "matrix", "kind": "core/max7219-matrix-8x8", "x": 400.0, "y": 0.0 }
+  ],
+  "wires": [
+    { "id": "w1", "a": "matrix.VCC", "b": "uno.5V" },
+    { "id": "w2", "a": "matrix.GND", "b": "uno.GND" },
+    { "id": "w3", "a": "matrix.DIN", "b": "uno.D11" },
+    { "id": "w4", "a": "matrix.CS", "b": "uno.D10" },
+    { "id": "w5", "a": "matrix.CLK", "b": "uno.D13" },
+    { "id": "w6", "a": "adc.VCC", "b": "uno.5V" },
+    { "id": "w7", "a": "adc.VREF", "b": "uno.5V" },
+    { "id": "w8", "a": "adc.GND", "b": "uno.GND" },
+    { "id": "w9", "a": "adc.AGND", "b": "uno.GND" },
+    { "id": "w10", "a": "adc.DIN", "b": "uno.D11" },
+    { "id": "w11", "a": "adc.CLK", "b": "uno.D13" },
+    { "id": "w12", "a": "adc.DOUT", "b": "uno.D12" },
+    { "id": "w13", "a": "adc.CS", "b": "uno.D9" },
+    { "id": "w14", "a": "pot.1", "b": "uno.GND" },
+    { "id": "w15", "a": "pot.2", "b": "uno.5V" },
+    { "id": "w16", "a": "pot.W", "b": "adc.CH0" }
+  ]
+}
