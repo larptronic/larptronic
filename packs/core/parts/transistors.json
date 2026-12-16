@@ -658,5 +658,115 @@
     "mpn": [
       "IRF540N"
     ]
+  },
+  {
+    "schema": 1,
+    "id": "core/npn-bc337",
+    "name": "NPN BC337 (800 mA)",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "bjt"
+    ],
+    "pins": [
+      {
+        "id": "C",
+        "name": "collector",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "B",
+        "name": "base",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "E",
+        "name": "emitter",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "npn",
+      "params": {
+        "bf": 250,
+        "br": 5,
+        "vbe": 0.7,
+        "ic_ref": 0.1,
+        "ic_max": 0.8,
+        "p_max": 0.625
+      }
+    },
+    "visual": {
+      "layout": "to92-cbe"
+    },
+    "thermal": {
+      "rth_ja": 250,
+      "tj_max": 150
+    },
+    "mpn": [
+      "BC337-25"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/nmos-irlz34n",
+    "name": "N-MOSFET IRLZ34N (logic level)",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "mosfet"
+    ],
+    "pins": [
+      {
+        "id": "D",
+        "name": "drain",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "G",
+        "name": "gate",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "S",
+        "name": "source",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "nmos",
+      "params": {
+        "vth": 1.5,
+        "k": 6.0,
+        "lambda": 0.01,
+        "vgs_max": 16,
+        "id_max": 30,
+        "p_max": 2.0
+      }
+    },
+    "visual": {
+      "layout": "to220-gds"
+    },
+    "thermal": {
+      "rth_ja": 62,
+      "tj_max": 175
+    },
+    "mpn": [
+      "IRLZ34N"
+    ]
   }
 ]

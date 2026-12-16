@@ -1,0 +1,30 @@
+[
+  {
+    "t_ms": 450,
+    "part": "baro",
+    "action": "set",
+    "key": "temp_c",
+    "value": 30
+  },
+  {
+    "t_ms": 450,
+    "part": "imu",
+    "action": "set",
+    "key": "ax",
+    "value": 0.5
+  },
+  {
+    "t_ms": 450,
+    "part": "imu",
+    "action": "set",
+    "key": "az",
+    "value": 0.866
+  },
+  {
+    "t_ms": 450,
+    "part": "imu",
+    "action": "set",
+    "key": "gz",
+    "value": -45
+  }
+]

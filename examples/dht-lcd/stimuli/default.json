@@ -1,0 +1,16 @@
+[
+  {
+    "t_ms": 2500,
+    "part": "dht",
+    "action": "set",
+    "key": "temp_c",
+    "value": -7.3
+  },
+  {
+    "t_ms": 2500,
+    "part": "dht",
+    "action": "set",
+    "key": "humidity",
+    "value": 81.4
+  }
+]

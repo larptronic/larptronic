@@ -359,5 +359,403 @@
     "mpn": [
       "HC-SR501"
     ]
+  },
+  {
+    "schema": 1,
+    "id": "core/bmp280-i2c",
+    "name": "Pressure + temperature sensor BMP280, I2C breakout (regulated)",
+    "version": "1.0.0",
+    "category": [
+      "input",
+      "sensor",
+      "pressure",
+      "temperature"
+    ],
+    "pins": [
+      {
+        "id": "VCC",
+        "electrical": {
+          "kind": "power"
+        }
+      },
+      {
+        "id": "GND",
+        "electrical": {
+          "kind": "ground"
+        }
+      },
+      {
+        "id": "SCL",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "SDA",
+        "electrical": {
+          "kind": "io"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "bmp280",
+      "params": {
+        "addr": 118,
+        "temp_c": 25,
+        "pressure_hpa": 1013.25,
+        "r_load": 50000,
+        "v_min": 3.0,
+        "v_max": 5.5
+      }
+    },
+    "visual": {
+      "layout": "bmp280"
+    },
+    "mpn": [
+      "BMP280"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/mpu6050-gy521",
+    "name": "6-axis IMU MPU-6050, GY-521 breakout",
+    "version": "1.0.0",
+    "category": [
+      "input",
+      "sensor",
+      "imu"
+    ],
+    "pins": [
+      {
+        "id": "VCC",
+        "electrical": {
+          "kind": "power"
+        }
+      },
+      {
+        "id": "GND",
+        "electrical": {
+          "kind": "ground"
+        }
+      },
+      {
+        "id": "SCL",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "SDA",
+        "electrical": {
+          "kind": "io"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "mpu6050",
+      "params": {
+        "addr": 104,
+        "ax": 0,
+        "ay": 0,
+        "az": 1,
+        "gx": 0,
+        "gy": 0,
+        "gz": 0,
+        "temp_c": 25,
+        "r_load": 1300,
+        "v_min": 3.0,
+        "v_max": 5.5
+      }
+    },
+    "visual": {
+      "layout": "mpu6050"
+    },
+    "mpn": [
+      "MPU-6050"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/dht22-module",
+    "name": "Temperature + humidity sensor DHT22 (AM2302), 3-pin module",
+    "version": "1.0.0",
+    "category": [
+      "input",
+      "sensor",
+      "temperature",
+      "humidity"
+    ],
+    "visual": {
+      "layout": "dht"
+    },
+    "pins": [
+      {
+        "id": "VCC",
+        "electrical": {
+          "kind": "power"
+        }
+      },
+      {
+        "id": "DATA",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "GND",
+        "electrical": {
+          "kind": "ground"
+        }
+      }
+    ],
+    "model": {
+      "kind": "script",
+      "id": "script",
+      "params": {
+        "humidity": 45.0,
+        "temp_c": 22.5,
+        "vih": 2.0,
+        "vil": 0.8,
+        "r_out": 50.0,
+        "dht11": 0.0,
+        "start_ms": 0.8,
+        "v_min": 3.3
+      },
+      "source": "// DHT22 / DHT11 (clean-room, from the public single-wire timing): the host holds DATA low for\n// at least start_ms, then releases it; after 30 us the sensor answers low 80 us, high 80 us,\n// then 40 bits MSB first, each low 50 us then high 26 us (0) or 70 us (1), and a closing\n// 50 us low. Open drain: the sensor only pulls low, the host's pull-up makes the highs.\n// Frame: DHT22 humidity×10, temperature×10 (bit 15 = negative); DHT11 whole %RH, 0, whole °C,\n// tenths; then the 8-bit sum. Live params temp_c and humidity.\nfn frame() {\n    let h = param(\"humidity\");\n    let t = param(\"temp_c\");\n    let b = [];\n    if param(\"dht11\") >= 0.5 {\n        let tc = if t < 0.0 { 0.0 } else if t > 50.0 { 50.0 } else { t };\n        let hr = if h < 0.0 { 0.0 } else if h > 100.0 { 100.0 } else { h };\n        let whole = tc.floor().to_int();\n        b = [hr.round().to_int(), 0, whole, ((tc - whole.to_float()) * 10.0).floor().to_int()];\n    } else {\n        let hv = (if h < 0.0 { 0.0 } else if h > 100.0 { 100.0 } else { h } * 10.0).round().to_int();\n        let tv = (if t.abs() > 125.0 { 125.0 } else { t.abs() } * 10.0).round().to_int();\n        if t < 0.0 { tv = tv | 0x8000; }\n        b = [hv >> 8, hv & 255, tv >> 8, tv & 255];\n    }\n    b.push((b[0] + b[1] + b[2] + b[3]) & 255);\n    // Segment lengths in ms, alternating low / released, starting low.\n    let seg = [0.08, 0.08];\n    for byte in b {\n        for i in 0..8 {\n            seg.push(0.05);\n            seg.push(if ((byte >> (7 - i)) & 1) == 1 { 0.07 } else { 0.026 });\n        }\n    }\n    seg.push(0.05);\n    seg\n}\n\nfn init() {\n    this.fall = -1.0;\n    this.busy = false;\n    release(\"DATA\");\n}\n\nfn on_pin_change(pin, high) {\n    if pin != \"DATA\" || this.busy { return; }\n    if !high { this.fall = now_ms(); return; }\n    if this.fall < 0.0 { return; }\n    let low = now_ms() - this.fall;\n    this.fall = -1.0;\n    if low < param(\"start_ms\") || read(\"VCC\") - read(\"GND\") < param(\"v_min\") { return; }\n    this.busy = true;\n    this.seg = frame();\n    this.k = 0;\n    timer(0.03);\n}\n\nfn on_timer() {\n    if this.k < this.seg.len() {\n        if this.k % 2 == 0 { drive(\"DATA\", 0.0); } else { release(\"DATA\"); }\n        timer(this.seg[this.k]);\n        this.k += 1;\n    } else {\n        release(\"DATA\");\n        this.busy = false;\n    }\n}\n"
+    },
+    "mpn": [
+      "DHT22",
+      "AM2302"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/dht11-module",
+    "name": "Temperature + humidity sensor DHT11, 3-pin module",
+    "version": "1.0.0",
+    "category": [
+      "input",
+      "sensor",
+      "temperature",
+      "humidity"
+    ],
+    "visual": {
+      "layout": "dht"
+    },
+    "pins": [
+      {
+        "id": "VCC",
+        "electrical": {
+          "kind": "power"
+        }
+      },
+      {
+        "id": "DATA",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "GND",
+        "electrical": {
+          "kind": "ground"
+        }
+      }
+    ],
+    "model": {
+      "kind": "script",
+      "id": "script",
+      "params": {
+        "humidity": 45.0,
+        "temp_c": 22.5,
+        "vih": 2.0,
+        "vil": 0.8,
+        "r_out": 50.0,
+        "dht11": 1.0,
+        "start_ms": 18.0,
+        "v_min": 3.0
+      },
+      "source": "// DHT22 / DHT11 (clean-room, from the public single-wire timing): the host holds DATA low for\n// at least start_ms, then releases it; after 30 us the sensor answers low 80 us, high 80 us,\n// then 40 bits MSB first, each low 50 us then high 26 us (0) or 70 us (1), and a closing\n// 50 us low. Open drain: the sensor only pulls low, the host's pull-up makes the highs.\n// Frame: DHT22 humidity×10, temperature×10 (bit 15 = negative); DHT11 whole %RH, 0, whole °C,\n// tenths; then the 8-bit sum. Live params temp_c and humidity.\nfn frame() {\n    let h = param(\"humidity\");\n    let t = param(\"temp_c\");\n    let b = [];\n    if param(\"dht11\") >= 0.5 {\n        let tc = if t < 0.0 { 0.0 } else if t > 50.0 { 50.0 } else { t };\n        let hr = if h < 0.0 { 0.0 } else if h > 100.0 { 100.0 } else { h };\n        let whole = tc.floor().to_int();\n        b = [hr.round().to_int(), 0, whole, ((tc - whole.to_float()) * 10.0).floor().to_int()];\n    } else {\n        let hv = (if h < 0.0 { 0.0 } else if h > 100.0 { 100.0 } else { h } * 10.0).round().to_int();\n        let tv = (if t.abs() > 125.0 { 125.0 } else { t.abs() } * 10.0).round().to_int();\n        if t < 0.0 { tv = tv | 0x8000; }\n        b = [hv >> 8, hv & 255, tv >> 8, tv & 255];\n    }\n    b.push((b[0] + b[1] + b[2] + b[3]) & 255);\n    // Segment lengths in ms, alternating low / released, starting low.\n    let seg = [0.08, 0.08];\n    for byte in b {\n        for i in 0..8 {\n            seg.push(0.05);\n            seg.push(if ((byte >> (7 - i)) & 1) == 1 { 0.07 } else { 0.026 });\n        }\n    }\n    seg.push(0.05);\n    seg\n}\n\nfn init() {\n    this.fall = -1.0;\n    this.busy = false;\n    release(\"DATA\");\n}\n\nfn on_pin_change(pin, high) {\n    if pin != \"DATA\" || this.busy { return; }\n    if !high { this.fall = now_ms(); return; }\n    if this.fall < 0.0 { return; }\n    let low = now_ms() - this.fall;\n    this.fall = -1.0;\n    if low < param(\"start_ms\") || read(\"VCC\") - read(\"GND\") < param(\"v_min\") { return; }\n    this.busy = true;\n    this.seg = frame();\n    this.k = 0;\n    timer(0.03);\n}\n\nfn on_timer() {\n    if this.k < this.seg.len() {\n        if this.k % 2 == 0 { drive(\"DATA\", 0.0); } else { release(\"DATA\"); }\n        timer(this.seg[this.k]);\n        this.k += 1;\n    } else {\n        release(\"DATA\");\n        this.busy = false;\n    }\n}\n"
+    },
+    "mpn": [
+      "DHT11"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/lm35",
+    "name": "Analog temperature sensor LM35 (10 mV/°C)",
+    "version": "1.0.0",
+    "category": [
+      "input",
+      "sensor",
+      "temperature"
+    ],
+    "visual": {
+      "layout": "to92-temp"
+    },
+    "pins": [
+      {
+        "id": "VCC",
+        "electrical": {
+          "kind": "power"
+        }
+      },
+      {
+        "id": "VOUT",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "GND",
+        "electrical": {
+          "kind": "ground"
+        }
+      }
+    ],
+    "model": {
+      "kind": "script",
+      "id": "script",
+      "params": {
+        "temp_c": 25.0,
+        "offset_v": 0.0,
+        "v_min": 4.0,
+        "vih": 2.0,
+        "vil": 0.8,
+        "r_out": 80.0
+      },
+      "source": "// LM35 / TMP36 (clean-room, from the public transfer function): VOUT = offset_v + 10 mV/°C,\n// clamped to 0 V .. VCC - 1 V, while VCC >= v_min. Polled every 20 ms for the live temp_c.\nfn update() {\n    let vcc = read(\"VCC\") - read(\"GND\");\n    if vcc < param(\"v_min\") { release(\"VOUT\"); return; }\n    let v = param(\"offset_v\") + param(\"temp_c\") * 0.01;\n    drive(\"VOUT\", if v < 0.0 { 0.0 } else if v > vcc - 1.0 { vcc - 1.0 } else { v });\n}\n\nfn init() { update(); timer(20.0); }\n\nfn on_timer() { update(); timer(20.0); }\n"
+    },
+    "mpn": [
+      "LM35DZ"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/tmp36",
+    "name": "Analog temperature sensor TMP36 (500 mV + 10 mV/°C)",
+    "version": "1.0.0",
+    "category": [
+      "input",
+      "sensor",
+      "temperature"
+    ],
+    "visual": {
+      "layout": "to92-temp"
+    },
+    "pins": [
+      {
+        "id": "VCC",
+        "electrical": {
+          "kind": "power"
+        }
+      },
+      {
+        "id": "VOUT",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "GND",
+        "electrical": {
+          "kind": "ground"
+        }
+      }
+    ],
+    "model": {
+      "kind": "script",
+      "id": "script",
+      "params": {
+        "temp_c": 25.0,
+        "offset_v": 0.5,
+        "v_min": 2.7,
+        "vih": 2.0,
+        "vil": 0.8,
+        "r_out": 80.0
+      },
+      "source": "// LM35 / TMP36 (clean-room, from the public transfer function): VOUT = offset_v + 10 mV/°C,\n// clamped to 0 V .. VCC - 1 V, while VCC >= v_min. Polled every 20 ms for the live temp_c.\nfn update() {\n    let vcc = read(\"VCC\") - read(\"GND\");\n    if vcc < param(\"v_min\") { release(\"VOUT\"); return; }\n    let v = param(\"offset_v\") + param(\"temp_c\") * 0.01;\n    drive(\"VOUT\", if v < 0.0 { 0.0 } else if v > vcc - 1.0 { vcc - 1.0 } else { v });\n}\n\nfn init() { update(); timer(20.0); }\n\nfn on_timer() { update(); timer(20.0); }\n"
+    },
+    "mpn": [
+      "TMP36"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/ntc-100k-3950",
+    "name": "NTC thermistor 100 kΩ, B 3950",
+    "version": "1.0.0",
+    "category": [
+      "input",
+      "sensor",
+      "temperature"
+    ],
+    "pins": [
+      {
+        "id": "1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "2",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "ntc",
+      "params": {
+        "r25": 100000,
+        "beta": 3950,
+        "temp_c": 25
+      }
+    },
+    "visual": {
+      "layout": "ntc"
+    }
+  },
+  {
+    "schema": 1,
+    "id": "core/ldr-5516",
+    "name": "Photoresistor GL5516",
+    "version": "1.0.0",
+    "category": [
+      "input",
+      "sensor",
+      "light"
+    ],
+    "pins": [
+      {
+        "id": "1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "2",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "ldr",
+      "params": {
+        "r10": 7500,
+        "gamma": 0.6,
+        "r_dark": 500000.0,
+        "lux": 100
+      }
+    },
+    "visual": {
+      "layout": "ldr"
+    }
   }
 ]

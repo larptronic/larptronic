@@ -9,9 +9,20 @@ use sim_core::{PS_PER_S, SimTime};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Actuator {
-    Servo { angle_deg: f64 },
-    Motor { rpm: f64 },
-    Tone { hz: f64 },
+    Servo {
+        angle_deg: f64,
+    },
+    Motor {
+        rpm: f64,
+    },
+    Tone {
+        hz: f64,
+    },
+    /// Output shaft angle and half-steps taken since start (signed).
+    Stepper {
+        angle_deg: f64,
+        steps: i64,
+    },
 }
 
 /// Pulses seen on a firmware pin, from a PWM drive or measured between edges (picoseconds).

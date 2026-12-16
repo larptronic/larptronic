@@ -272,6 +272,12 @@ pub const BUILTINS: &[Builtin] = &[
     },
     // Relay module (driver + coil + changeover contact): IN switches COM to NO (else NC).
     // `active_low` = 1: on when IN is `vih` below VCC (input LED to VCC through `r_in`).
+    // 28BYJ-48 on a ULN2003 board: IN1–IN4 above `vih` energise coils (`r_coil` each, VCC–GND).
+    Builtin {
+        id: "stepper",
+        pins: Some(&["IN1", "IN2", "IN3", "IN4", "VCC", "GND"]),
+        params: &["vih", "r_in", "r_coil", "v_min", "steps_per_rev", "max_rpm"],
+    },
     Builtin {
         id: "relay",
         pins: Some(&["VCC", "GND", "IN", "COM", "NO", "NC"]),
@@ -380,6 +386,18 @@ pub const BUILTINS: &[Builtin] = &[
         id: "lm75",
         pins: Some(&["VCC", "GND", "SDA", "SCL"]),
         params: &["addr", "temp_c", "r_load", "v_min", "v_max"],
+    },
+    Builtin {
+        id: "bmp280",
+        pins: Some(&["VCC", "GND", "SCL", "SDA"]),
+        params: &["addr", "temp_c", "pressure_hpa", "r_load", "v_min", "v_max"],
+    },
+    Builtin {
+        id: "mpu6050",
+        pins: Some(&["VCC", "GND", "SCL", "SDA"]),
+        params: &[
+            "addr", "ax", "ay", "az", "gx", "gy", "gz", "temp_c", "r_load", "v_min", "v_max",
+        ],
     },
     // Hobby servo: pulse width `us_min`–`us_max` → 0–`range_deg`, slewing at `deg_per_s`;
     // `load_nm` (live) at or above `torque_nm` stalls it (supply through `r_stall`, else `r_load`).

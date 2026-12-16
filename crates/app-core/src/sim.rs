@@ -252,6 +252,22 @@ struct Board {
     watches: Vec<(u8, u8, bool)>,
 }
 
+/// 28BYJ-48 on a ULN2003 board: half-step index of the last valid coil pattern and position.
+#[derive(Clone)]
+struct Stepper {
+    /// Index of the part in `bridges` (its IN1–IN4 levels).
+    k: usize,
+    phase: Option<u8>,
+    half_steps: i64,
+    /// Rate window: its start (first step) and the half-steps taken since.
+    window: Option<(SimTime, i64)>,
+}
+
+/// Half-step coil patterns (bit 0 = IN1 … bit 3 = IN4), in rotation order.
+const HALF_STEPS: [u8; 8] = [
+    0b0001, 0b0011, 0b0010, 0b0110, 0b0100, 0b1100, 0b1000, 0b1001,
+];
+
 /// A servo and the firmware pins on its signal net.
 #[derive(Clone)]
 struct Servo {
@@ -372,6 +388,7 @@ pub struct Simulator {
     /// SPI devices: part, state, CS level last seen.
     spi_chips: Vec<(usize, SpiChip, bool)>,
     servos: Vec<Servo>,
+    steppers: Vec<Stepper>,
     /// Passive buzzers and the firmware pins on their `+` net.
     buzzers: Vec<(usize, Vec<(usize, usize)>)>,
     /// L298N part indices, in the order of the `Bridge` states given to `build`.
@@ -526,9 +543,21 @@ impl Simulator {
         let buzzers = of_model("buzzer")
             .map(|part| (part, sources(&project.parts[part].id, "+")))
             .collect();
-        let bridges = of_model("l298n").chain(of_model("relay")).collect();
+        let bridges: Vec<usize> = (of_model("l298n").chain(of_model("relay")))
+            .chain(of_model("stepper"))
+            .collect();
+        let steppers = (bridges.iter().enumerate())
+            .filter(|(_, p)| parts::model(&project.parts[**p].kind) == "stepper")
+            .map(|(k, _)| Stepper {
+                k,
+                phase: None,
+                half_steps: 0,
+                window: None,
+            })
+            .collect();
         Ok(Self {
             servos,
+            steppers,
             buzzers,
             bridges,
             pin_node,
@@ -642,8 +671,11 @@ impl Simulator {
             self.react();
             self.watch_interrupts();
             self.watch_spi_cs();
+            self.update_steppers();
             self.report_halts();
         }
+        // A board that halted with nothing else scheduled left the loop above at `break`.
+        self.report_halts();
     }
 
     pub fn report(&mut self) -> RunReport {
@@ -823,6 +855,17 @@ impl Simulator {
                     },
                 );
             }
+        }
+        for st in &self.steppers {
+            let part = self.bridges[st.k];
+            let deg = st.half_steps as f64 * 180.0 / self.param(part, "steps_per_rev").max(1.0);
+            out.insert(
+                id(part),
+                Actuator::Stepper {
+                    angle_deg: round_to(deg, 1),
+                    steps: st.half_steps,
+                },
+            );
         }
         for (part, sources) in &self.buzzers {
             let hz = match self.pulses_on(sources) {
@@ -1705,8 +1748,13 @@ impl Simulator {
                 // Open-drain bus: devices sending at once give the AND of their bytes.
                 let mut byte = 0xff;
                 for k in self.boards[i].i2c.clone() {
-                    let temp_c = self.param(self.chips[k].0, "temp_c");
-                    byte &= self.chips[k].1.read(temp_c);
+                    let (part, ov, project) = (self.chips[k].0, &self.overrides, &self.project);
+                    let live = |key: &str| {
+                        ov.get(&(part, key.to_string()))
+                            .copied()
+                            .unwrap_or_else(|| project.param(&project.parts[part], key))
+                    };
+                    byte &= self.chips[k].1.read(&live);
                 }
                 self.trace.record(t, 18, &[i as u8, byte, ack as u8]);
                 Some(i32::from(byte))
@@ -1951,6 +1999,58 @@ impl Simulator {
         self.param(part, "load_nm") >= self.param(part, "torque_nm")
     }
 
+    /// Advances each stepper by the half-steps between its last coil pattern and the present
+    /// one (±1 or ±2; an opposite or unknown pattern moves nothing), and warns when the
+    /// average rate exceeds `max_rpm`.
+    fn update_steppers(&mut self) {
+        if self.steppers.is_empty() {
+            return;
+        }
+        self.ensure_solved();
+        let states = self.bridge_outputs(&self.solved.as_ref().expect("solved").on);
+        for i in 0..self.steppers.len() {
+            let (k, was) = (self.steppers[i].k, self.steppers[i].phase);
+            let part = self.bridges[k];
+            let bits = (states[k].iter().enumerate())
+                .fold(0u8, |b, (n, on)| b | (u8::from(*on == Some(true)) << n));
+            let Some(now) = HALF_STEPS.iter().position(|&p| p == bits).map(|p| p as u8) else {
+                continue;
+            };
+            self.steppers[i].phase = Some(now);
+            let Some(was) = was.filter(|&w| w != now) else {
+                continue;
+            };
+            let d = (i64::from(now) - i64::from(was)).rem_euclid(8);
+            let d = if d > 4 { d - 8 } else { d };
+            if d.abs() > 2 {
+                continue;
+            }
+            self.steppers[i].half_steps += d;
+            // Average rate over ≥ 20 ms windows: the coil writes of one step are µs apart.
+            let (t0, n) = self.steppers[i].window.unwrap_or((self.now, -d.abs()));
+            let n = n + d.abs();
+            let dt = (self.now - t0) as f64 / PS_PER_S as f64;
+            if dt < 0.02 {
+                self.steppers[i].window = Some((t0, n));
+                continue;
+            }
+            self.steppers[i].window = Some((self.now, 0));
+            let rpm = n as f64 / dt * 60.0 / (2.0 * self.param(part, "steps_per_rev"));
+            let max = self.param(part, "max_rpm");
+            if rpm > max * 1.1 {
+                let id = self.project.parts[part].id.clone();
+                self.diag(
+                    "STEPPER_SKIPPING",
+                    Severity::Warning,
+                    &id,
+                    format!(
+                        "stepped at {rpm:.0} rpm, above {max:.0} rpm: a real rotor misses steps"
+                    ),
+                );
+            }
+        }
+    }
+
     /// Starts each powered, free servo toward the angle its signal now commands.
     fn update_servos(&mut self) {
         let us = |ps: SimTime| ps as f64 / PS_PER_US as f64;
@@ -2149,6 +2249,10 @@ impl Simulator {
                     return [Some(on), None, None, None];
                 }
                 let high = |pin: &str| v(pin) >= vih;
+                if parts::model(&self.project.parts[idx].kind) == "stepper" {
+                    let on = v("VCC") >= self.param(idx, "v_min");
+                    return ["IN1", "IN2", "IN3", "IN4"].map(|p| Some(on && high(p)));
+                }
                 let [a, b] = l298n_channel(high("ENA"), high("IN1"), high("IN2"));
                 let [c, d] = l298n_channel(high("ENB"), high("IN3"), high("IN4"));
                 [a, b, c, d]
@@ -2207,6 +2311,31 @@ impl Simulator {
                         r: self.param(idx, "r_load").max(1e-3),
                     };
                     push(&mut c, el, idx, Role::Body);
+                }
+                "stepper" => {
+                    let k = self
+                        .bridges
+                        .iter()
+                        .position(|&b| b == idx)
+                        .expect("stepper");
+                    let gnd = node(id, "GND");
+                    let r_in = self.param(idx, "r_in").max(1.0);
+                    for (n, pin) in ["IN1", "IN2", "IN3", "IN4"].into_iter().enumerate() {
+                        let el = Element::Resistor {
+                            a: node(id, pin),
+                            b: gnd,
+                            r: r_in,
+                        };
+                        push(&mut c, el, idx, Role::Rail);
+                        if bridges[k][n] == Some(true) {
+                            let el = Element::Resistor {
+                                a: node(id, "VCC"),
+                                b: gnd,
+                                r: self.param(idx, "r_coil").max(1e-3),
+                            };
+                            push(&mut c, el, idx, Role::Body);
+                        }
+                    }
                 }
                 "relay" => {
                     let k = self.bridges.iter().position(|&b| b == idx).expect("relay");

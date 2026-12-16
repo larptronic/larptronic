@@ -24,13 +24,15 @@ pub enum Display {
 }
 
 /// Builtin model ids of I2C parts.
-pub(crate) const MODELS: [&str; 3] = ["ssd1306", "lcd1602_i2c", "lm75"];
+pub(crate) const MODELS: [&str; 5] = ["ssd1306", "lcd1602_i2c", "lm75", "bmp280", "mpu6050"];
 
 #[derive(Clone)]
 pub(crate) enum Chip {
     Oled(Box<Oled>),
     Lcd(Box<Lcd>),
     Lm75(Lm75),
+    Bmp280(Box<Bmp280>),
+    Mpu6050(Box<Mpu6050>),
 }
 
 impl Chip {
@@ -39,6 +41,8 @@ impl Chip {
             "ssd1306" => Some(Chip::Oled(Box::default())),
             "lcd1602_i2c" => Some(Chip::Lcd(Box::default())),
             "lm75" => Some(Chip::Lm75(Lm75::default())),
+            "bmp280" => Some(Chip::Bmp280(Box::new(Bmp280::new()))),
+            "mpu6050" => Some(Chip::Mpu6050(Box::new(Mpu6050::new()))),
             _ => None,
         }
     }
@@ -49,6 +53,8 @@ impl Chip {
             Chip::Oled(o) => o.next = Next::Control,
             Chip::Lcd(_) => {}
             Chip::Lm75(t) => (t.first, t.idx) = (!read, 0),
+            Chip::Bmp280(b) => (b.bank.first, b.bank.fresh) = (!read, read),
+            Chip::Mpu6050(m) => (m.bank.first, m.bank.fresh) = (!read, read),
         }
     }
 
@@ -58,16 +64,38 @@ impl Chip {
             Chip::Oled(o) => o.write(b),
             Chip::Lcd(l) => l.write(b),
             Chip::Lm75(t) => t.write(b),
+            Chip::Bmp280(c) => {
+                if let Some((reg, v)) = c.bank.write(b) {
+                    c.set(reg, v);
+                }
+            }
+            Chip::Mpu6050(c) => {
+                if let Some((reg, v)) = c.bank.write(b) {
+                    c.bank.regs[reg as usize] = v;
+                }
+            }
         }
         true
     }
 
-    /// A byte the chip sends; `temp_c` is the sensor's live temperature.
-    pub(crate) fn read(&mut self, temp_c: f64) -> u8 {
+    /// A byte the chip sends; `live` gives the part's live params (`temp_c`, …).
+    pub(crate) fn read(&mut self, live: &dyn Fn(&str) -> f64) -> u8 {
         match self {
             Chip::Oled(_) => 0xff, // write-only over I2C: nobody drives SDA
             Chip::Lcd(l) => l.port,
-            Chip::Lm75(t) => t.read(temp_c),
+            Chip::Lm75(t) => t.read(live("temp_c")),
+            Chip::Bmp280(c) => {
+                if std::mem::take(&mut c.bank.fresh) && (0xf7..=0xfc).contains(&c.bank.ptr) {
+                    c.sample(live("temp_c"), live("pressure_hpa"));
+                }
+                c.bank.read()
+            }
+            Chip::Mpu6050(c) => {
+                if std::mem::take(&mut c.bank.fresh) && (0x3b..=0x48).contains(&c.bank.ptr) {
+                    c.sample(live);
+                }
+                c.bank.read()
+            }
         }
     }
 
@@ -75,7 +103,7 @@ impl Chip {
         match self {
             Chip::Oled(o) => Some(o.display(powered)),
             Chip::Lcd(l) => Some(l.display(powered)),
-            Chip::Lm75(_) => None,
+            Chip::Lm75(_) | Chip::Bmp280(_) | Chip::Mpu6050(_) => None,
         }
     }
 }
@@ -421,6 +449,202 @@ impl Lm75 {
     }
 }
 
+/// A byte-addressed register file: the first byte written after START sets the pointer,
+/// later bytes write and reads return from it; the pointer auto-increments.
+#[derive(Clone)]
+pub(crate) struct Bank {
+    regs: [u8; 256],
+    ptr: u8,
+    first: bool,
+    /// A read transaction started: data registers are sampled at its first byte.
+    fresh: bool,
+}
+
+impl Bank {
+    fn new() -> Self {
+        Self {
+            regs: [0; 256],
+            ptr: 0,
+            first: true,
+            fresh: false,
+        }
+    }
+
+    /// The register write a byte makes, if it is not the pointer.
+    fn write(&mut self, b: u8) -> Option<(u8, u8)> {
+        if std::mem::take(&mut self.first) {
+            self.ptr = b;
+            return None;
+        }
+        let reg = self.ptr;
+        self.ptr = self.ptr.wrapping_add(1);
+        Some((reg, b))
+    }
+
+    fn read(&mut self) -> u8 {
+        let b = self.regs[self.ptr as usize];
+        self.ptr = self.ptr.wrapping_add(1);
+        b
+    }
+}
+
+/// Trimming values of the modelled BMP280 (the datasheet's example device).
+const BMP_T: (u16, i16, i16) = (27504, 26435, -1000);
+const BMP_P: (u16, [i16; 8]) = (36477, [-10685, 3024, 2855, 140, -7, 15500, -14600, 6000]);
+
+/// Bosch BMP280 integer compensation (datasheet §8.2): raw temperature → (0.01 °C, t_fine).
+pub(crate) fn bmp280_temp(adc_t: i32) -> (i32, i32) {
+    let (t1, t2, t3) = (BMP_T.0 as i32, BMP_T.1 as i32, BMP_T.2 as i32);
+    let v1 = (((adc_t >> 3) - (t1 << 1)) * t2) >> 11;
+    let v2 = (((((adc_t >> 4) - t1) * ((adc_t >> 4) - t1)) >> 12) * t3) >> 14;
+    let fine = v1 + v2;
+    ((fine * 5 + 128) >> 8, fine)
+}
+
+/// Raw pressure → Pa in Q24.8 (datasheet's 64-bit version).
+pub(crate) fn bmp280_press(adc_p: i32, fine: i32) -> u32 {
+    let p1 = BMP_P.0 as i64;
+    let [p2, p3, p4, p5, p6, p7, p8, p9] = BMP_P.1.map(i64::from);
+    let mut v1 = fine as i64 - 128000;
+    let mut v2 = v1 * v1 * p6;
+    v2 += (v1 * p5) << 17;
+    v2 += p4 << 35;
+    v1 = ((v1 * v1 * p3) >> 8) + ((v1 * p2) << 12);
+    v1 = (((1i64 << 47) + v1) * p1) >> 33;
+    if v1 == 0 {
+        return 0;
+    }
+    let mut p = 1048576 - adc_p as i64;
+    p = (((p << 31) - v2) * 3125) / v1;
+    let v1 = (p9 * (p >> 13) * (p >> 13)) >> 25;
+    let v2 = (p8 * p) >> 19;
+    (((p + v1 + v2) >> 8) + (p7 << 4)) as u32
+}
+
+/// BMP280: id 0x58, calibration at 0x88, ctrl_meas 0xF4, data 0xF7–0xFC (20-bit raw values
+/// found by inverting the compensation, so firmware recovers the live temperature/pressure).
+#[derive(Clone)]
+pub(crate) struct Bmp280 {
+    bank: Bank,
+}
+
+impl Bmp280 {
+    fn new() -> Self {
+        let mut bank = Bank::new();
+        bank.regs[0xd0] = 0x58;
+        let mut cal = vec![];
+        cal.extend(BMP_T.0.to_le_bytes());
+        cal.extend(BMP_T.1.to_le_bytes());
+        cal.extend(BMP_T.2.to_le_bytes());
+        cal.extend(BMP_P.0.to_le_bytes());
+        for v in BMP_P.1 {
+            cal.extend(v.to_le_bytes());
+        }
+        bank.regs[0x88..0x88 + cal.len()].copy_from_slice(&cal);
+        let mut c = Self { bank };
+        c.set(0xe0, 0xb6);
+        c
+    }
+
+    fn set(&mut self, reg: u8, v: u8) {
+        match reg {
+            0xe0 if v == 0xb6 => {
+                // Soft reset: sleep mode, data registers at their reset value 0x80000.
+                for r in [0xf4, 0xf5] {
+                    self.bank.regs[r] = 0;
+                }
+                self.bank.regs[0xf7..0xfd].copy_from_slice(&[0x80, 0, 0, 0x80, 0, 0]);
+            }
+            0xf4 | 0xf5 => self.bank.regs[reg as usize] = v,
+            _ => {}
+        }
+    }
+
+    /// A read of the data registers: a measurement exists once a mode other than sleep
+    /// was set; a skipped channel (osrs = 0) keeps 0x80000.
+    fn sample(&mut self, temp_c: f64, hpa: f64) {
+        let ctrl = self.bank.regs[0xf4];
+        if ctrl & 3 == 0 {
+            return;
+        }
+        let (adc_t, fine) = bmp280_raw_temp(temp_c);
+        let adc_p = bmp280_raw_press(hpa * 100.0, fine);
+        let put = |regs: &mut [u8], at: usize, raw: i32, on: bool| {
+            let raw = if on { raw as u32 } else { 0x80000 };
+            regs[at..at + 3].copy_from_slice(&[
+                (raw >> 12) as u8,
+                (raw >> 4) as u8,
+                (raw << 4) as u8,
+            ]);
+        };
+        put(&mut self.bank.regs, 0xf7, adc_p, ctrl & 0x1c != 0);
+        put(&mut self.bank.regs, 0xfa, adc_t, ctrl & 0xe0 != 0);
+        if ctrl & 3 != 3 {
+            self.bank.regs[0xf4] &= !3; // forced mode: one measurement, then sleep
+        }
+    }
+}
+
+/// Smallest raw value in 0..2^20 for which `f` is true (`f` monotonic, false then true).
+fn first_raw(f: impl Fn(i32) -> bool) -> i32 {
+    let (mut lo, mut hi) = (0, 1 << 20);
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        if f(mid) { hi = mid } else { lo = mid + 1 }
+    }
+    lo.min((1 << 20) - 1)
+}
+
+fn bmp280_raw_temp(temp_c: f64) -> (i32, i32) {
+    let want = libm::round(temp_c.clamp(-40.0, 85.0) * 100.0) as i32;
+    let adc = first_raw(|a| bmp280_temp(a).0 >= want);
+    (adc, bmp280_temp(adc).1)
+}
+
+/// Pressure falls as the raw value rises.
+fn bmp280_raw_press(pa: f64, fine: i32) -> i32 {
+    let want = libm::round(pa.clamp(30000.0, 110000.0) * 256.0) as u32;
+    first_raw(|a| bmp280_press(a, fine) <= want)
+}
+
+/// MPU-6050 at its reset state: asleep (PWR_MGMT_1 0x40), WHO_AM_I 0x68; accel/temp/gyro at
+/// 0x3B–0x48 scaled by ACCEL_CONFIG / GYRO_CONFIG full-scale ranges.
+#[derive(Clone)]
+pub(crate) struct Mpu6050 {
+    bank: Bank,
+}
+
+impl Mpu6050 {
+    fn new() -> Self {
+        let mut bank = Bank::new();
+        bank.regs[0x6b] = 0x40;
+        bank.regs[0x75] = 0x68;
+        Self { bank }
+    }
+
+    fn sample(&mut self, live: &dyn Fn(&str) -> f64) {
+        let r = &mut self.bank.regs;
+        if r[0x6b] & 0x40 != 0 {
+            return; // asleep: data registers keep their last value
+        }
+        let a_lsb = 16384.0 / f64::from(1u8 << ((r[0x1c] >> 3) & 3));
+        let g_lsb = 131.0 / f64::from(1u8 << ((r[0x1b] >> 3) & 3));
+        let word = |v: f64| (libm::round(v).clamp(-32768.0, 32767.0) as i16).to_be_bytes();
+        let vals = [
+            live("ax") * a_lsb,
+            live("ay") * a_lsb,
+            live("az") * a_lsb,
+            (live("temp_c") - 36.53) * 340.0,
+            live("gx") * g_lsb,
+            live("gy") * g_lsb,
+            live("gz") * g_lsb,
+        ];
+        for (k, v) in vals.into_iter().enumerate() {
+            r[0x3b + 2 * k..0x3d + 2 * k].copy_from_slice(&word(v));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -513,15 +737,65 @@ mod tests {
         let mut c = Chip::new("lm75").unwrap();
         send(&mut c, &[0x00]);
         c.start(true);
-        assert_eq!([c.read(25.125), c.read(25.125)], [0x19, 0x20]);
+        let t = |v: f64| move |_: &str| v;
+        assert_eq!([c.read(&t(25.125)), c.read(&t(25.125))], [0x19, 0x20]);
         c.start(true);
-        assert_eq!([c.read(-0.5), c.read(-0.5)], [0xff, 0x80]);
+        assert_eq!([c.read(&t(-0.5)), c.read(&t(-0.5))], [0xff, 0x80]);
         send(&mut c, &[0x03]);
         c.start(true);
-        assert_eq!(c.read(0.0), 0x50, "Tos 80 °C");
+        assert_eq!(c.read(&t(0.0)), 0x50, "Tos 80 °C");
         send(&mut c, &[0x01, 0x02]);
         send(&mut c, &[0x01]);
         c.start(true);
-        assert_eq!(c.read(0.0), 0x02, "config written then read back");
+        assert_eq!(c.read(&t(0.0)), 0x02, "config written then read back");
+    }
+
+    fn read_regs(c: &mut Chip, reg: u8, n: usize, live: &dyn Fn(&str) -> f64) -> Vec<u8> {
+        send(c, &[reg]);
+        c.start(true);
+        (0..n).map(|_| c.read(live)).collect()
+    }
+
+    #[test]
+    fn bmp280_raw_values_compensate_back_to_the_live_reading() {
+        let mut c = Chip::new("bmp280").unwrap();
+        let live = |k: &str| if k == "temp_c" { 21.37 } else { 1002.5 };
+        assert_eq!(read_regs(&mut c, 0xd0, 1, &live), [0x58]);
+        let cal = read_regs(&mut c, 0x88, 2, &live);
+        assert_eq!(u16::from_le_bytes([cal[0], cal[1]]), 27504);
+        assert_eq!(
+            read_regs(&mut c, 0xfa, 3, &live),
+            [0x80, 0, 0],
+            "asleep: reset value"
+        );
+        send(&mut c, &[0xf4, 0x27]); // osrs ×1, normal mode
+        let d = read_regs(&mut c, 0xf7, 6, &live);
+        let raw =
+            |b: &[u8]| (i32::from(b[0]) << 12) | (i32::from(b[1]) << 4) | (i32::from(b[2]) >> 4);
+        let (t, fine) = bmp280_temp(raw(&d[3..]));
+        assert_eq!(t, 2137);
+        let pa = f64::from(bmp280_press(raw(&d[..3]), fine)) / 256.0;
+        assert!((pa - 100250.0).abs() < 1.0, "{pa} Pa");
+    }
+
+    #[test]
+    fn mpu6050_sleeps_until_woken_then_scales_by_full_range() {
+        let mut c = Chip::new("mpu6050").unwrap();
+        let live = |k: &str| match k {
+            "az" => 1.0,
+            "gx" => -10.0,
+            "temp_c" => 36.53,
+            _ => 0.0,
+        };
+        assert_eq!(read_regs(&mut c, 0x75, 1, &live), [0x68]);
+        assert_eq!(read_regs(&mut c, 0x3f, 2, &live), [0, 0], "asleep");
+        send(&mut c, &[0x6b, 0x00]);
+        let d = read_regs(&mut c, 0x3b, 14, &live);
+        assert_eq!(i16::from_be_bytes([d[4], d[5]]), 16384, "1 g at ±2 g");
+        assert_eq!(i16::from_be_bytes([d[6], d[7]]), 0, "36.53 °C");
+        assert_eq!(i16::from_be_bytes([d[8], d[9]]), -1310, "-10 °/s at ±250");
+        send(&mut c, &[0x1c, 0x18]); // ±16 g
+        let d = read_regs(&mut c, 0x3f, 2, &live);
+        assert_eq!(i16::from_be_bytes([d[0], d[1]]), 2048);
     }
 }
