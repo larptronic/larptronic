@@ -4,10 +4,15 @@
 //! outside world pauses the sketch (resumable host trap) and is returned to the caller as a
 //! [`Step::Request`]; the caller services it at that virtual time and resumes with
 //! [`FastBoard::respond`]. Long computations are preempted with resumable out-of-fuel.
-//! shortcut: no interrupts (attachInterrupt) yet; ISRs need re-entrant dispatch (M1a).
+//! Interrupts: the caller reports pin edges with [`FastBoard::interrupt`]; the handler runs
+//! as a second resumable call (through the firmware's `lt_isr` export) on top of the paused
+//! main one, at the next slice or host-call boundary.
+//! shortcut: latency up to one slice (2.5 ms on the Uno) inside a busy loop; shorten the
+//! slice while handlers are attached if a sketch needs tighter timing.
 
-use sim_core::{PS_PER_US, SimTime};
+use sim_core::{DETACH, PS_PER_US, SimTime};
 pub use sim_core::{Request, Step};
+use std::collections::BTreeMap;
 use std::fmt;
 use wasmi::{
     Caller, Config, Engine, Error, Extern, Linker, Memory, Module, Store, TypedFunc,
@@ -53,13 +58,26 @@ struct Host {
     ps_per_fuel: SimTime,
     /// Fuel granted for the current slice.
     slice: u64,
+    /// `interrupts()` / `noInterrupts()`.
+    irq_on: bool,
+    /// Attached handlers: firmware pin → function table index.
+    handlers: BTreeMap<u8, u32>,
 }
 
 enum Pending {
     Start,
+    /// An interrupt handler (function table index) about to start.
+    Isr(u32),
     Host(TypedResumableCallHostTrap<()>),
     Fuel(TypedResumableCallOutOfFuel<()>),
     Halted(String),
+}
+
+/// One call in progress: the main one (setup/loop) or an interrupt handler above it.
+struct Frame {
+    pending: Pending,
+    /// Inside `delay()`: when it ends. An interrupt can run before that.
+    delay_end: Option<SimTime>,
 }
 
 pub struct FastBoard {
@@ -67,8 +85,12 @@ pub struct FastBoard {
     memory: Option<Memory>,
     setup: TypedFunc<(), ()>,
     loop_fn: TypedFunc<(), ()>,
+    isr: Option<TypedFunc<i32, ()>>,
     setup_done: bool,
-    pending: Pending,
+    /// `frames[0]` is the main call; `frames[1]`, if any, the running interrupt handler.
+    frames: Vec<Frame>,
+    /// Pins whose interrupt is pending (the AVR's flags: one per pin, served in order).
+    queued: Vec<u8>,
     answer: Option<i32>,
 }
 
@@ -103,6 +125,8 @@ impl FastBoard {
                 time: 0,
                 ps_per_fuel: profile.ps_per_fuel,
                 slice: SLICE,
+                irq_on: true,
+                handlers: BTreeMap::new(),
             },
         );
         let mut linker = <Linker<Host>>::new(&engine);
@@ -178,6 +202,38 @@ impl FastBoard {
             .map_err(e)?
             .func_wrap("hal", "uart_read", move |_: Caller<Host>, port: i32| {
                 ioi(Request::UartRead { port: port as u8 })
+            })
+            .map_err(e)?
+            .func_wrap(
+                "hal",
+                "spi_transfer",
+                move |_: Caller<Host>, sck: i32, mosi: i32, miso: i32, byte: i32| {
+                    ioi(Request::SpiTransfer {
+                        sck: sck as u8,
+                        mosi: mosi as u8,
+                        miso: miso as u8,
+                        byte: byte as u8,
+                    })
+                },
+            )
+            .map_err(e)?
+            .func_wrap(
+                "hal",
+                "attach_interrupt",
+                move |mut caller: Caller<Host>, pin: i32, mode: i32, f: i32| {
+                    let (pin, mode) = (pin as u8, mode as u8);
+                    let h = &mut caller.data_mut().handlers;
+                    if mode == DETACH {
+                        h.remove(&pin);
+                    } else {
+                        h.insert(pin, f as u32);
+                    }
+                    io(Request::AttachInterrupt { pin, mode })
+                },
+            )
+            .map_err(e)?
+            .func_wrap("hal", "irq_enable", |mut caller: Caller<Host>, on: i32| {
+                caller.data_mut().irq_on = on != 0;
             })
             .map_err(e)?
             .func_wrap("hal", "delay_us", |_: Caller<Host>, us: i64| {
@@ -329,13 +385,19 @@ impl FastBoard {
             .get_typed_func(&store, "loop")
             .map_err(|_| "sketch has no loop()".to_string())?;
         let memory = instance.get_memory(&store, "memory");
+        let isr = instance.get_typed_func(&store, "lt_isr").ok();
         Ok(Self {
             memory,
             store,
             setup,
             loop_fn,
+            isr,
             setup_done: false,
-            pending: Pending::Start,
+            frames: vec![Frame {
+                pending: Pending::Start,
+                delay_end: None,
+            }],
+            queued: vec![],
             answer: None,
         })
     }
@@ -355,13 +417,52 @@ impl FastBoard {
         self.answer = Some(value);
     }
 
+    /// An edge on `pin` at virtual time `at`: queues its handler, if one is attached.
+    /// Returns whether one was queued; the caller then runs the board again at once. A board
+    /// inside `delay()` takes the interrupt at `at`; one that has run ahead, when it stops.
+    pub fn interrupt(&mut self, at: SimTime, pin: u8) -> bool {
+        if !self.store.data().handlers.contains_key(&pin) || self.queued.contains(&pin) {
+            return false;
+        }
+        self.queued.push(pin);
+        let h = self.store.data_mut();
+        if self.frames.iter().any(|f| f.delay_end.is_some()) {
+            h.time = h.time.max(at);
+        }
+        true
+    }
+
     /// Runs the sketch until it needs the outside world, waits, or exhausts its slice.
     pub fn run(&mut self) -> Step {
-        if let Pending::Halted(msg) = &self.pending {
+        if let Pending::Halted(msg) = &self.frames[0].pending {
             return Step::Halted(msg.clone());
         }
+        // Interrupts nest no deeper than one handler, wait while disabled, and never come
+        // between a request and the answer the main call is about to get.
+        if self.frames.len() == 1
+            && self.answer.is_none()
+            && self.store.data().irq_on
+            && self.isr.is_some()
+        {
+            while !self.queued.is_empty() {
+                let pin = self.queued.remove(0);
+                if let Some(&f) = self.store.data().handlers.get(&pin) {
+                    self.frames.push(Frame {
+                        pending: Pending::Isr(f),
+                        delay_end: None,
+                    });
+                    break;
+                }
+            }
+        }
+        let depth = self.frames.len() - 1;
+        let frame = &mut self.frames[depth];
+        if let Some(end) = frame.delay_end.take() {
+            let h = self.store.data_mut();
+            h.time = h.time.max(end);
+        }
         // A bulk op (memory.fill/copy) can cost more than one slice: grant what it needs.
-        let slice = match &self.pending {
+        let slice = match &frame.pending {
             Pending::Fuel(call) => SLICE.max(call.required_fuel()),
             _ => SLICE,
         };
@@ -369,9 +470,13 @@ impl FastBoard {
             .set_fuel(slice)
             .expect("fuel metering is enabled");
         self.store.data_mut().slice = slice;
-        let result = match std::mem::replace(&mut self.pending, Pending::Start) {
+        let result = match std::mem::replace(&mut frame.pending, Pending::Start) {
             Pending::Start if self.setup_done => self.loop_fn.call_resumable(&mut self.store, ()),
             Pending::Start => self.setup.call_resumable(&mut self.store, ()),
+            Pending::Isr(f) => {
+                let isr = self.isr.as_ref().expect("checked when queued");
+                isr.call_resumable(&mut self.store, f as i32)
+            }
             Pending::Host(call) => {
                 let answer: Vec<Val> = self.answer.take().map(Val::I32).into_iter().collect();
                 call.resume(&mut self.store, &answer)
@@ -383,24 +488,30 @@ impl FastBoard {
         let host = self.store.data_mut();
         host.time += used * host.ps_per_fuel;
         let now = host.time;
+        let frame = &mut self.frames[depth];
         match result {
+            Ok(TypedResumableCall::Finished(())) if depth > 0 => {
+                self.frames.pop();
+                // Back to the main call: still inside its delay, or ready to go on.
+                Step::Wait(self.frames[0].delay_end.map_or(now, |end| end.max(now)))
+            }
             Ok(TypedResumableCall::Finished(())) => {
                 self.setup_done = true;
                 Step::Wait(now)
             }
             Ok(TypedResumableCall::OutOfFuel(call)) => {
-                self.pending = Pending::Fuel(call);
+                frame.pending = Pending::Fuel(call);
                 Step::Wait(now)
             }
             Ok(TypedResumableCall::HostTrap(call)) => {
                 match call.host_error().downcast_ref::<Trap>().cloned() {
                     Some(Trap::Delay(d)) => {
-                        self.pending = Pending::Host(call);
-                        self.store.data_mut().time += d;
+                        frame.pending = Pending::Host(call);
+                        frame.delay_end = Some(now + d);
                         Step::Wait(now + d)
                     }
                     Some(Trap::Io(req)) => {
-                        self.pending = Pending::Host(call);
+                        frame.pending = Pending::Host(call);
                         Step::Request(now, req)
                     }
                     None => self.halt(call.host_error().to_string()),
@@ -411,7 +522,8 @@ impl FastBoard {
     }
 
     fn halt(&mut self, msg: String) -> Step {
-        self.pending = Pending::Halted(msg.clone());
+        self.frames.truncate(1);
+        self.frames[0].pending = Pending::Halted(msg.clone());
         Step::Halted(msg)
     }
 }
@@ -487,7 +599,7 @@ mod tests {
             steps += 1;
             match b.run() {
                 Step::Wait(t) => {
-                    if b.setup_done && matches!(b.pending, Pending::Start) {
+                    if b.setup_done && matches!(b.frames[0].pending, Pending::Start) {
                         break t;
                     }
                 }
@@ -500,6 +612,47 @@ mod tests {
             "{}",
             t_end - t
         );
+    }
+
+    #[test]
+    fn interrupt_runs_its_handler_inside_delay() {
+        let wat = r#"(module
+          (import "hal" "attach_interrupt" (func $ai (param i32 i32 i32)))
+          (import "hal" "digital_write" (func $dw (param i32 i32)))
+          (import "hal" "delay_us" (func $d (param i64)))
+          (memory (export "memory") 1)
+          (table 2 funcref)
+          (elem (i32.const 1) $on_edge)
+          (func $on_edge (call $dw (i32.const 13) (i32.const 1)))
+          (func (export "lt_isr") (param i32) (call_indirect (local.get 0)))
+          (func (export "setup") (call $ai (i32.const 2) (i32.const 2) (i32.const 1)))
+          (func (export "loop") (call $d (i64.const 1000000))))"#;
+        let mut b = FastBoard::new(&wat::parse_str(wat).unwrap(), UNO).unwrap();
+        assert!(!b.interrupt(0, 2), "no handler yet");
+        assert!(matches!(
+            b.run(),
+            Step::Request(_, Request::AttachInterrupt { pin: 2, mode: 2 })
+        ));
+        assert!(matches!(b.run(), Step::Wait(_))); // setup done
+        let Step::Wait(end) = b.run() else { panic!() }; // loop: in delay(1 s)
+        assert!(end >= 1000 * PS_PER_MS);
+        assert!(b.interrupt(100 * PS_PER_MS, 2));
+        assert!(!b.interrupt(100 * PS_PER_MS, 2), "already pending");
+        let Step::Request(t, req) = b.run() else {
+            panic!()
+        };
+        assert_eq!(
+            req,
+            Request::DigitalWrite {
+                pin: 13,
+                high: true
+            }
+        );
+        assert!((100 * PS_PER_MS..101 * PS_PER_MS).contains(&t), "{t}");
+        // Handler done: the delay goes on to its end.
+        assert!(matches!(b.run(), Step::Wait(t) if t == end));
+        let Step::Wait(t) = b.run() else { panic!() };
+        assert!(t >= end && t < end + PS_PER_MS, "loop ends after the delay");
     }
 
     #[test]

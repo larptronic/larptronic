@@ -6,6 +6,7 @@ pub mod i2c;
 pub mod parts;
 pub mod project;
 pub mod sim;
+pub mod spi;
 pub mod timeline;
 
 pub use project::{Command, Document, Part, Project, Wire};

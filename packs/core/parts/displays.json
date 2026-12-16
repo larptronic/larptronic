@@ -103,5 +103,64 @@
       "HD44780",
       "PCF8574T"
     ]
+  },
+  {
+    "schema": 1,
+    "id": "core/max7219-matrix-8x8",
+    "name": "8×8 LED matrix module (MAX7219, SPI)",
+    "version": "1.0.0",
+    "category": [
+      "output",
+      "display"
+    ],
+    "pins": [
+      {
+        "id": "VCC",
+        "electrical": {
+          "kind": "power"
+        }
+      },
+      {
+        "id": "GND",
+        "electrical": {
+          "kind": "ground"
+        }
+      },
+      {
+        "id": "DIN",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "CS",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "CLK",
+        "electrical": {
+          "kind": "io"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "max7219",
+      "params": {
+        "vih": 3.5,
+        "vil": 0.8,
+        "r_load": 100,
+        "v_min": 4.0,
+        "v_max": 6.0
+      }
+    },
+    "visual": {
+      "layout": "max7219"
+    },
+    "mpn": [
+      "MAX7219"
+    ]
   }
 ]

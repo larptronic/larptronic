@@ -5,6 +5,8 @@ HardwareSerial Serial(0);
 HardwareSerial Serial1(1), Serial2(2), Serial3(3); // Mega only; declared by its variant
 
 extern "C" {
+// The host calls interrupt handlers through this (they are function-table indices).
+__attribute__((export_name("lt_isr"))) void lt_isr(void (*fn)()) { fn(); }
 void* memcpy(void* d, const void* s, size_t n) {
   auto* dp = (unsigned char*)d; auto* sp = (const unsigned char*)s;
   while (n--) *dp++ = *sp++;

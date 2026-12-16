@@ -11,6 +11,7 @@ use crate::actuators::{Actuator, Edges, ServoMotion, ServoSpec, l298n_channel};
 use crate::i2c::{self, Chip, Display};
 use crate::parts::{self, BoardModel};
 use crate::project::Project;
+use crate::spi::{self, Max7219};
 use circuit_solver::{Circuit, Element, Node, Solution, VT};
 use libm::{exp, log, pow};
 use mcu_accurate::Avr;
@@ -234,6 +235,8 @@ struct Board {
     i2c: Vec<usize>,
     /// Pulses seen on each pin (servo signals and tones made by toggling a pin).
     edges: Vec<Edges>,
+    /// Fast-mode `attachInterrupt` pins: (pin, mode, last level).
+    watches: Vec<(u8, u8, bool)>,
 }
 
 /// A servo and the firmware pins on its signal net.
@@ -352,6 +355,8 @@ pub struct Simulator {
     scripts_started: bool,
     /// I2C peripherals: part index and state.
     chips: Vec<(usize, Chip)>,
+    /// SPI devices: part, state, CS level last seen.
+    spi_chips: Vec<(usize, Max7219, bool)>,
     servos: Vec<Servo>,
     /// Passive buzzers and the firmware pins on their `+` net.
     buzzers: Vec<(usize, Vec<(usize, usize)>)>,
@@ -430,6 +435,7 @@ impl Simulator {
                     }),
                     i2c: vec![],
                     edges: vec![Edges::default(); model.gpio.len()],
+                    watches: vec![],
                 });
             }
         }
@@ -530,6 +536,10 @@ impl Simulator {
             chips: (project.parts.iter().enumerate())
                 .filter_map(|(i, p)| Some((i, Chip::new(parts::model(&p.kind))?)))
                 .collect(),
+            spi_chips: (project.parts.iter().enumerate())
+                .filter(|(_, p)| spi::MODELS.contains(&parts::model(&p.kind)))
+                .map(|(i, _)| (i, Max7219::default(), true))
+                .collect(),
             project,
         })
     }
@@ -563,6 +573,7 @@ impl Simulator {
         self.ensure_solved();
         self.start_scripts();
         self.react(); // a stimulus injected since the last run may have moved a script input
+        self.watch_interrupts();
         loop {
             for b in &mut self.boards {
                 if let (None, Some(Mcu::Fast(fw))) = (&b.next, &mut b.fw) {
@@ -612,6 +623,8 @@ impl Simulator {
                 }
             }
             self.react();
+            self.watch_interrupts();
+            self.watch_spi_cs();
             self.report_halts();
         }
     }
@@ -673,6 +686,10 @@ impl Simulator {
                     let powered = self.powered(*part);
                     Some((self.project.parts[*part].id.clone(), chip.display(powered)?))
                 })
+                .chain(self.spi_chips.iter().map(|(part, chip, _)| {
+                    let powered = self.powered(*part);
+                    (self.project.parts[*part].id.clone(), chip.display(powered))
+                }))
                 .collect(),
             actuators: self.actuators(),
             end_ms: None,
@@ -1672,6 +1689,40 @@ impl Simulator {
                 self.trace.record(t, 19, &[i as u8]);
                 None
             }
+            Request::SpiTransfer {
+                sck,
+                mosi,
+                miso: _,
+                byte,
+            } if pin_ok(sck) && pin_ok(mosi) => {
+                self.trace.record(t, 22, &[i as u8, sck, mosi, byte]);
+                self.watch_spi_cs(); // a CS change at this instant comes first
+                let (clk, din) = (
+                    self.boards[i].nodes[sck as usize],
+                    self.boards[i].nodes[mosi as usize],
+                );
+                for k in 0..self.spi_chips.len() {
+                    let part = self.spi_chips[k].0;
+                    let id = &self.project.parts[part].id;
+                    let wired = self.pin_node[&format!("{id}.CLK")] == clk
+                        && self.pin_node[&format!("{id}.DIN")] == din;
+                    if wired && !self.spi_chips[k].2 && self.powered(part) {
+                        self.spi_chips[k].1.byte(byte);
+                    }
+                }
+                // shortcut: no device drives MISO (the MAX7219 has none); add for SD cards etc.
+                Some(0xff)
+            }
+            Request::AttachInterrupt { pin, mode } if pin_ok(pin) => {
+                self.trace.record(t, 21, &[i as u8, pin, mode]);
+                let level = self.level(i, pin as usize, false);
+                let w = &mut self.boards[i].watches;
+                w.retain(|x| x.0 != pin);
+                if mode != sim_core::DETACH {
+                    w.push((pin, mode, level));
+                }
+                None
+            }
             r @ (Request::RadioMac { .. }
             | Request::RadioActive { .. }
             | Request::RadioSend { .. }
@@ -1902,6 +1953,81 @@ impl Simulator {
         )
     }
 
+    /// Logic level of a board pin in the current solution, with the input's hysteresis:
+    /// between VIL and VIH it stays `was`.
+    fn level(&mut self, board: usize, pin: usize, was: bool) -> bool {
+        self.ensure_solved();
+        let v = self.solved.as_ref().expect("solved").on.v[self.boards[board].nodes[pin]];
+        let m = self.boards[board].model;
+        if v >= m.vih {
+            true
+        } else if v <= m.vil {
+            false
+        } else {
+            was
+        }
+    }
+
+    /// SPI chip selects: a rising CS latches what the device shifted in.
+    fn watch_spi_cs(&mut self) {
+        if self.spi_chips.is_empty() {
+            return;
+        }
+        self.ensure_solved();
+        for k in 0..self.spi_chips.len() {
+            let (part, _, was) = self.spi_chips[k];
+            let id = &self.project.parts[part].id;
+            let s = &self.solved.as_ref().expect("solved").on;
+            let v =
+                s.v[self.pin_node[&format!("{id}.CS")]] - s.v[self.pin_node[&format!("{id}.GND")]];
+            let high = if v >= self.param(part, "vih") {
+                true
+            } else if v <= self.param(part, "vil") {
+                false
+            } else {
+                was
+            };
+            if high != was {
+                self.spi_chips[k].2 = high;
+                if high && self.powered(part) {
+                    self.spi_chips[k].1.latch();
+                }
+            }
+        }
+    }
+
+    /// Fast-mode interrupts: hands each watched pin's matching edge to its board, which runs
+    /// the handler at once (inside `delay()`) or when it next stops.
+    fn watch_interrupts(&mut self) {
+        for i in 0..self.boards.len() {
+            for k in 0..self.boards[i].watches.len() {
+                let (pin, mode, was) = self.boards[i].watches[k];
+                let high = self.level(i, pin as usize, was);
+                if high == was {
+                    continue;
+                }
+                self.boards[i].watches[k].2 = high;
+                let fire = match mode {
+                    1 => true,
+                    2 => !high,
+                    _ => high,
+                };
+                let now = self.now;
+                let b = &mut self.boards[i];
+                if let (true, Some(Mcu::Fast(fw))) = (fire, b.fw.as_mut())
+                    && fw.interrupt(now, pin)
+                {
+                    self.trace.record(now, 23, &[i as u8, pin, high as u8]);
+                    // A board waiting (delay, slice end) runs now; one stopped at a
+                    // request takes the interrupt after it.
+                    if matches!(b.next, Some(Step::Wait(_))) {
+                        b.next = None;
+                    }
+                }
+            }
+        }
+    }
+
     fn read_pin(&mut self, board: usize, pin: usize) -> f64 {
         self.ensure_solved();
         let name = self.pin_name(board, pin);
@@ -2095,7 +2221,7 @@ impl Simulator {
                         }
                     }
                 }
-                m if i2c::MODELS.contains(&m) => {
+                m if i2c::MODELS.contains(&m) || spi::MODELS.contains(&m) => {
                     // Module supply current (controller, backlight, OLED pixels) as a fixed load.
                     let el = Element::Resistor {
                         a: node(id, "VCC"),
@@ -2554,6 +2680,14 @@ impl Simulator {
             }
         }
         self.check_actuators(c, tags, s);
+        for &(part, ..) in &self.spi_chips.clone() {
+            let (v, max) = (self.supply_v(part, s), self.param(part, "v_max"));
+            if v > max {
+                let id = self.project.parts[part].id.clone();
+                let msg = format!("{v:.1} V supply, max {max:.1} V");
+                self.diag("SUPPLY_OVERVOLTAGE", Severity::Error, &id, msg);
+            }
+        }
         for (n, &(part, _)) in self.chips.clone().iter().enumerate() {
             let id = self.project.parts[part].id.clone();
             let node = |pin: &str| self.pin_node[&format!("{id}.{pin}")];

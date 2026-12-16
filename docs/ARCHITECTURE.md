@@ -947,6 +947,18 @@ Deviations:
 - Fast mode: a timed `tone(pin, hz, ms)` stops only inside `delay()`/`delayMicroseconds()`; `analogWrite` is always 490 Hz.
 - AVR: `Servo` uses Timer1 (no PWM on pins 9/10 meanwhile), `tone` uses Timer2 (no PWM on 3/11), as the classic core. No audio output.
 
+**Interrupts and SPI** done (lifts "no interrupts in fast mode"):
+- Fast-mode interrupts: `attachInterrupt`/`detachInterrupt` (Uno INT0/INT1 on D2/D3, Mega INT0–INT5), `interrupts()`/`noInterrupts()`. `Request::AttachInterrupt{pin, mode}` (trace 21) tells the simulator which pins to watch; on a matching edge (CHANGE, FALLING, RISING; trace 23) it calls `FastBoard::interrupt`. The handler runs as a second resumable wasmi call (through the firmware's `lt_isr` export, a function-table index) above the paused main call; interrupts do not nest, wait while disabled, and never come between a request and its answer. A board inside `delay()` takes the interrupt at the edge's time and then finishes the delay.
+- SPI: `Request::SpiTransfer{sck, mosi, miso, byte}` (trace 22, answers the MISO byte). Devices are chosen by their CLK/DIN nets and a low chip select; a CS rising edge latches. Model `max7219` (16-bit words, digit registers as matrix rows, scan limit, shutdown, display test; CS thresholds from the datasheet, VIH 3.5 V), part `core/max7219-matrix-8x8` (core pack 1.9.0, 47 parts).
+- Firmware: shared `toolchain/libraries/SPI.h` (`begin`, `beginTransaction`/`SPISettings`, `transfer`, `transfer16`, buffer transfer, bit order, clock divider; fast: one host call per byte; AVR: SPCR/SPSR/SPDR polling). Accurate core: SPI controller peripheral (clock dividers and SPI2X, DORD, SPIF/WCOL, STC interrupt vector 17). MicroPython `machine.SPI(1|2, baudrate, *, sck, mosi, miso, firstbit)` and `SoftSPI` with `write`, `read`, `readinto`, `write_readinto`; bus time charged as 8 clocks per byte.
+- Web/desktop: MAX7219 matrix layout (lit pixels in red).
+- Examples `interrupts` (button on D2 counted by a FALLING handler during `delay()`) and `spi-matrix` (scrolling heart): same serial and displays in fast and accurate mode; acceptance, determinism and e2e suites. An ESP32 test drives the bus from MicroPython (a 3.3 V CS never reaches the MAX7219's VIH, so it stays blank).
+
+Deviations:
+- Fast-mode interrupt latency: at most one fuel slice (2.5 ms on the Uno) while the sketch computes; immediate inside `delay()`. LOW mode is taken as FALLING. Edges of PWM signals do not trigger interrupts. MicroPython has no `Pin.irq` yet.
+- SPI devices see mode 0 only; data mode and clock are stored, not modelled; nothing drives MISO yet (reads give 0xff); fast mode (C++) charges no bus time. MAX7219: one module (no daisy chain), no code-B decoding, intensity not reported, fixed supply load.
+- Accurate core: SPI controller only, SCK/MOSI edges are not shown on the pins, any SPDR access clears SPIF.
+
 Not started in M0: toolchain download on demand (desktop uses the system clang).
 
 Performance budgets measurable in M0 are gated in CI (`scripts/perf.mjs`): Uno fast-mode RTF on a CPU-bound sketch (`bench/uno-busy`: ~46× native, ~15× wasm under Node), edit → diagnostics on a 200-part circuit (~24 ms p95), LED fault reported at once, core wasm 0.3 MB brotli. Reaching the RTF budget needed a cache of solved circuits per pin-drive state (re-solving on every `digitalWrite` gave 3.5×). Sketch builds compile and link in separate clang calls, so a `wasm-opt` in PATH no longer changes the firmware.

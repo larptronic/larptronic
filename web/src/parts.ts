@@ -502,6 +502,29 @@ Object.assign(LAYOUTS, {
     ...module(60, 52, '#222', ['+', '-'], (p) => `${p.id} · buzzer`),
     screen: { at: [6, 22], w: 48, h: 18, px: [96, 36], draw: (ctx, d) => readout(ctx, d?.kind === 'tone' && d.hz > 0 ? `${Math.round(d.hz)} Hz` : 'silent', 96, 36) },
   },
+  // 8×8 LED matrix on a MAX7219 module: header VCC GND DIN CS CLK; red dots for lit pixels.
+  max7219: {
+    ...module(84, 96, '#1d4d2b', ['VCC', 'GND', 'DIN', 'CS', 'CLK'], (p) => `${p.id} · MAX7219`),
+    screen: {
+      at: [10, 24],
+      w: 64,
+      h: 64,
+      px: [128, 128],
+      draw(ctx, d) {
+        ctx.fillStyle = '#111';
+        ctx.fillRect(0, 0, 128, 128);
+        const rows = d?.kind === 'pixels' && d.on ? d.rows : null;
+        for (let y = 0; y < 8; y++)
+          for (let x = 0; x < 8; x++) {
+            const lit = rows && (parseInt(rows[y], 16) >> (7 - x)) & 1;
+            ctx.fillStyle = lit ? '#ff3b30' : '#3a1d1d';
+            ctx.beginPath();
+            ctx.arc(8 + x * 16, 8 + y * 16, 6, 0, Math.PI * 2);
+            ctx.fill();
+          }
+      },
+    },
+  },
   // L298N dual H-bridge module.
   l298n: module(220, 48, '#a3262a', ['IN1', 'IN2', 'IN3', 'IN4', 'ENA', 'ENB', 'OUT1', 'OUT2', 'OUT3', 'OUT4', 'VS', 'GND'], (p) => `${p.id} · L298N`, 18),
 } satisfies Record<string, PartLayout>);

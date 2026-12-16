@@ -481,6 +481,8 @@ fn uno_and_nano_sketches_give_the_same_output_in_both_modes() {
         "nano-mega-uart",
         "i2c-displays",
         "actuators",
+        "interrupts",
+        "spi-matrix",
     ] {
         let dir = variant(example, "accurate", |d| {
             let p = d.join("project.json");
@@ -537,6 +539,68 @@ fn actuators_follow_the_pot_in_both_modes() {
             "{key}: {a} vs {f}"
         );
     }
+}
+
+#[test]
+fn interrupts_count_presses_during_delay() {
+    let r = run("interrupts", "1.3s");
+    assert!(codes(&r).is_empty(), "{:?}", codes(&r));
+    // Presses at 150, 550 and 700 ms; the loop prints at 400, 800 and 1200 ms.
+    assert_eq!(
+        r["serial"]["uno"],
+        "presses 1\r\npresses 3\r\npresses 3\r\n"
+    );
+    assert!(
+        r["leds_ma"]["led1"].as_f64().unwrap() > 5.0,
+        "odd count leaves the LED on"
+    );
+}
+
+#[test]
+fn spi_matrix_shows_the_scrolled_heart() {
+    let r = run("spi-matrix", "2.1s");
+    assert!(codes(&r).is_empty(), "{:?}", codes(&r));
+    let m = &r["displays"]["matrix"];
+    assert_eq!(m["on"], true);
+    // Frame 6: each row rotated right by 6.
+    assert_eq!(
+        m["rows"],
+        serde_json::json!(["00", "99", "ff", "ff", "f9", "f0", "60", "00"])
+    );
+}
+
+/// MicroPython machine.SPI reaches the bus; a MAX7219 on 3.3 V logic never sees CS high
+/// (VIH 3.5 V), so it stays blank, as the datasheet implies.
+#[test]
+fn esp32_spi_writes_and_reads_the_bus() {
+    let dir = variant("esp32-servo", "spi", |d| {
+        std::fs::write(
+            d.join("project.json"),
+            r#"{ "format": 1, "name": "esp32-spi",
+              "parts": [ { "id": "esp32", "kind": "esp32", "x": 0, "y": 0 },
+                         { "id": "matrix", "kind": "core/max7219-matrix-8x8", "x": 400, "y": 0 } ],
+              "wires": [ { "id": "w1", "a": "matrix.VCC", "b": "esp32.VIN" },
+                         { "id": "w2", "a": "matrix.GND", "b": "esp32.GND" },
+                         { "id": "w3", "a": "matrix.DIN", "b": "esp32.D23" },
+                         { "id": "w4", "a": "matrix.CS", "b": "esp32.D5" },
+                         { "id": "w5", "a": "matrix.CLK", "b": "esp32.D18" } ] }"#,
+        )
+        .unwrap();
+        std::fs::write(
+            d.join("firmware/esp32/main.py"),
+            "from machine import Pin, SPI\n\
+             cs = Pin(5, Pin.OUT, value=1)\n\
+             spi = SPI(2, 1_000_000)\n\
+             for reg, val in ((0x0c, 1), (0x0f, 1)):\n    \
+             cs.off()\n    spi.write(bytes([reg, val]))\n    cs.on()\n\
+             print(spi.read(2, 0x5a))\n",
+        )
+        .unwrap();
+        std::fs::write(d.join("stimuli/default.json"), "[]").unwrap();
+    });
+    let r = run_dir(&dir, "200ms");
+    assert_eq!(r["serial"]["esp32"], "b'\\xff\\xff'\n");
+    assert_eq!(r["displays"]["matrix"]["on"], false);
 }
 
 #[test]
