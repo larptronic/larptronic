@@ -3,10 +3,30 @@
 body { margin: 0; font: 13px system-ui, sans-serif; background: #0f1114; color: #e6e6e6; }
 .app { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; }
 header { display: flex; gap: 6px; align-items: center; padding: 6px 10px; background: #1b1f25; border-bottom: 1px solid #2a2f37; flex-wrap: wrap; }
-header .sep { width: 1px; height: 20px; background: #333; margin: 0 4px; }
+header { gap: 14px; }
+header .brand { letter-spacing: .02em; }
+header .group { display: flex; gap: 6px; align-items: center; padding-left: 14px; border-left: 1px solid #2a2f37; }
+header label { display: flex; gap: 6px; align-items: center; color: #9aa4b2; }
+.palette { display: flex; flex-direction: column; gap: 2px; padding: 8px; border-right: 1px solid #2a2f37; overflow: auto; background: #13161a; }
+.palette input[type=search] { width: 100%; margin-bottom: 4px; }
+.palette .muted { margin: 0 0 6px; }
+.palette details { margin-bottom: 6px; }
+.palette summary { cursor: pointer; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: #9aa4b2; padding: 4px 2px; user-select: none; }
+.palette .part { display: block; width: 100%; text-align: left; background: transparent; border-color: transparent; padding: 4px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.palette .part:hover:not(:disabled) { background: #222831; border-color: #3a404a; }
+.palette .part.new { margin-top: 4px; color: #8fb8ff; }
+.title-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.title-row h3 .muted { display: block; text-transform: none; letter-spacing: 0; margin-top: 2px; }
+button.danger:hover { background: #4a1d1d; border-color: #ff453a; }
+button.primary { background: #2f6f3e; border-color: #3f8f52; }
+button:disabled { opacity: .5; cursor: default; }
+.badge { display: inline-block; background: #1d2c44; border: 1px solid #35507a; border-radius: 4px; padding: 3px 6px; font-size: 12px; margin: 4px 0; }
+aside section > button { margin: 4px 6px 4px 0; }
+.row { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
 button, select, input { background: #262b33; color: inherit; border: 1px solid #3a404a; border-radius: 4px; padding: 3px 8px; font: inherit; }
-button:hover { background: #303640; }
-main { display: grid; grid-template-columns: 1fr 340px; min-height: 0; }
+button:hover, label.button:hover { background: #303640; }
+label.button { background: #262b33; border: 1px solid #3a404a; border-radius: 4px; padding: 3px 8px; cursor: pointer; color: inherit; }
+main { display: grid; grid-template-columns: 210px 1fr 360px; min-height: 0; }
 .viewport { width: 100%; height: 100%; display: block; touch-action: none; }
 aside { display: flex; flex-direction: column; border-left: 1px solid #2a2f37; min-height: 0; overflow: auto; }
 aside section { padding: 8px 10px; border-bottom: 1px solid #2a2f37; }
@@ -25,7 +45,7 @@ pre { flex: 1; margin: 6px 0 0; background: #0b0d10; padding: 8px; overflow: aut
 .tabs .on { background: #3a4250; }
 .error { background: #4a1d1d; border: 1px solid #ff453a; padding: 6px; margin: 8px; border-radius: 4px; cursor: pointer; }
 footer { padding: 4px 10px; background: #1b1f25; border-top: 1px solid #2a2f37; color: #9aa4b2; font: 12px ui-monospace, monospace; }
-.code { flex: 1; min-height: 200px; margin: 6px 0; background: #0b0d10; color: inherit; border: 1px solid #2a2f37; font: 12px ui-monospace, monospace; padding: 8px; resize: none; }
+.code { flex: 1; min-height: 200px; margin: 6px 0; background: #0b0d10; color: inherit; border: 1px solid #2a2f37; font: 12px ui-monospace, monospace; padding: 8px; resize: none; white-space: pre; overflow: auto; tab-size: 2; }
 .error { white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: 11px; }
 .analysis { overflow: auto; font-size: 12px; }
 .analysis h4 { margin: 10px 0 4px; display: flex; gap: 8px; align-items: center; }
@@ -35,7 +55,6 @@ footer { padding: 4px 10px; background: #1b1f25; border-top: 1px solid #2a2f37; 
 .analysis .num { text-align: right; font-variant-numeric: tabular-nums; }
 .analysis tr.warning td { color: #ffa500; }
 .analysis button { padding: 0 6px; }
-header button.primary { background: #2f6f3e; border-color: #3f8f52; }
 header button.running { background: #6f5a2f; border-color: #8f7440; }
 footer { display: flex; gap: 6px; align-items: center; }
 footer .state.running { color: #6fd38a; }
