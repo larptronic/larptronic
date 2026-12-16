@@ -1152,7 +1152,8 @@ fn servo_arm_follows_the_pots_in_both_modes() {
         .find(|p| p["id"] == "s1")
         .unwrap();
     assert!(s1["i_ma"].as_f64().unwrap() > 600.0, "{s1}");
-    assert!(codes(&heavy).contains(&"BATTERY_OVERCURRENT".to_string()));
+    // The pack peaks at ~1.35 A only while s2 slews (~0.3 s): not a continuous overload.
+    assert!(!codes(&heavy).contains(&"BATTERY_OVERCURRENT".to_string()));
     // A joint bound to a part that is not a servo is refused.
     let dir = variant("servo-arm", "badservo", |d| {
         edit_file(
@@ -1172,9 +1173,9 @@ fn servo_arm_follows_the_pots_in_both_modes() {
 #[test]
 fn robot_car_drives_and_spins_in_both_modes() {
     let fast = run("robot-car", "1s");
-    // The start draws both motors' stall current at once (~1.3 A, an inrush the pack's
-    // continuous rating flags); nothing else.
-    assert_eq!(codes(&fast), ["BATTERY_OVERCURRENT"]);
+    // The start draws both motors' stall current at once (~1.3 A) for less than the pack's
+    // continuous-rating window: nothing to report.
+    assert!(codes(&fast).is_empty(), "{:?}", codes(&fast));
     let dir = variant("robot-car", "accurate", |d| {
         edit_file(
             &d.join("project.json"),
@@ -1228,6 +1229,21 @@ fn robot_car_drives_and_spins_in_both_modes() {
         .unwrap();
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("`drv` is not a DC motor"));
+    // A left wheel jammed by its joint's limits: the motor stalls. Behind the L298N's ~2 V drop
+    // its stall current is ~0.7 A, so the pack stays within its rating.
+    let dir = variant("robot-car", "jammed", |d| {
+        edit_file(
+            &d.join("project.json"),
+            "\"motor\": \"ml\"",
+            "\"motor\": \"ml\", \"limits_deg\": [-5, 5]",
+        );
+    });
+    let jammed = run_dir(&dir, "1s");
+    let stall = (jammed["diagnostics"].as_array().unwrap().iter())
+        .find(|d| d["code"] == "MOTOR_STALLED")
+        .unwrap_or_else(|| panic!("{}", jammed["diagnostics"]));
+    assert_eq!(stall["entity"], "ml");
+    assert_eq!(codes(&jammed), ["MOTOR_STALLED"]);
     // An encoder rides a joint, not a body.
     let dir = variant("robot-car", "badmount", |d| {
         edit_file(
