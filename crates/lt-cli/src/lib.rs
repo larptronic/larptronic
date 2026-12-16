@@ -1,7 +1,9 @@
 //! Sketch compilation for fast mode with a host clang (desktop sidecar path, ADR-014).
 //! Shared by the `lt` CLI and the Tauri desktop backend.
 
+use app_core::{Firmware, Project};
 use serde::Deserialize;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -10,6 +12,38 @@ use std::sync::atomic::{AtomicU64, Ordering};
 struct Flags {
     compile: Vec<String>,
     link: Vec<String>,
+}
+
+fn read(path: &Path) -> Result<String, String> {
+    std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// A project directory and its boards' firmware (`firmware/<board>/`), sketches built as needed.
+pub fn load_project(dir: &Path) -> Result<(Project, BTreeMap<String, Firmware>), String> {
+    let project = Project::from_json(&read(&dir.join("project.json"))?)?;
+    let tc = dev_toolchain_dir();
+    let mut firmware = BTreeMap::new();
+    for part in &project.parts {
+        let fw_dir = dir.join("firmware").join(&part.id);
+        let (sketch, script) = (fw_dir.join("sketch.ino"), fw_dir.join("main.py"));
+        let hex = fw_dir.join("firmware.hex");
+        if hex.exists() {
+            // Accurate mode: prebuilt Intel HEX (scripts/build-avr.sh), run instruction by instruction.
+            firmware.insert(part.id.clone(), read(&hex)?.into_bytes().into());
+        } else if script.exists() {
+            let fw = Firmware {
+                wasm: micropython(&tc)?,
+                script: Some(read(&script)?),
+            };
+            firmware.insert(part.id.clone(), fw);
+        } else if sketch.exists() {
+            let out = dir.join(".build").join(format!("{}.wasm", part.id));
+            build_sketch(&tc, &sketch, &out)?;
+            let wasm = std::fs::read(&out).map_err(|e| e.to_string())?;
+            firmware.insert(part.id.clone(), wasm.into());
+        }
+    }
+    Ok((project, firmware))
 }
 
 /// Default toolchain location for development checkouts; packaged apps pass their resource dir.

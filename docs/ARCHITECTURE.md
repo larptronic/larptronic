@@ -861,6 +861,24 @@ Deviations:
 - `FLOATING_INPUT` and `UNDEFINED_LOGIC_LEVEL` are not reported for accurate boards (the core reads pins without asking).
 - Fast-mode timing is not yet calibrated against this core.
 
+**Rewind (§4.7)** done, as replay + keyframes:
+- `app_core::Timeline` wraps the `Simulator`. Its input log is the stimulus queue: file stimuli and injected inputs, applied or still queued.
+- Seeking back restores the latest keyframe at or before the target (or rebuilds from t = 0), gives it the full log and runs forward. Inputs recorded after the target are replayed.
+- A new input after a seek forks the run: later injected inputs and later keyframes are dropped. File stimuli stay.
+- Keyframes are in-memory clones every 1 s virtual, at most 64 (the oldest go first). The AVR program is shared between clones; the Rhai engine is shared and stateless between hooks.
+- `RunReport.end_ms` is the furthest time of the run or its last fork.
+- CLI, sim-wasm (`Sim.seek`), desktop (`seek` command) and `SimBackend.seek` use it. The web footer has a timeline slider.
+- Tests:
+  - unit tests (accurate AVR, Rhai): fork from a keyframe, then replay from t = 0 and from a keyframe give the reference run;
+  - a fast-board replay test;
+  - the determinism script checks seek + replay in wasm for every example;
+  - an e2e timeline test.
+
+Deviations:
+- Projects with a fast-mode board (wasmi paused inside a host call, which cannot be copied) get no keyframes: every rewind replays from t = 0, which is slow for long runs.
+- Snapshots are not serialized (no `postcard`, no save to disk).
+- Keyframes are not thinned for long runs.
+
 Not started in M0: toolchain download on demand (desktop uses the system clang).
 
 Performance budgets measurable in M0 are gated in CI (`scripts/perf.mjs`): Uno fast-mode RTF on a CPU-bound sketch (`bench/uno-busy`: ~46× native, ~15× wasm under Node), edit → diagnostics on a 200-part circuit (~24 ms p95), LED fault reported at once, core wasm 0.3 MB brotli. Reaching the RTF budget needed a cache of solved circuits per pin-drive state (re-solving on every `digitalWrite` gave 3.5×). Sketch builds compile and link in separate clang calls, so a `wasm-opt` in PATH no longer changes the firmware.

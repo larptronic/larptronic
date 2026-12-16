@@ -7,6 +7,7 @@ export type ToWorker =
   | { type: 'play' | 'pause' | 'reset' }
   | { type: 'speed'; value: number }
   | { type: 'inject'; part: string; action: Action }
+  | { type: 'seek'; t: number }
   | { type: 'firmware'; board: string; firmware: Firmware };
 
 export type FromWorker =

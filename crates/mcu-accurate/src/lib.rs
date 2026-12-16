@@ -18,6 +18,7 @@ use decode::{Mode, Op, Ptr, decode};
 use sim_core::SimTime;
 pub use sim_core::{Request, Step};
 use std::collections::VecDeque;
+use std::sync::Arc;
 
 /// 16 MHz.
 pub const PS_PER_CYCLE: SimTime = 62_500;
@@ -399,9 +400,11 @@ struct Adc {
     started: bool,
 }
 
+/// Cloning is a snapshot (§4.7); the program is shared, not copied.
+#[derive(Clone)]
 pub struct Avr {
-    ops: Vec<Op>,
-    flash: Vec<u8>,
+    ops: Arc<[Op]>,
+    flash: Arc<[u8]>,
     data: Box<[u8; DATA]>,
     eeprom: Vec<u8>,
     pc: u32,
@@ -508,7 +511,7 @@ impl Avr {
         };
         Ok(Self {
             ops,
-            flash,
+            flash: flash.into(),
             data: Box::new([0; DATA]),
             eeprom: vec![0xff; 1024],
             pc: 0,

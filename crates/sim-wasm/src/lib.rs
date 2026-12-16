@@ -1,7 +1,7 @@
 //! Web build entry point (runs inside the core Web Worker). Mirrors what `src-tauri`
 //! will expose natively; the UI only sees it through the `SimBackend` interface.
 
-use app_core::{Command, Document, Firmware, Project, Simulator, Stimulus, sim::Action};
+use app_core::{Command, Document, Firmware, Project, Stimulus, Timeline, sim::Action};
 use sim_core::PS_PER_MS;
 use std::collections::BTreeMap;
 use wasm_bindgen::prelude::*;
@@ -49,7 +49,7 @@ type Setup = (Project, Vec<Stimulus>, BTreeMap<String, Firmware>);
 #[wasm_bindgen]
 pub struct Sim {
     pending: Option<Setup>,
-    sim: Option<Simulator>,
+    sim: Option<Timeline>,
 }
 
 #[wasm_bindgen]
@@ -85,9 +85,9 @@ impl Sim {
         Ok(())
     }
 
-    fn started(&mut self) -> Result<&mut Simulator, JsError> {
+    fn started(&mut self) -> Result<&mut Timeline, JsError> {
         if let Some((project, stimuli, fw)) = self.pending.take() {
-            self.sim = Some(Simulator::new(project, &fw, stimuli).map_err(js_err)?);
+            self.sim = Some(Timeline::new(project, fw, stimuli).map_err(js_err)?);
         }
         Ok(self.sim.as_mut().expect("started"))
     }
@@ -104,5 +104,11 @@ impl Sim {
         let sim = self.started()?;
         sim.run_until((t_ms.max(0.0) * PS_PER_MS as f64) as u64);
         serde_json::to_string(&sim.report()).map_err(js_err)
+    }
+
+    /// Goes to `t_ms` (back by replaying the input log); the next `runUntil` continues from there.
+    pub fn seek(&mut self, t_ms: f64) -> Result<(), JsError> {
+        let t = (t_ms.max(0.0) * PS_PER_MS as f64) as u64;
+        self.started()?.seek(t).map_err(js_err)
     }
 }

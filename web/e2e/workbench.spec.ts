@@ -223,3 +223,20 @@ test('an Uno runs HEX firmware in accurate mode, from an example or a loaded fil
   await page.getByRole('button', { name: 'Run' }).click();
   await expect(page.getByTestId('serial')).toContainText('accurate mode, ATmega328P');
 });
+
+test('the timeline rewinds the run and replays it to the same state', async ({ page }) => {
+  await open(page, 'blink');
+  await page.getByRole('button', { name: 'Run' }).click();
+  await page.getByRole('combobox').nth(1).selectOption('10');
+  await expect(page.getByTestId('serial')).toContainText('t=2000', { timeout: 5000 });
+  await page.getByRole('button', { name: 'Pause' }).click();
+  const timeline = page.getByLabel('Timeline');
+  const end = (await timeline.getAttribute('max'))!;
+  const trace = (await page.locator('footer').textContent())!.match(/trace (\w+)/)![1];
+  await timeline.fill('500');
+  await expect(page.locator('footer')).toContainText('t = 0.500');
+  await expect(page.getByTestId('serial')).not.toContainText('t=1000');
+  await timeline.fill(end);
+  await expect(page.locator('footer')).toContainText(`trace ${trace}`);
+  await expect(page.getByTestId('serial')).toContainText('t=2000');
+});

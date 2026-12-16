@@ -18,6 +18,7 @@ use script_host::{AST, Dynamic, Hook, Io, ScriptHost};
 use serde::{Deserialize, Serialize};
 use sim_core::{PS_PER_MS, PS_PER_S, PS_PER_US, SimTime, Trace};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Drive {
@@ -85,6 +86,9 @@ pub struct RunReport {
     /// Board id → ESP-NOW MAC, for boards with a radio.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub radios: BTreeMap<String, String>,
+    /// Furthest time of a rewindable run (`Timeline`): a seek can go anywhere up to it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_ms: Option<f64>,
 }
 
 /// Operating point at the end of the run: what a multimeter would read (PWM-weighted).
@@ -158,6 +162,7 @@ enum Role {
     Rail,
 }
 
+#[derive(Clone)]
 struct Tagged {
     part: usize,
     role: Role,
@@ -168,9 +173,20 @@ enum Mcu {
     Avr(Box<Avr>),
 }
 
+impl Clone for Mcu {
+    fn clone(&self) -> Self {
+        match self {
+            Mcu::Avr(avr) => Mcu::Avr(avr.clone()),
+            // A fast board is paused inside a wasm call, which cannot be copied (§4.7).
+            Mcu::Fast(_) => unreachable!("Simulator::keyframe skips projects with fast boards"),
+        }
+    }
+}
+
 /// Two accurate cores never run more than this apart (§4.6).
 const QUANTUM: SimTime = 10 * PS_PER_US;
 
+#[derive(Clone)]
 struct Board {
     part: usize,
     model: &'static BoardModel,
@@ -186,6 +202,7 @@ struct Board {
 }
 
 /// A user component instance running its Rhai behavior (§8.3).
+#[derive(Clone)]
 struct ScriptPart {
     part: usize,
     /// `None` when the script did not compile (the part is faulted from the start).
@@ -208,6 +225,7 @@ const SCRIPT_R_OUT: f64 = 25.0;
 const MAX_REACT_ROUNDS: usize = 16;
 
 /// ESP-NOW endpoint of a board with a radio.
+#[derive(Clone)]
 struct Radio {
     mac: [u8; 6],
     on: bool,
@@ -231,6 +249,7 @@ const RADIO_RX_BUFFER: usize = 526;
 const BROADCAST: [u8; 6] = [0xff; 6];
 
 /// A hardware UART: byte-level, 10 bit-times per byte (8N1).
+#[derive(Clone)]
 struct Uart {
     port: u8,
     tx: usize,
@@ -249,6 +268,7 @@ const RX_BUFFER: usize = 64;
 /// Baud rates further apart than this do not frame (8N1 tolerates roughly ±3–5%).
 const BAUD_TOLERANCE: f64 = 0.03;
 
+#[derive(Clone)]
 struct Solved {
     circuit: Circuit,
     tags: Vec<Tagged>,
@@ -257,13 +277,15 @@ struct Solved {
     off: Option<Solution>,
 }
 
+#[derive(Clone)]
 pub struct Simulator {
     project: Project,
     pin_node: BTreeMap<String, Node>,
     nodes: usize,
     boards: Vec<Board>,
-    stimuli: Vec<(SimTime, Stimulus)>,
-    next_stim: usize,
+    /// Input log: every stimulus, applied (before `next_stim`) or queued; `true` = injected.
+    pub(crate) stimuli: Vec<(SimTime, Stimulus, bool)>,
+    pub(crate) next_stim: usize,
     closed: BTreeSet<usize>,
     overrides: BTreeMap<(usize, String), f64>,
     now: SimTime,
@@ -279,7 +301,7 @@ pub struct Simulator {
     /// When the shared 2.4 GHz channel is next free.
     air_free: SimTime,
     /// Rhai host, created only when the project has script parts.
-    host: Option<ScriptHost>,
+    host: Option<Arc<ScriptHost>>,
     scripts: Vec<ScriptPart>,
     scripts_started: bool,
 }
@@ -371,7 +393,7 @@ impl Simulator {
                     .is_some_and(|d| d.model.kind == ModelKind::Script)
             })
             .collect();
-        let host = (!script_parts.is_empty()).then(ScriptHost::new);
+        let host = (!script_parts.is_empty()).then(|| Arc::new(ScriptHost::new()));
         let scripts = script_parts
             .into_iter()
             .map(|part| {
@@ -394,9 +416,9 @@ impl Simulator {
             if !(s.t_ms.is_finite() && s.t_ms >= 0.0) {
                 return Err(format!("stimulus time {} is invalid", s.t_ms));
             }
-            stims.push(((s.t_ms * PS_PER_MS as f64) as SimTime, s));
+            stims.push(((s.t_ms * PS_PER_MS as f64) as SimTime, s, false));
         }
-        stims.sort_by_key(|(t, _)| *t); // stable: equal times keep file order
+        stims.sort_by_key(|(t, ..)| *t); // stable: equal times keep file order
         Ok(Self {
             project,
             pin_node,
@@ -425,6 +447,12 @@ impl Simulator {
         self.now
     }
 
+    /// A copy to resume from later, or `None` when a fast board makes that impossible.
+    pub fn keyframe(&self) -> Option<Self> {
+        let fast = |b: &Board| matches!(b.fw, Some(Mcu::Fast(_)));
+        (!self.boards.iter().any(fast)).then(|| self.clone())
+    }
+
     /// Applies a user interaction (button press, knob turn) at the current virtual time.
     pub fn inject(&mut self, part: &str, action: Action) -> Result<(), String> {
         check_target(&self.project, part, &action)?;
@@ -434,7 +462,7 @@ impl Simulator {
             part: part.into(),
             action,
         };
-        self.stimuli.insert(self.next_stim, (self.now, s));
+        self.stimuli.insert(self.next_stim, (self.now, s, true));
         self.apply_stimulus();
         Ok(())
     }
@@ -450,7 +478,7 @@ impl Simulator {
                     b.next = Some(fw.run());
                 }
             }
-            let stim = self.stimuli.get(self.next_stim).map(|(t, _)| (*t, 0, 0));
+            let stim = self.stimuli.get(self.next_stim).map(|(t, ..)| (*t, 0, 0));
             let script = (self.scripts.iter().enumerate())
                 .filter_map(|(k, s)| s.timer.map(|t| (t, 2, k)))
                 .min();
@@ -547,6 +575,7 @@ impl Simulator {
                     ))
                 })
                 .collect(),
+            end_ms: None,
         }
     }
 
@@ -748,7 +777,7 @@ impl Simulator {
     }
 
     fn apply_stimulus(&mut self) {
-        let (t, s) = self.stimuli[self.next_stim].clone();
+        let (t, s, _) = self.stimuli[self.next_stim].clone();
         self.next_stim += 1;
         let idx = self
             .project

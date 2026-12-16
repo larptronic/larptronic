@@ -66,6 +66,9 @@ export class WasmBackend implements SimBackend {
   inject(part: string, action: Action) {
     this.worker.postMessage({ type: 'inject', part, action } satisfies ToWorker);
   }
+  seek(t: number) {
+    this.worker.postMessage({ type: 'seek', t } satisfies ToWorker);
+  }
   setFirmware(board: string, firmware: Firmware) {
     this.worker.postMessage({ type: 'firmware', board, firmware } satisfies ToWorker);
   }

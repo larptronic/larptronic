@@ -13,6 +13,8 @@ export interface SimBackend {
   reset(): void;
   setSpeed(realTimeFactor: number): void;
   inject(part: string, action: Action): void;
+  /** Goes to `tMs` of virtual time; back by replaying the inputs (an input after it forks the run). */
+  seek(tMs: number): void;
   /** Replaces one board's firmware and restarts the simulation. */
   setFirmware(board: string, firmware: Firmware): void;
   /** Compiles a sketch to fast-mode wasm. Only where a toolchain exists (desktop sidecar). */

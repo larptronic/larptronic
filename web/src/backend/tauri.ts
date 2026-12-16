@@ -55,6 +55,9 @@ export class TauriBackend implements SimBackend {
   inject(part: string, action: Action) {
     this.fire(invoke('inject', { part, action }));
   }
+  seek(tMs: number) {
+    this.fire(invoke('seek', { tMs }));
+  }
   setFirmware(board: string, firmware: Firmware) {
     this.fire(invoke('set_firmware', { board, firmware: wire(firmware) }));
   }
