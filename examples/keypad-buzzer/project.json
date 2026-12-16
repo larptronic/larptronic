@@ -1,0 +1,106 @@
+{
+  "format": 1,
+  "name": "keypad-buzzer",
+  "parts": [
+    {
+      "id": "uno",
+      "kind": "uno",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "kp",
+      "kind": "core/keypad-4x4",
+      "x": 400,
+      "y": -60
+    },
+    {
+      "id": "bz",
+      "kind": "core/buzzer-active-5v",
+      "x": 400,
+      "y": 260
+    },
+    {
+      "id": "q1",
+      "kind": "core/npn-2n2222a",
+      "x": 560,
+      "y": 300
+    },
+    {
+      "id": "rb",
+      "kind": "core/resistor-0w25",
+      "x": 520,
+      "y": 380,
+      "params": {
+        "ohms": 1000
+      }
+    }
+  ],
+  "wires": [
+    {
+      "id": "w1",
+      "a": "kp.R1",
+      "b": "uno.D9"
+    },
+    {
+      "id": "w2",
+      "a": "kp.R2",
+      "b": "uno.D8"
+    },
+    {
+      "id": "w3",
+      "a": "kp.R3",
+      "b": "uno.D7"
+    },
+    {
+      "id": "w4",
+      "a": "kp.R4",
+      "b": "uno.D6"
+    },
+    {
+      "id": "w5",
+      "a": "kp.C1",
+      "b": "uno.D5"
+    },
+    {
+      "id": "w6",
+      "a": "kp.C2",
+      "b": "uno.D4"
+    },
+    {
+      "id": "w7",
+      "a": "kp.C3",
+      "b": "uno.D3"
+    },
+    {
+      "id": "w8",
+      "a": "kp.C4",
+      "b": "uno.D2"
+    },
+    {
+      "id": "w9",
+      "a": "bz.+",
+      "b": "uno.5V"
+    },
+    {
+      "id": "w10",
+      "a": "bz.-",
+      "b": "q1.C"
+    },
+    {
+      "id": "w11",
+      "a": "q1.E",
+      "b": "uno.GND"
+    },
+    {
+      "id": "w12",
+      "a": "q1.B",
+      "b": "rb.1"
+    },
+    {
+      "id": "w13",
+      "a": "rb.2",
+      "b": "uno.A2"
+    }
+  ]
+}

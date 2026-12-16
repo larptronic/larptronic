@@ -296,6 +296,12 @@ pub const BUILTINS: &[Builtin] = &[
         pins: Some(&["1", "2"]),
         params: &[],
     },
+    // 4×4 matrix keypad: live `key` (1–16 row-major, 0 = none) joins its row and column.
+    Builtin {
+        id: "keypad",
+        pins: Some(&["R1", "R2", "R3", "R4", "C1", "C2", "C3", "C4"]),
+        params: &["key", "r_on"],
+    },
     Builtin {
         id: "pot",
         pins: Some(&["1", "W", "2"]),
@@ -392,6 +398,12 @@ pub const BUILTINS: &[Builtin] = &[
         pins: Some(&["VCC", "GND", "SCL", "SDA"]),
         params: &["addr", "temp_c", "pressure_hpa", "r_load", "v_min", "v_max"],
     },
+    // DS3231 RTC: the clock starts at `start_unix` (UTC seconds) at t = 0.
+    Builtin {
+        id: "ds3231",
+        pins: Some(&["VCC", "GND", "SCL", "SDA"]),
+        params: &["addr", "start_unix", "temp_c", "r_load", "v_min", "v_max"],
+    },
     Builtin {
         id: "mpu6050",
         pins: Some(&["VCC", "GND", "SCL", "SDA"]),
@@ -429,6 +441,12 @@ pub const BUILTINS: &[Builtin] = &[
         id: "buzzer",
         pins: Some(&["+", "-"]),
         params: &["r_load"],
+    },
+    // Active buzzer: its own oscillator sounds at `hz` while + − is at least `v_min`.
+    Builtin {
+        id: "buzzer_active",
+        pins: Some(&["+", "-"]),
+        params: &["r_load", "hz", "v_min"],
     },
     // L298N dual H-bridge module: logic threshold `vih`, inputs `r_in` to GND, ENA/ENB jumpers
     // as 5 V through `r_en`; each output switch is a `vsat` junction (at 1 A) plus `r_on`.

@@ -3,7 +3,7 @@
 import type { PartDef } from './library';
 
 const TEMPLATE = `// Hooks: init(), on_pin_change(pin, high), on_timer(). State lives in \`this\`.
-// API: read(pin) volts, is_high(pin), drive(pin, volts), release(pin), timer(ms), now_ms(), param(key), print(text)
+// API: read(pin) volts, is_high(pin), drive(pin, volts), release(pin), timer(ms), now_ms(), param(key), show(text), print(text)
 fn init() {
     drive("OUT", 0.0);
 }

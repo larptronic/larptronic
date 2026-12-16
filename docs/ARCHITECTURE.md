@@ -1011,6 +1011,23 @@ Deviations:
 - DHT: the 2 s minimum interval between reads is not enforced by the sensor; LM35/TMP36 cannot output below 0 V (no negative-supply circuit).
 - `math.h`: no errno, no long double; sin/cos lose precision for |x| ≫ 1e6.
 
+**Parts library v4** done (core pack 1.14.0, 122 parts):
+- Script API `show(text)`: a script part's display rows (`\n`-separated), reported in `displays` as text like the LCD; the script decides what an unpowered display shows.
+- Script part `core/tm1637-4digit` (two-wire protocol: start/stop = DIO edge while CLK high, LSB-first bits sampled on CLK rising, ACK pulled low from the 8th falling edge to the 9th; data/address/display-control commands, 6 grid registers; the first 4 are decoded to characters, bit 7 of digit 1 = colon). Library `TM1637Display.h` (setBrightness, setSegments, clear, encodeDigit, showNumberDec/Ex), open-drain like the chip: a 1 releases the line to INPUT_PULLUP.
+- I2C model `ds3231`: BCD time at 0x00–0x06 (24-hour), control/status/alarm registers stored, temperature at 0x11–0x12 in ¼ °C (live `temp_c`), pointer wraps after 0x12, OSF set until cleared. The clock is `start_unix` (UTC) plus virtual time; writing a time register restarts it from the written value. I2C chips now see the virtual time (`now_s`) on writes and reads. Library `RTClib.h` (RTC_DS3231 begin/now/adjust/lostPower/getTemperature, DateTime incl. `__DATE__`/`__TIME__` and unixtime).
+- Builtin `keypad` (4×4): live `key` 1–16 (row-major, 0 = none) joins its row and column through `r_on`. A script that mirrors one line onto the other was tried first: it cannot tell a column the sketch drives low from one that floats (both read 0 V), so it reported the wrong key. Library `Keypad.h` (makeKeymap, getKey on key-down, waitForKey, debounce interval).
+- Builtin `buzzer_active`: `r_load` across + −, reports `Actuator::Tone` at `hz` while the voltage across is ≥ `v_min`.
+- Script parts: `core/joystick-module` (VRx/VRy = live `x`/`y` × supply behind `r_out`, SW to GND while `pressed`), `core/rotary-encoder-ky040` (follows live `position` one detent at a time, a full quadrature cycle per detent at 2 ms per phase, CLK first clockwise), `core/soil-moisture-module` (AO from VCC dry to 0.3·VCC saturated, DO low at or above `threshold`), `core/water-level-sensor` (S 0–0.7·supply over 40 mm).
+- Fix: on AVR boards `pinMode(OUTPUT)` on a pin in INPUT_PULLUP now starts high (the pull-up bit is the output latch); it went low for an instant first, a glitch the TM1637 saw as a clock edge in accurate mode.
+- Variants: resistors 3 W/5 W, 1N5822, UF4007, zeners 3.3 V 1 W/12 V 0.5 W/15 V 1 W, BC548, BC558, S8550, 2N4401, 2N4403, BS170, pots 5 k/50 k, LDR GL5539, NTC 5 k, CR2025, 2×18650, LED 3 mm orange / 10 mm white, motor 130, active buzzer 3 V.
+- Examples `rtc-clock` (DS3231 → TM1637 HH:MM with blinking colon + date on serial), `keypad-buzzer` (code lock; the active buzzer through an NPN, as it draws ~30 mA) and `analog-inputs` (joystick, encoder by polling CLK, soil and water sensors): acceptance in both modes, determinism and e2e.
+
+Deviations:
+- TM1637: brightness is not shown; key scanning (0x42) is not modelled. Unknown segment patterns show as `?`.
+- DS3231: no 12-hour mode, alarms, square wave/32 kHz outputs, aging offset or battery switch-over; the day-of-week register is computed from the date, writes to it are ignored.
+- Keypad: one key at a time; no bounce. Encoder: no bounce, the detent count is the live param (no free spinning). Soil/water: linear approximations of a typical module, not calibrated curves.
+- NeoPixel/WS2812 is not in this round: its 800 kHz one-wire protocol needs ~0.4/0.8 µs pulse widths, which the firmware produces with cycle-counted assembly (AVR) or the RMT peripheral (ESP32). Fast mode has neither cycle timing nor RMT, so only accurate mode could decode it, and a part that works in one mode only breaks the both-modes rule of the examples.
+
 Not started in M0: toolchain download on demand (desktop uses the system clang).
 
 Performance budgets measurable in M0 are gated in CI (`scripts/perf.mjs`): Uno fast-mode RTF on a CPU-bound sketch (`bench/uno-busy`: ~46× native, ~15× wasm under Node), edit → diagnostics on a 200-part circuit (~24 ms p95), LED fault reported at once, core wasm 0.3 MB brotli. Reaching the RTF budget needed a cache of solved circuits per pin-drive state (re-solving on every `digitalWrite` gave 3.5×). Sketch builds compile and link in separate clang calls, so a `wasm-opt` in PATH no longer changes the firmware.

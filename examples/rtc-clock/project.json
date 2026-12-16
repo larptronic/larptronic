@@ -1,0 +1,34 @@
+{
+  "format": 1,
+  "name": "rtc-clock",
+  "parts": [
+    {
+      "id": "uno",
+      "kind": "uno",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "rtc",
+      "kind": "core/ds3231-rtc",
+      "x": 380,
+      "y": 240
+    },
+    {
+      "id": "disp",
+      "kind": "core/tm1637-4digit",
+      "x": 380,
+      "y": -150
+    }
+  ],
+  "wires": [
+    { "id": "w1", "a": "rtc.VCC", "b": "uno.5V" },
+    { "id": "w2", "a": "rtc.GND", "b": "uno.GND" },
+    { "id": "w3", "a": "rtc.SDA", "b": "uno.A4" },
+    { "id": "w4", "a": "rtc.SCL", "b": "uno.A5" },
+    { "id": "w5", "a": "disp.VCC", "b": "uno.5V" },
+    { "id": "w6", "a": "disp.GND", "b": "uno.GND" },
+    { "id": "w7", "a": "disp.CLK", "b": "uno.D2" },
+    { "id": "w8", "a": "disp.DIO", "b": "uno.D3" }
+  ]
+}

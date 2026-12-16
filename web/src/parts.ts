@@ -632,6 +632,40 @@ Object.assign(LAYOUTS, {
   },
 } satisfies Record<string, PartLayout>);
 
+const KEYPAD = '123A456B789C*0#D';
+/** A part's param, else its definition's default. */
+const param = (p: Part, k: string) => p.params?.[k] ?? partDef(p.kind)?.model.params[k] ?? 0;
+
+Object.assign(LAYOUTS, {
+  // TM1637 4-digit module: the screen shows the digits the script decoded (red, colon inline).
+  tm1637: {
+    ...module(110, 62, '#1d3f73', ['CLK', 'DIO', 'VCC', 'GND'], (p) => `${p.id} · TM1637`, 18),
+    screen: {
+      at: [8, 22],
+      w: 94,
+      h: 30,
+      px: [188, 60],
+      draw(ctx, d) {
+        ctx.fillStyle = '#111';
+        ctx.fillRect(0, 0, 188, 60);
+        ctx.fillStyle = '#ff3b30';
+        ctx.font = 'bold 40px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(d?.kind === 'text' ? d.rows[0] : '', 94, 46);
+      },
+    },
+  },
+  ds3231: module(80, 48, '#1d4d8a', ['VCC', 'GND', 'SCL', 'SDA'], (p) => `${p.id} · DS3231`),
+  keypad: module(120, 48, '#333', ['R1', 'R2', 'R3', 'R4', 'C1', 'C2', 'C3', 'C4'], (p) => {
+    const k = Math.round(param(p, 'key'));
+    return `${p.id} · keypad${k >= 1 && k <= 16 ? ` [${KEYPAD[k - 1]}]` : ''}`;
+  }, 13),
+  joystick: module(84, 48, '#222', ['GND', 'VCC', 'VRx', 'VRy', 'SW'], (p) => `${p.id} · joystick`, 15),
+  encoder: module(84, 48, '#1d4d8a', ['CLK', 'DT', 'SW', 'VCC', 'GND'], (p) => `${p.id} · KY-040 ${param(p, 'position')}`, 15),
+  soil: module(70, 48, '#7a4a1d', ['VCC', 'GND', 'DO', 'AO'], (p) => `${p.id} · soil ${param(p, 'moisture')} %`),
+  water: module(60, 48, '#a32020', ['S', '+', '-'], (p) => `${p.id} · ${param(p, 'level_mm')} mm`, 16),
+} satisfies Record<string, PartLayout>);
+
 // Project components get a generic box: pins down the left side, then the right, labelled.
 const userLayouts = new WeakMap<object, PartLayout>();
 function userLayout(def: NonNullable<ReturnType<typeof partDef>>): PartLayout {

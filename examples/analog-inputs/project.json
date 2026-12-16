@@ -1,0 +1,123 @@
+{
+  "format": 1,
+  "name": "analog-inputs",
+  "parts": [
+    {
+      "id": "uno",
+      "kind": "uno",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "joy",
+      "kind": "core/joystick-module",
+      "x": 400,
+      "y": -200
+    },
+    {
+      "id": "enc",
+      "kind": "core/rotary-encoder-ky040",
+      "x": 400,
+      "y": -40
+    },
+    {
+      "id": "soil",
+      "kind": "core/soil-moisture-module",
+      "x": 400,
+      "y": 120
+    },
+    {
+      "id": "water",
+      "kind": "core/water-level-sensor",
+      "x": 400,
+      "y": 280
+    }
+  ],
+  "wires": [
+    {
+      "id": "w1",
+      "a": "joy.VCC",
+      "b": "uno.5V"
+    },
+    {
+      "id": "w2",
+      "a": "joy.GND",
+      "b": "uno.GND"
+    },
+    {
+      "id": "w3",
+      "a": "joy.VRx",
+      "b": "uno.A0"
+    },
+    {
+      "id": "w4",
+      "a": "joy.VRy",
+      "b": "uno.A1"
+    },
+    {
+      "id": "w5",
+      "a": "joy.SW",
+      "b": "uno.D4"
+    },
+    {
+      "id": "w6",
+      "a": "enc.VCC",
+      "b": "uno.5V"
+    },
+    {
+      "id": "w7",
+      "a": "enc.GND",
+      "b": "uno.GND"
+    },
+    {
+      "id": "w8",
+      "a": "enc.CLK",
+      "b": "uno.D2"
+    },
+    {
+      "id": "w9",
+      "a": "enc.DT",
+      "b": "uno.D3"
+    },
+    {
+      "id": "w10",
+      "a": "enc.SW",
+      "b": "uno.D5"
+    },
+    {
+      "id": "w11",
+      "a": "soil.VCC",
+      "b": "uno.5V"
+    },
+    {
+      "id": "w12",
+      "a": "soil.GND",
+      "b": "uno.GND"
+    },
+    {
+      "id": "w13",
+      "a": "soil.AO",
+      "b": "uno.A2"
+    },
+    {
+      "id": "w14",
+      "a": "soil.DO",
+      "b": "uno.D6"
+    },
+    {
+      "id": "w15",
+      "a": "water.+",
+      "b": "uno.5V"
+    },
+    {
+      "id": "w16",
+      "a": "water.-",
+      "b": "uno.GND"
+    },
+    {
+      "id": "w17",
+      "a": "water.S",
+      "b": "uno.A3"
+    }
+  ]
+}

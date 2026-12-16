@@ -162,5 +162,58 @@
     "mpn": [
       "MAX7219"
     ]
+  },
+  {
+    "schema": 1,
+    "id": "core/tm1637-4digit",
+    "name": "4-digit 7-segment display with colon, TM1637 module",
+    "version": "1.0.0",
+    "category": [
+      "output",
+      "display"
+    ],
+    "visual": {
+      "layout": "tm1637"
+    },
+    "pins": [
+      {
+        "id": "CLK",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "DIO",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "VCC",
+        "electrical": {
+          "kind": "power"
+        }
+      },
+      {
+        "id": "GND",
+        "electrical": {
+          "kind": "ground"
+        }
+      }
+    ],
+    "model": {
+      "kind": "script",
+      "id": "script",
+      "params": {
+        "vih": 2.0,
+        "vil": 0.8,
+        "r_out": 50.0,
+        "v_min": 3.0
+      },
+      "source": "// TM1637 4-digit LED driver (clean-room, from the public two-wire protocol): start = DIO falls\n// while CLK is high, stop = DIO rises while CLK is high; bits LSB first, sampled on CLK rising;\n// after 8 bits the chip pulls DIO low from the 8th falling edge to the 9th (ACK). Commands:\n// 0x40 data (bit 2 = fixed address), 0xC0+addr then segment bytes, 0x80 display control\n// (bit 3 = on, bits 0-2 = brightness). Segment bit 0 = a .. bit 6 = g; bit 7 of digit 1 = colon.\nfn init() {\n    this.active = false;\n    this.bit = 0;\n    this.byte = 0;\n    this.acking = false;\n    this.first = true;\n    this.fixed = false;\n    this.addr = 0;\n    this.digits = [0, 0, 0, 0, 0, 0];\n    this.on = false;\n    show(\"    \");\n}\n\nfn glyph(seg) {\n    switch seg & 0x7F {\n        0x00 => \" \", 0x3F => \"0\", 0x06 => \"1\", 0x5B => \"2\", 0x4F => \"3\", 0x66 => \"4\",\n        0x6D => \"5\", 0x7D => \"6\", 0x07 => \"7\", 0x7F => \"8\", 0x6F => \"9\", 0x77 => \"A\",\n        0x7C => \"b\", 0x39 => \"C\", 0x58 => \"c\", 0x5E => \"d\", 0x79 => \"E\", 0x71 => \"F\",\n        0x3D => \"G\", 0x76 => \"H\", 0x30 => \"I\", 0x1E => \"J\", 0x38 => \"L\", 0x54 => \"n\",\n        0x5C => \"o\", 0x73 => \"P\", 0x50 => \"r\", 0x78 => \"t\", 0x3E => \"U\", 0x1C => \"u\",\n        0x6E => \"y\", 0x40 => \"-\", 0x08 => \"_\", 0x63 => \"°\", _ => \"?\"\n    }\n}\n\nfn render() {\n    if !this.on || read(\"VCC\") - read(\"GND\") < param(\"v_min\") {\n        show(\"    \");\n        return;\n    }\n    let t = \"\";\n    for i in 0..4 {\n        t += glyph(this.digits[i]);\n        if i == 1 && (this.digits[1] & 0x80) != 0 { t += \":\"; }\n    }\n    show(t);\n}\n\nfn take(b) {\n    if this.first {\n        this.first = false;\n        let cmd = b & 0xC0;\n        if cmd == 0x40 {\n            this.fixed = (b & 0x04) != 0;\n        } else if cmd == 0xC0 {\n            this.addr = b & 0x07;\n        } else if cmd == 0x80 {\n            this.on = (b & 0x08) != 0;\n        }\n        return;\n    }\n    if this.addr < 6 { this.digits[this.addr] = b; }\n    if !this.fixed { this.addr += 1; }\n}\n\nfn on_pin_change(pin, high) {\n    if pin == \"CLK\" {\n        if !this.active { return; }\n        if high {\n            if this.bit < 8 {\n                if is_high(\"DIO\") { this.byte = this.byte | (1 << this.bit); }\n                this.bit += 1;\n            }\n        } else if this.acking {\n            this.acking = false;\n            this.bit = 0;\n            this.byte = 0;\n            release(\"DIO\");\n        } else if this.bit == 8 {\n            this.take(this.byte);\n            this.acking = true;\n            drive(\"DIO\", 0.0);\n        }\n    } else if pin == \"DIO\" && !this.acking && is_high(\"CLK\") {\n        if high {\n            this.active = false;\n            this.render();\n        } else {\n            this.active = true;\n            this.first = true;\n            this.bit = 0;\n            this.byte = 0;\n        }\n    }\n}\n"
+    },
+    "mpn": [
+      "TM1637"
+    ]
   }
 ]

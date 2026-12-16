@@ -757,5 +757,235 @@
     "visual": {
       "layout": "ldr"
     }
+  },
+  {
+    "schema": 1,
+    "id": "core/ds3231-rtc",
+    "name": "Real-time clock DS3231, I2C module",
+    "version": "1.0.0",
+    "category": [
+      "input",
+      "sensor",
+      "clock"
+    ],
+    "pins": [
+      {
+        "id": "VCC",
+        "electrical": {
+          "kind": "power"
+        }
+      },
+      {
+        "id": "GND",
+        "electrical": {
+          "kind": "ground"
+        }
+      },
+      {
+        "id": "SCL",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "SDA",
+        "electrical": {
+          "kind": "io"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "ds3231",
+      "params": {
+        "addr": 104,
+        "start_unix": 1767268800,
+        "temp_c": 25,
+        "r_load": 30000,
+        "v_min": 2.3,
+        "v_max": 5.5
+      }
+    },
+    "visual": {
+      "layout": "ds3231"
+    },
+    "mpn": [
+      "DS3231"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/soil-moisture-module",
+    "name": "Soil moisture probe with comparator board (AO + DO)",
+    "version": "1.0.0",
+    "category": [
+      "input",
+      "sensor",
+      "moisture"
+    ],
+    "visual": {
+      "layout": "soil"
+    },
+    "pins": [
+      {
+        "id": "VCC",
+        "electrical": {
+          "kind": "power"
+        }
+      },
+      {
+        "id": "GND",
+        "electrical": {
+          "kind": "ground"
+        }
+      },
+      {
+        "id": "DO",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "AO",
+        "electrical": {
+          "kind": "io"
+        }
+      }
+    ],
+    "model": {
+      "kind": "script",
+      "id": "script",
+      "params": {
+        "moisture": 30.0,
+        "threshold": 50.0,
+        "vih": 2.0,
+        "vil": 0.8,
+        "r_out": 1000.0
+      },
+      "source": "// Resistive soil-moisture probe with comparator board (clean-room approximation): AO falls\n// from VCC (dry) to 0.3·VCC (saturated) as live param moisture goes 0 → 100 %; DO (LM393\n// with pull-up) is low while moisture ≥ threshold (the board's trimmer). Polled every 20 ms.\nfn init() {\n    this.update();\n}\n\nfn update() {\n    let v = read(\"VCC\") - read(\"GND\");\n    let m = param(\"moisture\");\n    let f = if m < 0.0 { 0.0 } else if m > 100.0 { 1.0 } else { m / 100.0 };\n    drive(\"AO\", read(\"GND\") + v * (1.0 - 0.7 * f));\n    drive(\"DO\", if m >= param(\"threshold\") { read(\"GND\") } else { read(\"VCC\") });\n    timer(20.0);\n}\n\nfn on_timer() {\n    this.update();\n}\n"
+    }
+  },
+  {
+    "schema": 1,
+    "id": "core/water-level-sensor",
+    "name": "Water level sensor (exposed traces, analog)",
+    "version": "1.0.0",
+    "category": [
+      "input",
+      "sensor",
+      "water"
+    ],
+    "visual": {
+      "layout": "water"
+    },
+    "pins": [
+      {
+        "id": "S",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "+",
+        "electrical": {
+          "kind": "power"
+        }
+      },
+      {
+        "id": "-",
+        "electrical": {
+          "kind": "ground"
+        }
+      }
+    ],
+    "model": {
+      "kind": "script",
+      "id": "script",
+      "params": {
+        "level_mm": 0.0,
+        "vih": 2.0,
+        "vil": 0.8,
+        "r_out": 1000.0
+      },
+      "source": "// Water-level sensor with exposed traces (clean-room approximation): S rises from 0 to\n// 0.7·supply as live param level_mm goes from dry to the top of the 40 mm sensing area.\n// Polled every 20 ms.\nfn init() {\n    this.update();\n}\n\nfn update() {\n    let v = read(\"+\") - read(\"-\");\n    let l = param(\"level_mm\");\n    let f = if l < 0.0 { 0.0 } else if l > 40.0 { 1.0 } else { l / 40.0 };\n    drive(\"S\", read(\"-\") + v * 0.7 * f);\n    timer(20.0);\n}\n\nfn on_timer() {\n    this.update();\n}\n"
+    }
+  },
+  {
+    "schema": 1,
+    "id": "core/ldr-5539",
+    "name": "Photoresistor GL5539",
+    "version": "1.0.0",
+    "category": [
+      "input",
+      "sensor",
+      "light"
+    ],
+    "pins": [
+      {
+        "id": "1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "2",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "ldr",
+      "params": {
+        "r10": 75000,
+        "gamma": 0.8,
+        "r_dark": 5000000.0,
+        "lux": 100
+      }
+    },
+    "visual": {
+      "layout": "ldr"
+    },
+    "mpn": [
+      "GL5539"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/ntc-5k-3950",
+    "name": "NTC thermistor 5 kΩ, B 3950",
+    "version": "1.0.0",
+    "category": [
+      "input",
+      "sensor",
+      "temperature"
+    ],
+    "pins": [
+      {
+        "id": "1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "2",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "ntc",
+      "params": {
+        "r25": 5000,
+        "beta": 3950,
+        "temp_c": 25
+      }
+    },
+    "visual": {
+      "layout": "ntc"
+    }
   }
 ]

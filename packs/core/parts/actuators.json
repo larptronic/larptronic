@@ -469,5 +469,116 @@
     "mpn": [
       "MG996R"
     ]
+  },
+  {
+    "schema": 1,
+    "id": "core/buzzer-active-5v",
+    "name": "Active buzzer 5 V (built-in oscillator, ~2.3 kHz)",
+    "version": "1.0.0",
+    "category": [
+      "output",
+      "sound"
+    ],
+    "pins": [
+      {
+        "id": "+",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "-",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "buzzer_active",
+      "params": {
+        "r_load": 167.0,
+        "hz": 2300.0,
+        "v_min": 3.0
+      }
+    },
+    "visual": {
+      "layout": "buzzer"
+    }
+  },
+  {
+    "schema": 1,
+    "id": "core/dc-motor-130",
+    "name": "DC motor, 130 size, 3–6 V (no gearbox)",
+    "version": "1.0.0",
+    "category": [
+      "output",
+      "actuator",
+      "motor"
+    ],
+    "pins": [
+      {
+        "id": "1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "2",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "dc_motor",
+      "params": {
+        "r": 1.5,
+        "k": 0.003,
+        "friction": 1e-07,
+        "gear": 1,
+        "load_nm": 0
+      }
+    },
+    "visual": {
+      "layout": "motor"
+    }
+  },
+  {
+    "schema": 1,
+    "id": "core/buzzer-active-3v",
+    "name": "Active buzzer 3 V (built-in oscillator, ~2.7 kHz)",
+    "version": "1.0.0",
+    "category": [
+      "output",
+      "sound"
+    ],
+    "pins": [
+      {
+        "id": "+",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "-",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "buzzer_active",
+      "params": {
+        "r_load": 120.0,
+        "hz": 2700.0,
+        "v_min": 2.0
+      }
+    },
+    "visual": {
+      "layout": "buzzer"
+    }
   }
 ]

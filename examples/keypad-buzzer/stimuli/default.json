@@ -1,0 +1,86 @@
+[
+  {
+    "t_ms": 100,
+    "part": "kp",
+    "action": "set",
+    "key": "key",
+    "value": 1
+  },
+  {
+    "t_ms": 150,
+    "part": "kp",
+    "action": "set",
+    "key": "key",
+    "value": 0
+  },
+  {
+    "t_ms": 250,
+    "part": "kp",
+    "action": "set",
+    "key": "key",
+    "value": 9
+  },
+  {
+    "t_ms": 300,
+    "part": "kp",
+    "action": "set",
+    "key": "key",
+    "value": 0
+  },
+  {
+    "t_ms": 400,
+    "part": "kp",
+    "action": "set",
+    "key": "key",
+    "value": 16
+  },
+  {
+    "t_ms": 450,
+    "part": "kp",
+    "action": "set",
+    "key": "key",
+    "value": 0
+  },
+  {
+    "t_ms": 550,
+    "part": "kp",
+    "action": "set",
+    "key": "key",
+    "value": 15
+  },
+  {
+    "t_ms": 600,
+    "part": "kp",
+    "action": "set",
+    "key": "key",
+    "value": 0
+  },
+  {
+    "t_ms": 800,
+    "part": "kp",
+    "action": "set",
+    "key": "key",
+    "value": 2
+  },
+  {
+    "t_ms": 850,
+    "part": "kp",
+    "action": "set",
+    "key": "key",
+    "value": 0
+  },
+  {
+    "t_ms": 900,
+    "part": "kp",
+    "action": "set",
+    "key": "key",
+    "value": 15
+  },
+  {
+    "t_ms": 950,
+    "part": "kp",
+    "action": "set",
+    "key": "key",
+    "value": 0
+  }
+]
