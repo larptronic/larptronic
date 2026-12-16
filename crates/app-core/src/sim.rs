@@ -11,7 +11,7 @@ use crate::actuators::{Actuator, Edges, ServoMotion, ServoSpec, l298n_channel};
 use crate::i2c::{self, Chip, Display};
 use crate::parts::{self, BoardModel};
 use crate::project::Project;
-use crate::spi::{self, Max7219};
+use crate::spi::{self, SpiChip};
 use circuit_solver::{Circuit, Element, Node, Solution, VT};
 use libm::{exp, log, pow};
 use mcu_accurate::Avr;
@@ -356,7 +356,7 @@ pub struct Simulator {
     /// I2C peripherals: part index and state.
     chips: Vec<(usize, Chip)>,
     /// SPI devices: part, state, CS level last seen.
-    spi_chips: Vec<(usize, Max7219, bool)>,
+    spi_chips: Vec<(usize, SpiChip, bool)>,
     servos: Vec<Servo>,
     /// Passive buzzers and the firmware pins on their `+` net.
     buzzers: Vec<(usize, Vec<(usize, usize)>)>,
@@ -538,7 +538,7 @@ impl Simulator {
                 .collect(),
             spi_chips: (project.parts.iter().enumerate())
                 .filter(|(_, p)| spi::MODELS.contains(&parts::model(&p.kind)))
-                .map(|(i, _)| (i, Max7219::default(), true))
+                .map(|(i, p)| (i, SpiChip::new(parts::model(&p.kind)), true))
                 .collect(),
             project,
         })
@@ -686,9 +686,9 @@ impl Simulator {
                     let powered = self.powered(*part);
                     Some((self.project.parts[*part].id.clone(), chip.display(powered)?))
                 })
-                .chain(self.spi_chips.iter().map(|(part, chip, _)| {
+                .chain(self.spi_chips.iter().filter_map(|(part, chip, _)| {
                     let powered = self.powered(*part);
-                    (self.project.parts[*part].id.clone(), chip.display(powered))
+                    Some((self.project.parts[*part].id.clone(), chip.display(powered)?))
                 }))
                 .collect(),
             actuators: self.actuators(),
@@ -1692,26 +1692,34 @@ impl Simulator {
             Request::SpiTransfer {
                 sck,
                 mosi,
-                miso: _,
+                miso,
                 byte,
             } if pin_ok(sck) && pin_ok(mosi) => {
                 self.trace.record(t, 22, &[i as u8, sck, mosi, byte]);
                 self.watch_spi_cs(); // a CS change at this instant comes first
-                let (clk, din) = (
-                    self.boards[i].nodes[sck as usize],
-                    self.boards[i].nodes[mosi as usize],
-                );
+                let node = |p: u8| self.boards[i].nodes[p as usize];
+                let (clk, din) = (node(sck), node(mosi));
+                let miso = pin_ok(miso).then(|| node(miso));
+                self.ensure_solved();
+                let s = self.solved.as_ref().expect("solved").on.clone();
+                // Open-drain-like bus: what no device drives reads 1.
+                // shortcut: DOUT is not an element of the circuit; the board reads it directly.
+                let mut answer = 0xff;
                 for k in 0..self.spi_chips.len() {
                     let part = self.spi_chips[k].0;
-                    let id = &self.project.parts[part].id;
-                    let wired = self.pin_node[&format!("{id}.CLK")] == clk
-                        && self.pin_node[&format!("{id}.DIN")] == din;
+                    let id = self.project.parts[part].id.clone();
+                    let pin = |p: &str| self.pin_node.get(&format!("{id}.{p}")).copied();
+                    let wired = pin("CLK") == Some(clk) && pin("DIN") == Some(din);
                     if wired && !self.spi_chips[k].2 && self.powered(part) {
-                        self.spi_chips[k].1.byte(byte);
+                        let gnd = s.v[pin("GND").expect("GND")];
+                        let volts = |p: &str| pin(p).map_or(0.0, |n| s.v[n] - gnd);
+                        let out = self.spi_chips[k].1.transfer(byte, volts);
+                        if miso.is_some() && pin("DOUT") == miso {
+                            answer &= out;
+                        }
                     }
                 }
-                // shortcut: no device drives MISO (the MAX7219 has none); add for SD cards etc.
-                Some(0xff)
+                Some(i32::from(answer))
             }
             Request::AttachInterrupt { pin, mode } if pin_ok(pin) => {
                 self.trace.record(t, 21, &[i as u8, pin, mode]);
@@ -1968,7 +1976,7 @@ impl Simulator {
         }
     }
 
-    /// SPI chip selects: a rising CS latches what the device shifted in.
+    /// SPI chip selects: a falling CS starts a frame, a rising one latches what was shifted in.
     fn watch_spi_cs(&mut self) {
         if self.spi_chips.is_empty() {
             return;
@@ -1989,7 +1997,9 @@ impl Simulator {
             };
             if high != was {
                 self.spi_chips[k].2 = high;
-                if high && self.powered(part) {
+                if !high {
+                    self.spi_chips[k].1.select();
+                } else if self.powered(part) {
                     self.spi_chips[k].1.latch();
                 }
             }

@@ -130,5 +130,131 @@
     "mpn": [
       "LM75A"
     ]
+  },
+  {
+    "schema": 1,
+    "id": "core/mcp3008",
+    "name": "8-channel 10-bit ADC (MCP3008, SPI)",
+    "version": "1.0.0",
+    "category": [
+      "input",
+      "sensor",
+      "adc"
+    ],
+    "visual": {
+      "layout": "mcp3008"
+    },
+    "pins": [
+      {
+        "id": "VCC",
+        "electrical": {
+          "kind": "power"
+        }
+      },
+      {
+        "id": "VREF",
+        "electrical": {
+          "kind": "power"
+        }
+      },
+      {
+        "id": "GND",
+        "electrical": {
+          "kind": "ground"
+        }
+      },
+      {
+        "id": "AGND",
+        "electrical": {
+          "kind": "ground"
+        }
+      },
+      {
+        "id": "CLK",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "DOUT",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "DIN",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "CS",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "CH0",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "CH1",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "CH2",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "CH3",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "CH4",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "CH5",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "CH6",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "CH7",
+        "electrical": {
+          "kind": "io"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "mcp3008",
+      "params": {
+        "vih": 2.0,
+        "vil": 0.8,
+        "r_load": 10000,
+        "v_min": 2.7,
+        "v_max": 5.5
+      }
+    },
+    "mpn": [
+      "MCP3008"
+    ]
   }
 ]

@@ -1,0 +1,25 @@
+{
+  "format": 1,
+  "name": "esp32-irq-adc",
+  "parts": [
+    { "id": "esp32", "kind": "esp32", "x": 0.0, "y": 0.0 },
+    { "id": "btn", "kind": "button", "x": 380.0, "y": 40.0 },
+    { "id": "adc", "kind": "core/mcp3008", "x": 380.0, "y": 180.0 },
+    { "id": "pot", "kind": "core/pot-10k", "params": { "pos": 0.5 }, "x": 560.0, "y": 240.0 }
+  ],
+  "wires": [
+    { "id": "w1", "a": "esp32.D4", "b": "btn.1" },
+    { "id": "w2", "a": "btn.2", "b": "esp32.GND" },
+    { "id": "w3", "a": "adc.VCC", "b": "esp32.3V3" },
+    { "id": "w4", "a": "adc.VREF", "b": "esp32.3V3" },
+    { "id": "w5", "a": "adc.GND", "b": "esp32.GND" },
+    { "id": "w6", "a": "adc.AGND", "b": "esp32.GND" },
+    { "id": "w7", "a": "adc.CLK", "b": "esp32.D18" },
+    { "id": "w8", "a": "adc.DOUT", "b": "esp32.D19" },
+    { "id": "w9", "a": "adc.DIN", "b": "esp32.D23" },
+    { "id": "w10", "a": "adc.CS", "b": "esp32.D5" },
+    { "id": "w11", "a": "pot.1", "b": "esp32.GND" },
+    { "id": "w12", "a": "pot.2", "b": "esp32.3V3" },
+    { "id": "w13", "a": "pot.W", "b": "adc.CH0" }
+  ]
+}

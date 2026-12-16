@@ -955,9 +955,19 @@ Deviations:
 - Examples `interrupts` (button on D2 counted by a FALLING handler during `delay()`) and `spi-matrix` (scrolling heart): same serial and displays in fast and accurate mode; acceptance, determinism and e2e suites. An ESP32 test drives the bus from MicroPython (a 3.3 V CS never reaches the MAX7219's VIH, so it stays blank).
 
 Deviations:
-- Fast-mode interrupt latency: at most one fuel slice (2.5 ms on the Uno) while the sketch computes; immediate inside `delay()`. LOW mode is taken as FALLING. Edges of PWM signals do not trigger interrupts. MicroPython has no `Pin.irq` yet.
-- SPI devices see mode 0 only; data mode and clock are stored, not modelled; nothing drives MISO yet (reads give 0xff); fast mode (C++) charges no bus time. MAX7219: one module (no daisy chain), no code-B decoding, intensity not reported, fixed supply load.
+- Fast-mode interrupt latency: at most one fuel slice (2.5 ms on the Uno) while the sketch computes; immediate inside `delay()`. LOW mode is taken as FALLING. Edges of PWM signals do not trigger interrupts. MicroPython `Pin.irq`: see below.
+- SPI devices see mode 0 only; data mode and clock are stored, not modelled; fast mode (C++) charges no bus time. MAX7219: one module (no daisy chain), no code-B decoding, intensity not reported, fixed supply load.
 - Accurate core: SPI controller only, SCK/MOSI edges are not shown on the pins, any SPDR access clears SPIF.
+
+**MicroPython soft IRQs, board timers, MCP3008** done:
+- Fast-mode board timers: host import `timer_set(id, period_us, periodic, f)` (period ≤ 0 stops it). A due timer queues `f` like a pin interrupt; a timer deadline also ends the time slice of a `delay()`, so it fires on time there. `irq_wake()` from a handler cuts the paused main call's `delay()` short.
+- MicroPython (scheduler on): `Pin.irq(handler, trigger=Pin.IRQ_FALLING|Pin.IRQ_RISING)` and `machine.Timer(0–3, mode=ONE_SHOT|PERIODIC, period=ms | freq=Hz, callback)` / `deinit()`. The firmware's `lt_isr(slot)` only calls `mp_sched_schedule` and `irq_wake`; the callback runs in the main call at the next bytecode check or inside `time.sleep*`, which loops until its end time. Handlers are GC roots (`MP_REGISTER_ROOT_POINTER`); the scheduler's atomic sections mask board interrupts.
+- SPI MISO: each selected device wired on CLK/DIN shifts the byte and returns what it drives; the board reads the AND of the devices whose DOUT is on its MISO net (1 where none drives). A CS falling edge starts a frame. Model `mcp3008` (start bit, single-ended or differential channel, null bit, B9–B0; code = round(1024·Vin/VREF), clamped), part `core/mcp3008` (core pack 1.10.0, 48 parts).
+- Examples `spi-adc` (Uno: pot on CH0 → serial and an 8-row bar on the MAX7219 sharing the bus; same output in both modes) and `esp32-irq-adc` (MicroPython: button counted by `Pin.irq`, `Timer` sampling the MCP3008 at 3.3 V).
+
+Deviations:
+- MicroPython callbacks are soft IRQs only (`hard=True` is ignored): they wait for the next bytecode check, never run inside a C call such as `espnow.recv`'s polling, and at most 4 can be pending. `Pin.irq` returns None (no irq object).
+- MCP3008: DOUT is read by the board, not solved as a circuit element; analog inputs load nothing and are sampled at once; after B0 DOUT drives nothing (no LSB-first repeat); CS thresholds fixed (VIH 2.0 V).
 
 Not started in M0: toolchain download on demand (desktop uses the system clang).
 
