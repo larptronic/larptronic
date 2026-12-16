@@ -31,6 +31,12 @@
       "kind": "core/servo-sg90",
       "x": 560,
       "y": 0
+    },
+    {
+      "id": "bat",
+      "kind": "core/battery-4xaa",
+      "x": 720,
+      "y": -60
     }
   ],
   "wires": [
@@ -67,12 +73,12 @@
     {
       "id": "w7",
       "a": "s1.GND",
-      "b": "uno.GND"
+      "b": "bat.-"
     },
     {
       "id": "w8",
       "a": "s1.VCC",
-      "b": "uno.5V"
+      "b": "bat.+"
     },
     {
       "id": "w9",
@@ -82,17 +88,22 @@
     {
       "id": "w10",
       "a": "s2.GND",
-      "b": "uno.GND"
+      "b": "bat.-"
     },
     {
       "id": "w11",
       "a": "s2.VCC",
-      "b": "uno.5V"
+      "b": "bat.+"
     },
     {
       "id": "w12",
       "a": "s2.SIG",
       "b": "uno.D10"
+    },
+    {
+      "id": "wg",
+      "a": "bat.-",
+      "b": "uno.GND"
     }
   ],
   "mech": {

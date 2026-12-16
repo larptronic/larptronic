@@ -305,7 +305,17 @@ struct MechSim {
     /// Time of the next physics step.
     next: SimTime,
     steps: u64,
+    /// Per servo: its joints' torque as a fraction of the rated one, in `LOAD_STEPS` steps.
+    load: Vec<u8>,
+    /// Per servo: milliseconds it has pushed at full torque after its own slew ended.
+    held_ms: Vec<u32>,
 }
+
+/// Servo load resolution: each step re-solves the circuit once (cached by state).
+/// shortcut: 1/8 of the stall current per step (~80 mA for an SG90); finer if a rail check needs it.
+const LOAD_STEPS: u8 = 8;
+/// Full torque this long after the servo's slew ended means the bench load holds it.
+const STALL_MS: u32 = 200;
 
 /// A user component instance running its Rhai behavior (§8.3).
 #[derive(Clone)]
@@ -401,7 +411,7 @@ pub struct Simulator {
     serial: BTreeMap<String, Vec<u8>>,
     solved: Option<Solved>,
     /// Solved circuits by pin-drive state: firmware toggling pins revisits a few states.
-    cache: BTreeMap<Vec<Drive>, Solved>,
+    cache: BTreeMap<(Vec<Drive>, Vec<u8>), Solved>,
     /// Battery part index → (charge in A·s, energy in J) drawn so far.
     drawn: BTreeMap<usize, (f64, f64)>,
     diagnostics: Vec<Diagnostic>,
@@ -604,6 +614,8 @@ impl Simulator {
                     drives,
                     next: 0,
                     steps: 0,
+                    load: vec![0; servos.len()],
+                    held_ms: vec![0; servos.len()],
                 })
             }
         };
@@ -973,6 +985,16 @@ impl Simulator {
     /// Moves virtual time to `t`, integrating battery charge and energy over the elapsed
     /// interval: currents are constant between solves, so this is exact for our event model.
     fn advance(&mut self, t: SimTime) {
+        // The bench changes servo currents every millisecond: integrate between its steps.
+        while let Some(next) = (self.mech.as_ref()).map(|m| m.next).filter(|&n| n <= t) {
+            self.integrate_batteries(next);
+            self.step_mech();
+        }
+        self.integrate_batteries(t);
+    }
+
+    /// Moves virtual time to `t`, integrating battery charge and energy at the present currents.
+    fn integrate_batteries(&mut self, t: SimTime) {
         let batteries: Vec<usize> = (0..self.project.parts.len())
             .filter(|&i| parts::model(&self.project.parts[i].kind) == "battery")
             .collect();
@@ -986,22 +1008,18 @@ impl Simulator {
                 e.1 += p * dt;
             }
         }
-        self.step_mech(t);
         self.now = self.now.max(t);
     }
 
-    /// Steps the 3D bench up to `t`: each joint's servo drives it towards the servo's (slewing)
-    /// angle with its rated torque while powered and receiving pulses, limp otherwise. Poses go to the trace every
-    /// 10 ms, so native and wasm runs are compared on them.
-    /// shortcut: one-way coupling, the joint's load does not reach the servo's current or stall
-    /// check; feed the motor torque back when the circuit models servo current under load.
-    fn step_mech(&mut self, t: SimTime) {
-        if self.mech.as_ref().is_none_or(|m| m.next > t) {
-            return;
-        }
+    /// One millisecond step of the 3D bench, at `self.now`: each joint's servo drives it
+    /// towards the servo's (slewing) angle with its rated torque while powered and receiving
+    /// pulses, limp otherwise. The torque each joint needs comes back as servo current (through
+    /// the circuit, so a sagging rail weakens the servo) and, held at full torque, as a stall.
+    /// Poses go to the trace every 10 ms, so native and wasm runs are compared on them.
+    fn step_mech(&mut self) {
+        let us = |ps: SimTime| ps as f64 / PS_PER_US as f64;
         self.ensure_solved();
         let s = &self.solved.as_ref().expect("solved").on;
-        let us = |ps: SimTime| ps as f64 / PS_PER_US as f64;
         let servos: Vec<(f64, f64)> = (self.servos.iter())
             .map(|sv| {
                 let powered = self.supply_v(sv.part, s) >= self.param(sv.part, "v_min");
@@ -1018,27 +1036,72 @@ impl Simulator {
             })
             .collect();
         let (m, trace) = (self.mech.as_mut().expect("mech"), &mut self.trace);
-        while m.next <= t {
-            for (j, d) in m.drives.iter().enumerate() {
-                if let Some((k, zero)) = *d {
-                    let a = self.servos[k].motion.angle(m.next, servos[k].1);
-                    m.world
-                        .drive(j, (a - zero).to_radians() as f32, servos[k].0 as f32);
+        let now = m.next;
+        for (j, d) in m.drives.iter().enumerate() {
+            if let Some((k, zero)) = *d {
+                let a = self.servos[k].motion.angle(now, servos[k].1);
+                m.world
+                    .drive(j, (a - zero).to_radians() as f32, servos[k].0 as f32);
+            }
+        }
+        m.world.step();
+        m.steps += 1;
+        if m.steps % 10 == 0 {
+            let mut rec = vec![];
+            for b in 0..m.world.len() {
+                let p = m.world.pose(b);
+                for x in p.pos.into_iter().chain(p.quat) {
+                    rec.extend_from_slice(&x.to_le_bytes());
                 }
             }
-            m.world.step();
-            m.steps += 1;
-            if m.steps % 10 == 0 {
-                let mut rec = vec![];
-                for b in 0..m.world.len() {
-                    let p = m.world.pose(b);
-                    for x in p.pos.into_iter().chain(p.quat) {
-                        rec.extend_from_slice(&x.to_le_bytes());
-                    }
-                }
-                trace.record(m.next, 24, &rec);
+            trace.record(now, 24, &rec);
+        }
+        m.next += PS_PER_MS;
+        let mut load = vec![0u8; self.servos.len()];
+        for (j, d) in m.drives.iter().enumerate() {
+            if let Some((k, _)) = *d
+                && servos[k].0 > 0.0
+            {
+                let f = (f64::from(m.world.torque(j)) / servos[k].0).min(1.0);
+                load[k] = load[k].max((f * f64::from(LOAD_STEPS)).round() as u8);
             }
-            m.next += PS_PER_MS;
+        }
+        let mut stalled = vec![];
+        for (k, sv) in self.servos.iter().enumerate() {
+            let slewing = sv.motion.angle(now, servos[k].1) != sv.motion.target;
+            let held = &mut m.held_ms[k];
+            *held = if load[k] == LOAD_STEPS && !slewing {
+                *held + 1
+            } else {
+                0
+            };
+            if *held == STALL_MS {
+                let j = m.drives.iter().position(|d| d.is_some_and(|(s, _)| s == k));
+                let at = j.map_or(0.0, |j| {
+                    f64::from(m.world.angle(j)).to_degrees() + m.drives[j].expect("drive").1
+                });
+                stalled.push((k, at, sv.motion.target));
+            }
+        }
+        for (k, at, target) in stalled {
+            let part = self.servos[k].part;
+            let id = self.project.parts[part].id.clone();
+            let v = self.supply_v(part, &self.solved.as_ref().expect("solved").on);
+            self.diag(
+                "SERVO_STALLED",
+                Severity::Warning,
+                &id,
+                format!(
+                    "the bench load needs more than its {:.3} N·m: held at {at:.0}° instead of {target:.0}°, drawing {:.0} mA",
+                    self.param(part, "torque_nm"),
+                    v / self.param(part, "r_stall").max(1e-3) * 1e3
+                ),
+            );
+        }
+        if self.mech.as_ref().is_some_and(|m| m.load != load) {
+            self.stash_solved();
+            self.mech.as_mut().expect("mech").load = load;
+            self.solved = self.cache.remove(&self.drive_key());
         }
     }
 
@@ -2118,13 +2181,7 @@ impl Simulator {
                 }
                 _ => {}
             }
-            const CACHE_MAX: usize = 64; // PWM duty changes can produce many states
-            if let Some(solved) = self.solved.take() {
-                if self.cache.len() >= CACHE_MAX {
-                    self.cache.clear();
-                }
-                self.cache.insert(self.drive_key(), solved);
-            }
+            self.stash_solved();
             self.boards[board].drives[pin as usize] = d;
             self.solved = self.cache.remove(&self.drive_key());
             self.ensure_solved();
@@ -2229,8 +2286,17 @@ impl Simulator {
             };
             let m = self.servos[k].motion;
             if target != m.target && self.powered(part) && !self.servo_stalled(part) {
+                // A servo on the bench starts from where its joint is, not where it was told.
+                let from = self.mech.as_ref().and_then(|ms| {
+                    let j = ms
+                        .drives
+                        .iter()
+                        .position(|d| d.is_some_and(|(s, _)| s == k))?;
+                    let zero = ms.drives[j].expect("drive").1;
+                    Some(f64::from(ms.world.angle(j)).to_degrees() + zero)
+                });
                 self.servos[k].motion = ServoMotion {
-                    from: m.angle(self.now, spec.deg_per_s),
+                    from: from.unwrap_or_else(|| m.angle(self.now, spec.deg_per_s)),
                     t0: self.now,
                     target,
                 };
@@ -2238,11 +2304,25 @@ impl Simulator {
         }
     }
 
-    fn drive_key(&self) -> Vec<Drive> {
-        self.boards
-            .iter()
+    /// Keeps the present solution for when the pin drives and servo loads come back.
+    fn stash_solved(&mut self) {
+        const CACHE_MAX: usize = 64; // PWM duty changes can produce many states
+        if let Some(solved) = self.solved.take() {
+            if self.cache.len() >= CACHE_MAX {
+                self.cache.clear();
+            }
+            self.cache.insert(self.drive_key(), solved);
+        }
+    }
+
+    fn drive_key(&self) -> (Vec<Drive>, Vec<u8>) {
+        let drives = (self.boards.iter())
             .flat_map(|b| b.drives.iter().copied())
-            .collect()
+            .collect();
+        (
+            drives,
+            self.mech.as_ref().map_or(vec![], |m| m.load.clone()),
+        )
     }
 
     fn pin_name(&self, board: usize, pin: usize) -> String {
@@ -2440,19 +2520,20 @@ impl Simulator {
             let id = part.id.as_str();
             match parts::model(&part.kind) {
                 "servo" => {
-                    // Electronics and motor as one load; a stalled servo draws its stall current.
-                    let r = self.param(
-                        idx,
-                        if self.servo_stalled(idx) {
-                            "r_stall"
-                        } else {
-                            "r_load"
-                        },
-                    );
+                    // Electronics and motor as one load: idle current plus a share of the stall
+                    // current proportional to the torque (static `load_nm` or the 3D bench).
+                    let f = if self.servo_stalled(idx) {
+                        1.0
+                    } else {
+                        let k = self.servos.iter().position(|s| s.part == idx);
+                        let q = (k.zip(self.mech.as_ref())).map_or(0, |(k, m)| m.load[k]);
+                        f64::from(q) / f64::from(LOAD_STEPS)
+                    };
+                    let g = |key| 1.0 / self.param(idx, key).max(1e-3);
                     let el = Element::Resistor {
                         a: node(id, "VCC"),
                         b: node(id, "GND"),
-                        r: r.max(1e-3),
+                        r: 1.0 / (g("r_load") + f * (g("r_stall") - g("r_load"))),
                     };
                     push(&mut c, el, idx, Role::Body);
                 }

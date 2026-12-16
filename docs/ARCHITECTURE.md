@@ -1035,8 +1035,10 @@ Deviations:
 - Web: "Circuit | 3D bench" switch when the project has a `mech` section; three.js perspective view with orbit controls, rendered on demand, bodies at the reported poses, joint angles in the overlay.
 - Example `servo-arm` (two pots → two SG90 servos → shoulder/elbow of a two-link arm): pose acceptance in both modes, non-servo binding refused, determinism, e2e. Core wasm 0.8 → 1.4 MB brotli.
 
+**Two-way coupling** (follow-up): the torque each servo-driven joint's motor applies (Rapier's motor impulse ÷ substep) comes back to the circuit. The servo's load conductance goes from idle (`r_load`) to stall (`r_stall`) in proportion to |τ| / `torque_nm`, quantized in 8 steps, so `I = I_idle + k·|τ|` and solved states stay cacheable (cache key = pin drives + servo loads). A sagging supply then weakens or unpowers the servo through the existing `v_min` check. Full torque held for 200 ms after the servo's own slew ended raises `SERVO_STALLED` with the held and commanded angles. A new command slews from the joint's measured angle. Battery charge is integrated between bench steps, since currents now change every millisecond. `servo-arm` powers its servos from a 4×AA pack with a common ground; from the Uno's 5 V rail, two slewing SG90s raise `RAIL_OVERLOAD` (577 mA). A 0.5 kg forearm stalls the shoulder at ~700 mA and overloads the pack.
+
 Deviations:
-- One-way coupling: the joint's load does not reach the servo model (no current draw under load, no stall warning from the bench); a servo's angle is where it was commanded, not where the arm is (the slew starts from the servo's last commanded angle, not the arm's measured one).
+- The servo's internal angle is the commanded slew, not the arm's: a back-driven servo does not fight back from a pot reading, and the current is static resistive (no back-EMF, no speed limit under load beyond the PD loop).
 - No meshes, CAD bodies, initial rotations, other joint kinds, gears, collisions checks or URDF yet; contacts between non-jointed bodies are simulated but not reported.
 
 Not started in M0: toolchain download on demand (desktop uses the system clang).
