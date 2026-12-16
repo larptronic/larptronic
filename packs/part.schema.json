@@ -36,6 +36,13 @@
           "maxItems": 2,
           "minItems": 2
         },
+        "defines": {
+          "description": "Preprocessor symbols for sketch builds: the board variant (pin numbers, extra UARTs).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "firmware": {
           "$ref": "#/$defs/FirmwareKind"
         },
@@ -58,6 +65,14 @@
         "i_rail_short": {
           "description": "Rail current treated as a short circuit (A).",
           "type": "number",
+          "format": "double"
+        },
+        "i_vcc_max": {
+          "description": "Total GPIO current through the MCU's supply or ground pins (A), sourced or sunk.",
+          "type": [
+            "number",
+            "null"
+          ],
           "format": "double"
         },
         "led": {

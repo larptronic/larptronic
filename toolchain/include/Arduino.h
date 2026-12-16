@@ -35,12 +35,35 @@ size_t strlen(const char* s);
 #define OUTPUT 1
 #define INPUT_PULLUP 2
 #define LED_BUILTIN 13
+#ifdef ARDUINO_AVR_MEGA2560
+// Mega 2560 variant: D0–D53, then A0–A15.
+#define A0 54
+#define A1 55
+#define A2 56
+#define A3 57
+#define A4 58
+#define A5 59
+#define A6 60
+#define A7 61
+#define A8 62
+#define A9 63
+#define A10 64
+#define A11 65
+#define A12 66
+#define A13 67
+#define A14 68
+#define A15 69
+#else
+// UNO/Nano: D0–D13, then A0–A5; A6/A7 exist on the Nano only (analog input only).
 #define A0 14
 #define A1 15
 #define A2 16
 #define A3 17
 #define A4 18
 #define A5 19
+#define A6 20
+#define A7 21
+#endif
 #define DEC 10
 #define HEX 16
 #define BIN 2
@@ -100,3 +123,6 @@ class HardwareSerial {
   template <class T> size_t println(T v, int fmt) { size_t n = print(v, fmt); return n + println(); }
 };
 extern HardwareSerial Serial;
+#ifdef ARDUINO_AVR_MEGA2560
+extern HardwareSerial Serial1, Serial2, Serial3;
+#endif

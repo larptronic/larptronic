@@ -1,0 +1,25 @@
+{
+  "format": 1,
+  "name": "nano-mega-uart",
+  "parts": [
+    { "id": "nano", "kind": "nano", "x": 0.0, "y": 0.0 },
+    { "id": "mega", "kind": "mega", "x": 0.0, "y": 170.0 },
+    { "id": "pot1", "kind": "pot", "params": { "pos": 0.25 }, "x": 340.0, "y": 20.0 },
+    { "id": "pot2", "kind": "pot", "params": { "pos": 0.5 }, "x": 620.0, "y": 200.0 },
+    { "id": "r1", "kind": "resistor", "params": { "ohms": 220.0 }, "x": 620.0, "y": 330.0 },
+    { "id": "led1", "kind": "led", "x": 730.0, "y": 310.0 }
+  ],
+  "wires": [
+    { "id": "w1", "a": "pot1.1", "b": "nano.GND" },
+    { "id": "w2", "a": "pot1.2", "b": "nano.5V" },
+    { "id": "w3", "a": "pot1.W", "b": "nano.A7" },
+    { "id": "w4", "a": "nano.D1", "b": "mega.D19" },
+    { "id": "w5", "a": "nano.GND", "b": "mega.GND" },
+    { "id": "w6", "a": "pot2.1", "b": "mega.GND" },
+    { "id": "w7", "a": "pot2.2", "b": "mega.5V" },
+    { "id": "w8", "a": "pot2.W", "b": "mega.A8" },
+    { "id": "w9", "a": "mega.D44", "b": "r1.1" },
+    { "id": "w10", "a": "r1.2", "b": "led1.A" },
+    { "id": "w11", "a": "led1.K", "b": "mega.GND" }
+  ]
+}

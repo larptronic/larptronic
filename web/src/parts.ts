@@ -42,6 +42,50 @@ function pinDots(ctx: CanvasRenderingContext2D, pins: Record<string, [number, nu
   }
 }
 
+/** A pin header: names ('' leaves a gap) from `at` in steps of `step`; labels drawn at `label` offset. */
+type Header = { names: string[]; at: [number, number]; step: [number, number]; label: [number, number] };
+
+/** Board drawn as headers around a body, with the on-board LED (`<id>.L`) at `led`. */
+function headerBoard(w: number, h: number, color: string, title: string, led: [number, number], headers: Header[]): PartLayout {
+  const pins: Record<string, [number, number]> = {};
+  const labels: [string, number, number][] = [];
+  for (const { names, at, step, label } of headers)
+    names.forEach((n, i) => {
+      if (!n) return;
+      const [x, y] = [at[0] + i * step[0], at[1] + i * step[1]];
+      pins[n] = [x, y];
+      labels.push([n, x + label[0], y + label[1]]);
+    });
+  return {
+    w,
+    h,
+    pins,
+    leds: [{ key: (p) => `${p.id}.L`, at: led, r: 7, color: '#ffb02e' }],
+    draw(ctx, part) {
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+      for (const { names, at, step } of headers) {
+        const [ex, ey] = [at[0] + (names.length - 1) * step[0], at[1] + (names.length - 1) * step[1]];
+        ctx.fillRect(Math.min(at[0], ex) - 9, Math.min(at[1], ey) - 9, Math.abs(ex - at[0]) + 18, Math.abs(ey - at[1]) + 18);
+      }
+      ctx.fillStyle = '#e8f1f5';
+      ctx.font = '7px sans-serif';
+      ctx.textAlign = 'center';
+      for (const [n, x, y] of labels) ctx.fillText(n, x, y);
+      ctx.font = 'bold 14px sans-serif';
+      ctx.fillText(`${part.id} · ${title}`, w / 2, h / 2 - 4);
+      ctx.font = '9px sans-serif';
+      ctx.fillText('L', led[0], led[1] + 18);
+      ctx.fillStyle = '#333';
+      ctx.fillRect(w / 2 - 22, h / 2 + 6, 44, 22); // MCU package
+      pinDots(ctx, pins);
+    },
+  };
+}
+
+const range = (prefix: string, from: number, to: number) => Array.from({ length: Math.abs(to - from) + 1 }, (_, i) => `${prefix}${from + (to > from ? i : -i)}`);
+
 export const LAYOUTS: Record<string, PartLayout> = {
   uno: {
     w: 320,
@@ -67,6 +111,18 @@ export const LAYOUTS: Record<string, PartLayout> = {
       pinDots(ctx, unoPins());
     },
   },
+  // Nano header order (RESET, AREF, VIN and the second GND are not modelled).
+  nano: headerBoard(280, 120, '#1f5f8b', 'Nano-compatible', [250, 50], [
+    { names: ['D1', 'D0', '', 'GND', ...range('D', 2, 12)], at: [28, 12], step: [16, 0], label: [0, 18] },
+    { names: ['D13', '3V3', '', ...range('A', 0, 7), '5V'], at: [28, 108], step: [16, 0], label: [0, -12] },
+  ]),
+  // Mega 2560: UNO-style headers plus D14–D21 and A8–A15, and the D22–D53 double header at the end.
+  mega: headerBoard(560, 300, '#1f6f8b', 'Mega 2560-compatible', [40, 60], [
+    { names: [...range('D', 13, 0), '', ...range('D', 14, 21)], at: [70, 12], step: [16, 0], label: [0, 18] },
+    { names: ['3V3', '5V', 'GND', '', ...range('A', 0, 15)], at: [70, 288], step: [16, 0], label: [0, -12] },
+    { names: range('D', 22, 52).filter((_, i) => i % 2 === 0), at: [490, 30], step: [0, 16], label: [-16, 3] },
+    { names: range('D', 23, 53).filter((_, i) => i % 2 === 0), at: [506, 30], step: [0, 16], label: [16, 3] },
+  ]),
   esp32: {
     w: 320,
     h: 140,

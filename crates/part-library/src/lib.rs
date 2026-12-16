@@ -168,6 +168,9 @@ pub struct Board {
     /// Pin current: recommended and absolute max (A).
     pub i_pin_warn: f64,
     pub i_pin_max: f64,
+    /// Total GPIO current through the MCU's supply or ground pins (A), sourced or sunk.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub i_vcc_max: Option<f64>,
     /// Rail current treated as a short circuit (A).
     pub i_rail_short: f64,
     pub rails: Vec<Rail>,
@@ -187,6 +190,9 @@ pub struct Board {
     /// 2.4 GHz radio for ESP-NOW.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub radio: bool,
+    /// Preprocessor symbols for sketch builds: the board variant (pin numbers, extra UARTs).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub defines: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -590,6 +596,19 @@ fn validate_board(d: &PartDef, b: &Board, err: &mut impl FnMut(String)) {
     }
     if b.i_pin_warn > b.i_pin_max {
         err("i_pin_warn exceeds i_pin_max".into());
+    }
+    if b.i_vcc_max.is_some_and(|v| !(v > 0.0 && v.is_finite())) {
+        err("i_vcc_max must be > 0".into());
+    }
+    // Each define becomes one `-D` compiler argument: plain C identifiers only.
+    let ident = |s: &str| {
+        s.chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+            && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    };
+    if let Some(d) = b.defines.iter().find(|d| !ident(d)) {
+        err(format!("define `{d}` is not a C identifier"));
     }
 }
 

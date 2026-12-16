@@ -803,11 +803,11 @@ M1a in progress. **Part library v1** done: crate `part-library` (schema v1 types
 - `RunReport` carries the operating point (connected nets with voltage, per-part current/power/`T_j`), supplies (board rails with rating; batteries with average current, charge, energy and life) and probe readings.
 - Probes are document entities (`project.probes`, voltmeter `a` relative to `b` or ground) with undoable `addProbe`/`removeProbe`; removing a part removes its probes.
 - Battery charge and energy are integrated over virtual time at every time advance (exact: currents are constant between solves); life = rated `capacity_mah` ÷ average current, checked within 10% of hand calculations (constant, switched and LED loads).
-- New rules: `RAIL_OVERLOAD` (rail current above its `i_max`: USB fuse, regulator), `TEMPERATURE_HIGH` (`T_j = 25 °C + P·rth_ja` above 80% of `tj_max`, from the part's new `thermal` section).
+- New rules: `RAIL_OVERLOAD` (rail current above its `i_max`: USB fuse, regulator), `TEMPERATURE_HIGH` (`T_j = T_a + P·rth_ja` above 80% of `tj_max`, from the part's new `thermal` section; `T_a` is the project ambient, 25 °C by default).
 - Without a board, the first battery's `-` is the ground reference.
 - Web: Analysis tab (probes, supplies, OP table, CSV export); `lt run` prints probes and supplies.
 
-Deviations: fixed 25 °C ambient; constant battery OCV, no cutoff voltage or Peukert, no user-selected averaging window; boards are ideal sources, so an MCU's own supply current is not drawn from a battery that powers it; probes are voltage-only (currents are in the OP table); example stimuli run in the CLI only.
+Deviations: constant battery OCV, no cutoff voltage or Peukert, no user-selected averaging window; boards are ideal sources, so an MCU's own supply current is not drawn from a battery that powers it; probes are voltage-only (currents are in the OP table); example stimuli run in the CLI only.
 
 **Multi-board UART + serial input** done:
 - Board data declares its UARTs (`board.uarts`: port, TX/RX firmware pins; Uno: 0 on D1/D0; ESP32: 0 on TX0/RX0, 2 on TX2/RX2). HAL imports `uart_begin/write/available/read(port, …)`; the old `serial_*` imports stay as port 0 for firmware built earlier. `Serial.begin` now starts UART 0 (TX idles high on its pin); MicroPython gets `machine.UART(id, baudrate=…)` with `write`, `any`, `read([n])`, `readline` (non-blocking, as with `timeout=0`).
@@ -853,7 +853,7 @@ Deviations: no `on_i2c`/`on_spi`/`on_uart`/`solve_stamp` hooks, no SVG/glTF visu
 
 Deviations:
 - Arduino sketches build for accurate mode with our own core (below), not arduino-cli: no Arduino libraries (Servo, Wire, …) yet.
-- Only the ATmega328P with the Uno pinout (Nano shares it; Mega needs its own table).
+- Only the ATmega328P (UNO and Nano pinouts); the Mega (ATmega2560) runs in fast mode only.
 - No SPI, TWI, analog comparator, watchdog reset, clock prescaler or external timer clocks: their registers only store values.
 - OCR double buffering and the one-tick compare-match delay are not modelled; the ADC reference is always AVcc; UART frames are 8N1 whatever UCSR0C says; EEPROM writes complete at once.
 - Timer outputs reach the circuit as a PWM duty, not as edges.
@@ -893,6 +893,22 @@ Deviations:
 - Projects with a fast-mode board (wasmi paused inside a host call, which cannot be copied) get no keyframes: every rewind replays from t = 0, which is slow for long runs.
 - Snapshots are not serialized (no `postcard`, no save to disk).
 - Keyframes are not thinned for long runs.
+
+**Nano and Mega boards, ambient temperature, MCU current total** done:
+- Core pack 1.6.0 (39 parts):
+  - `core/nano-compatible`: ATmega328P with the UNO pin numbers plus A6/A7 (pins 20/21, analog); fast and accurate mode;
+  - `core/mega2560-compatible`: ATmega2560, D0–D53 and A0–A15 (pins 54–69), `Serial1`–`Serial3` on D18/D19, D16/D17, D14/D15; fast mode only.
+- Boards have `defines`, the board variant's symbols, passed as `-D` to sketch builds. The Mega sets `ARDUINO_AVR_MEGA2560`: the fast-mode header then uses the Mega pin numbers and declares `Serial1`–`Serial3`. `lt run`, `lt build --board <kind>`, the desktop and the in-browser compiler pass them; validation allows C identifiers only.
+- Accurate mode: ADC6/ADC7 read pins 20/21 (Nano; the UNO reports `BAD_PIN`). A Mega with `accurate` on is refused before the build, and the inspector does not offer the flag.
+- Project `ambient_c` (25 °C when absent, −55…150 °C), set in the Analysis tab through the undoable `setAmbient` command. `T_j` in the OP table and `TEMPERATURE_HIGH` use it.
+- New rule `MCU_OVERCURRENT` (error): the GPIO current a board's pins source, or sink, together above its `i_vcc_max`. ATmega328P/2560: 200 mA per VCC/GND pin; ESP32: 1.1 A cumulative IO output.
+- Example `nano-mega-uart` (Nano pot on A7 → UART → Mega `Serial1`, PWM LED on D44, pot on A8) is in the acceptance, determinism and e2e suites. The in-browser compile e2e test builds its Mega sketch, so the defines reach the compiler worker.
+
+Deviations:
+- `TEMPERATURE_HIGH` and `RAIL_OVERLOAD` predate this step (electrical analysis); it adds the ambient setting and the MCU total.
+- Nano A6/A7 accept digital calls in the simulation; on the hardware they are analog inputs only.
+- The MCU total counts GPIO current only, not the chip's own supply current; the ATmega 100 mA per-port-group limits are not checked.
+- On-board regulators are ideal sources: no regulator dissipation or `T_j`, only the rail `i_max`.
 
 Not started in M0: toolchain download on demand (desktop uses the system clang).
 

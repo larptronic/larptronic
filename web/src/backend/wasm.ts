@@ -1,6 +1,6 @@
 import type { SimBackend } from './api';
 import type { FromWorker, ToWorker } from './protocol';
-import type { FromToolchain } from './toolchain.worker';
+import type { FromToolchain, ToToolchain } from './toolchain.worker';
 import type { Action, Command, Firmware, Project, RunReport } from './types';
 
 type Req = ToWorker extends infer T ? (T extends { id: number } ? Omit<T, 'id'> : never) : never;
@@ -72,7 +72,7 @@ export class WasmBackend implements SimBackend {
   setFirmware(board: string, firmware: Firmware) {
     this.worker.postMessage({ type: 'firmware', board, firmware } satisfies ToWorker);
   }
-  compile(source: string, accurate = false): Promise<Uint8Array> {
+  compile(source: string, accurate = false, defines: string[] = []): Promise<Uint8Array> {
     // shortcut: no avr-gcc in the browser; the desktop app builds HEX, the web runs prebuilt HEX.
     if (accurate) return Promise.reject(new Error('Accurate-mode builds need avr-gcc: use the desktop app, or load a .hex file.'));
     if (!this.toolchain) {
@@ -89,7 +89,7 @@ export class WasmBackend implements SimBackend {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       this.builds.set(id, { resolve, reject });
-      this.toolchain!.postMessage({ id, source });
+      this.toolchain!.postMessage({ id, source, defines } satisfies ToToolchain);
     });
   }
   onFrame(cb: (r: RunReport) => void) {

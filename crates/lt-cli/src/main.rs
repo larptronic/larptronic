@@ -1,6 +1,6 @@
 //! `lt`: headless workbench runner (CI, golden traces, future automation host).
 //!
-//!   lt build <sketch.ino> [-o out.wasm | -o out.hex (accurate mode, ATmega328P)]
+//!   lt build <sketch.ino> [-o out.wasm | -o out.hex (accurate mode, ATmega328P)] [--board mega]
 //!   lt run <project-dir> [--for 2s] [--stim file.json] [--json]
 //!   lt pack validate <pack-dir>
 //!   lt pack schema
@@ -17,7 +17,7 @@ fn main() -> ExitCode {
         Some("build") => build_cmd(&args[1..]),
         Some("run") => run_cmd(&args[1..]),
         Some("pack") => pack_cmd(&args[1..]),
-        _ => Err("usage:\n  lt build <sketch.ino> [-o out.wasm]\n  lt run <project-dir> [--for 2s] [--stim file.json] [--json]\n  lt pack validate <pack-dir>\n  lt pack schema".into()),
+        _ => Err("usage:\n  lt build <sketch.ino> [-o out.wasm] [--board mega]\n  lt run <project-dir> [--for 2s] [--stim file.json] [--json]\n  lt pack validate <pack-dir>\n  lt pack schema".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -70,7 +70,15 @@ fn build_cmd(args: &[String]) -> Result<(), String> {
     if out.extension().is_some_and(|e| e == "hex") {
         lt_cli::build_avr_sketch(&tc, src, &out)?;
     } else {
-        lt_cli::build_sketch(&tc, src, &out)?;
+        // The board variant (pin numbers, extra UARTs); UNO when not given.
+        let defines = match flag(args, "--board") {
+            Some(kind) => (app_core::parts::board(kind)
+                .ok_or(format!("unknown board `{kind}`"))?)
+            .defines
+            .clone(),
+            None => vec![],
+        };
+        lt_cli::build_sketch(&tc, src, &out, &defines)?;
     }
     println!("{}", out.display());
     Ok(())

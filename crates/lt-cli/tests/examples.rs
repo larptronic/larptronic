@@ -449,7 +449,7 @@ void loop() {
 /// Fast and accurate mode run the same sketch to the same output (millis() quantises to the
 /// 1.024 ms timer0 overflow on a real Uno, hence 999).
 #[test]
-fn uno_sketches_give_the_same_output_in_both_modes() {
+fn uno_and_nano_sketches_give_the_same_output_in_both_modes() {
     for example in [
         "blink",
         "button",
@@ -457,13 +457,14 @@ fn uno_sketches_give_the_same_output_in_both_modes() {
         "night-light",
         "user-component",
         "uno-esp32-uart",
+        "nano-mega-uart",
     ] {
         let dir = variant(example, "accurate", |d| {
             let p = d.join("project.json");
             let mut j: serde_json::Value =
                 serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
             for part in j["parts"].as_array_mut().unwrap() {
-                if part["kind"] == "uno" {
+                if part["kind"] == "uno" || part["kind"] == "nano" {
                     part["params"] = serde_json::json!({ "accurate": 1 });
                 }
             }
@@ -475,6 +476,43 @@ fn uno_sketches_give_the_same_output_in_both_modes() {
         assert_eq!(accurate["serial"].to_string(), want, "{example}");
         assert_eq!(accurate["leds_ma"], fast["leds_ma"], "{example}");
     }
+}
+
+#[test]
+fn nano_and_mega_talk_over_serial1() {
+    let r = run("nano-mega-uart", "1500ms");
+    let mega = r["serial"]["mega"].as_str().unwrap();
+    // The Nano's A7 pot, then the Mega's own A8 pot; the Nano's pot turned up at 1 s.
+    assert!(mega.starts_with("nano 256 A8 511\r\n"), "{mega}");
+    assert!(mega.ends_with("nano 818 A8 511\r\n"), "{mega}");
+    assert!(codes(&r).is_empty(), "{:?}", codes(&r));
+    // D44 PWM follows the reading (duty 64/255, then 204/255).
+    let dim = run("nano-mega-uart", "900ms")["leds_ma"]["led1"]
+        .as_f64()
+        .unwrap();
+    let bright = r["leds_ma"]["led1"].as_f64().unwrap();
+    assert!(dim > 1.0 && bright > 3.0 * dim, "{dim} {bright}");
+}
+
+#[test]
+fn mega_has_no_accurate_mode() {
+    let dir = variant("nano-mega-uart", "megaaccurate", |d| {
+        edit_file(
+            &d.join("project.json"),
+            r#""kind": "mega","#,
+            r#""kind": "mega", "params": { "accurate": 1 },"#,
+        );
+    });
+    let out = Command::new(env!("CARGO_BIN_EXE_lt"))
+        .args(["run", dir.to_str().unwrap(), "--for", "10ms"])
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success()
+            && err.contains("mega: accurate mode supports ATmega328P boards only"),
+        "{err}"
+    );
 }
 
 #[test]

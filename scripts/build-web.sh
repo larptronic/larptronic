@@ -25,7 +25,8 @@ for dir in examples/*/; do
     [ -e "$sketch" ] || continue
     board=$(basename "$(dirname "$sketch")")
     cp "$sketch" "$out/$name/$board.ino"
-    target/release/lt build "$sketch" -o "$out/$name/$board.wasm" >/dev/null
+    kind=$(node -p "require('./${dir}project.json').parts.find((p) => p.id === '$board').kind")
+    target/release/lt build "$sketch" --board "$kind" -o "$out/$name/$board.wasm" >/dev/null
   done
   names+=("\"$name\"")
 done

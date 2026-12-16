@@ -2,6 +2,7 @@
 #include <Arduino.h>
 
 HardwareSerial Serial(0);
+HardwareSerial Serial1(1), Serial2(2), Serial3(3); // Mega only; declared by its variant
 
 extern "C" {
 void* memcpy(void* d, const void* s, size_t n) {

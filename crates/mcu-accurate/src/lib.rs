@@ -830,10 +830,11 @@ impl Avr {
     fn adc_start(&mut self, at: u64) {
         let ch = self.adc.admux & 0x0f;
         match ch {
-            0..=5 => self.emit_at(at, Request::AnalogRead { pin: 14 + ch }),
+            // ADC6/7 (pins 20/21) are on the Nano's TQFP package only; the UNO reports BAD_PIN.
+            0..=7 => self.emit_at(at, Request::AnalogRead { pin: 14 + ch }),
             8 => self.adc.sample = 352, // temperature sensor ≈ 25 °C (typical, uncalibrated)
             14 => self.adc.sample = 225, // 1.1 V bandgap against 5 V AVcc
-            _ => self.adc.sample = 0,   // ADC6/7 are not on the DIP package; 15 is GND
+            _ => self.adc.sample = 0,   // 15 is GND
         }
         let div = [2, 2, 4, 8, 16, 32, 64, 128][(self.adc.adcsra & 7) as usize];
         let conv = if self.adc.started { 13 } else { 25 };

@@ -11,7 +11,7 @@ export interface PartDef {
   pins: { id: string; name?: string; electrical: { kind: 'passive' | 'io' | 'power' | 'ground' } }[];
   model: { kind: 'builtin' | 'script'; id: string; params: Record<string, number>; source?: string };
   visual: { layout: string; color?: string };
-  board?: { firmware: 'arduino' | 'micropython'; mcu: string };
+  board?: { firmware: 'arduino' | 'micropython'; mcu: string; defines?: string[] };
   mpn?: string[];
 }
 

@@ -158,9 +158,15 @@ fn seek(core: tauri::State<Shared>, t_ms: f64) -> Result<(), String> {
     Ok(())
 }
 
-/// Compiles a sketch with the host clang (sidecar) and returns fast-mode wasm.
+/// Compiles a sketch with the host clang (sidecar) and returns fast-mode wasm (`defines`: the
+/// board variant), or with avr-gcc into HEX for accurate mode.
 #[tauri::command]
-async fn compile(app: tauri::AppHandle, source: String, accurate: bool) -> Result<Vec<u8>, String> {
+async fn compile(
+    app: tauri::AppHandle,
+    source: String,
+    accurate: bool,
+    defines: Vec<String>,
+) -> Result<Vec<u8>, String> {
     let toolchain = app
         .path()
         .resource_dir()
@@ -185,7 +191,7 @@ async fn compile(app: tauri::AppHandle, source: String, accurate: bool) -> Resul
         if accurate {
             lt_cli::build_avr_sketch(&toolchain, &src, &out)?;
         } else {
-            lt_cli::build_sketch(&toolchain, &src, &out)?;
+            lt_cli::build_sketch(&toolchain, &src, &out, &defines)?;
         }
         std::fs::read(&out).map_err(|e| e.to_string())
     })

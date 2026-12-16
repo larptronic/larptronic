@@ -24,6 +24,8 @@ export interface Project {
   probes?: Probe[];
   /** Project-local part definitions (`user/...` kinds) with Rhai behavior. */
   components?: PartDef[];
+  /** Ambient temperature for the thermal rules (°C); 25 when absent. */
+  ambient_c?: number;
 }
 
 /** Voltmeter: endpoint `a` relative to `b` (ground when absent). */
@@ -44,6 +46,7 @@ export type Command =
   | { cmd: 'movePart'; id: string; x: number; y: number }
   | { cmd: 'defineComponent'; def: PartDef }
   | { cmd: 'removeComponent'; kind: string }
+  | { cmd: 'setAmbient'; value: number | null }
   | { cmd: 'batch'; cmds: Command[] };
 
 export type Action = { action: 'press' } | { action: 'release' } | { action: 'set'; key: string; value: number } | { action: 'serial'; text: string };
