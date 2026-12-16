@@ -57,7 +57,7 @@ test('edits go through commands and undo restores the circuit', async ({ page })
 test('a sketch edited in the browser is compiled in-browser and runs', async ({ page }) => {
   test.setTimeout(180_000);
   await open(page, 'blink');
-  await page.getByRole('button', { name: 'Sketch' }).click();
+  await page.getByRole('button', { name: 'Sketch', exact: true }).click();
   const editor = page.getByLabel('Sketch source');
   await editor.fill((await editor.inputValue()).replace('blink start', 'hello from the browser compiler'));
   await page.getByRole('button', { name: 'Build & run' }).click();
@@ -71,7 +71,7 @@ test('a sketch edited in the browser is compiled in-browser and runs', async ({ 
 test('compile errors are shown to the user', async ({ page }) => {
   test.setTimeout(180_000);
   await open(page, 'blink');
-  await page.getByRole('button', { name: 'Sketch' }).click();
+  await page.getByRole('button', { name: 'Sketch', exact: true }).click();
   await page.getByLabel('Sketch source').fill('void setup() { nope(); }\nvoid loop() {}\n');
   await page.getByRole('button', { name: 'Build & run' }).click();
   await expect(page.getByRole('alert')).toContainText("use of undeclared identifier 'nope'", { timeout: 150_000 });
@@ -84,7 +84,7 @@ test('projects persist in browser storage and round-trip through .ltp files', as
   await page.mouse.click(...(await toScreen(page, 416, 38))); // led1
   await page.getByLabel('Max current (A)').fill('0.2');
   await page.getByLabel('Max current (A)').blur();
-  await page.getByRole('button', { name: 'Sketch' }).click();
+  await page.getByRole('button', { name: 'Sketch', exact: true }).click();
   const editor = page.getByLabel('Sketch source');
   await editor.fill('// saved marker\n' + (await editor.inputValue()));
   page.once('dialog', (d) => d.accept('my-led'));
@@ -106,7 +106,7 @@ test('projects persist in browser storage and round-trip through .ltp files', as
     await page.getByRole('button', { name: 'Run' }).click();
     await expect(page.getByTestId('diagnostics'), how).toContainText('PIN_OVERCURRENT'); // firmware came back from .build/
     await expect(page.getByTestId('diagnostics'), how).not.toContainText('LED_OVERCURRENT'); // the edit was saved
-    await page.getByRole('button', { name: 'Sketch' }).click();
+    await page.getByRole('button', { name: 'Sketch', exact: true }).click();
     await expect(page.getByLabel('Sketch source'), how).toHaveValue(/^\/\/ saved marker/);
   }
 });
@@ -123,7 +123,7 @@ test('an ESP32 runs MicroPython: button, serial and script edits', async ({ page
   await expect(page.getByTestId('serial')).toContainText(/pressed\s+released/);
   await expect(page.getByTestId('diagnostics')).not.toContainText('_');
 
-  await page.getByRole('button', { name: 'Sketch' }).click();
+  await page.getByRole('button', { name: 'Sketch', exact: true }).click();
   const editor = page.getByLabel('Sketch source');
   await expect(editor).toHaveValue(/from machine import Pin/);
   await editor.fill((await editor.inputValue()).replace("print('esp32 ready')", "print('edited', 6 * 7)"));
@@ -195,7 +195,7 @@ test('a project component runs its Rhai behavior and is edited in the app', asyn
   await page.getByLabel('Serial monitor board').selectOption('blink');
   await expect(page.getByTestId('serial')).toContainText('enabled');
 
-  await page.getByLabel('Add part').selectOption('new');
+  await page.getByRole('button', { name: '+ New component…' }).click();
   await page.getByLabel('Component id').fill('inverter');
   await page.getByLabel('Component source').fill('fn init( {');
   await page.getByRole('button', { name: 'Save component' }).click();
@@ -203,7 +203,7 @@ test('a project component runs its Rhai behavior and is edited in the app', asyn
   await page.getByLabel('Component source').fill('fn on_pin_change(pin, high) { drive("OUT", if high { 0.0 } else { 5.0 }); }');
   await page.getByRole('button', { name: 'Save component' }).click();
   await expect(page.getByRole('alert')).toHaveCount(0);
-  await page.getByLabel('Add part').selectOption('user/inverter');
+  await page.getByRole('navigation', { name: 'Parts' }).getByRole('button', { name: 'inverter' }).click();
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
@@ -224,10 +224,8 @@ test('an Uno runs HEX firmware in accurate mode, from an example or a loaded fil
   await expect(page.getByTestId('serial')).toContainText('accurate mode, ATmega328P');
 
   // A sketch for accurate mode needs avr-gcc, which only the desktop app has.
-  const mode = page.getByLabel('Accurate mode (0/1)');
-  await mode.fill('1');
-  await mode.blur();
-  await page.getByRole('button', { name: 'Sketch' }).click();
+  await page.getByLabel('Accurate mode').check();
+  await page.getByRole('button', { name: 'Sketch', exact: true }).click();
   await page.getByRole('button', { name: 'Build & run' }).click();
   await expect(page.getByRole('alert')).toContainText('Accurate-mode builds need avr-gcc');
 });
@@ -247,4 +245,25 @@ test('the timeline rewinds the run and replays it to the same state', async ({ p
   await timeline.fill(end);
   await expect(page.locator('footer')).toContainText(`trace ${trace}`);
   await expect(page.getByTestId('serial')).toContainText('t=2000');
+});
+
+test('boards are added from the palette and each board has its own sketch', async ({ page }) => {
+  await open(page, 'blink');
+  await page.getByLabel('Search parts').fill('esp32');
+  await page.getByRole('navigation', { name: 'Parts' }).getByRole('button', { name: /ESP32/ }).click();
+  await expect(page.getByRole('heading', { name: /^esp32/ })).toBeVisible(); // added and selected
+
+  await page.getByRole('button', { name: 'Sketch', exact: true }).click();
+  const editor = page.getByLabel('Sketch source');
+  await expect(page.getByLabel('Sketch board')).toHaveValue('esp32'); // the selected board's sketch
+  await expect(editor).toHaveValue(/from machine import Pin/); // MicroPython template
+  await editor.fill("print('esp32 says hi')\n");
+  await page.getByLabel('Sketch board').selectOption('uno');
+  await expect(editor).toHaveValue(/blink start/); // the Uno keeps its own sketch
+  await page.getByLabel('Sketch board').selectOption('esp32');
+  await expect(editor).toHaveValue("print('esp32 says hi')\n");
+  await page.getByRole('button', { name: 'Run script' }).click();
+  await page.getByRole('button', { name: 'Run', exact: true }).click();
+  await page.getByLabel('Serial monitor board').selectOption('esp32');
+  await expect(page.getByTestId('serial')).toContainText('esp32 says hi');
 });

@@ -4,6 +4,7 @@ import { createBackend, type SimBackend } from './backend/api';
 import type { Command, Firmware, Project, RunReport } from './backend/types';
 import { ComponentEditor, NEW_COMPONENT } from './ComponentEditor';
 import { isBoard, isPython, modelOf, partDef, PARTS, setProjectComponents, sketchFile } from './library';
+import { layoutOf } from './parts';
 import type { PartDef } from './library';
 import { CircuitView } from './render/CircuitView';
 import { folder, fromFiles, isHex, opfs, toFiles, unzip, zip, type Files } from './storage';
@@ -17,7 +18,15 @@ const LIVE: Record<string, { key: string; label: string; min: number; max: numbe
   ldr: [{ key: 'lux', label: 'Light, 1–100k lux (live)', min: 1, max: 100_000, log: true }],
   ntc: [{ key: 'temp_c', label: 'Temperature, −20–120 °C (live)', min: -20, max: 120 }],
 };
-const PARAM_LABELS: Record<string, string> = { ohms: 'Resistance (Ω)', watts: 'Power rating (W)', vf: 'Forward voltage (V)', if_ref: 'Reference current (A)', n: 'Ideality', rs: 'Series R (Ω)', if_max: 'Max current (A)', pos: 'Position (0–1)', vr_max: 'Max reverse voltage (V)', vz: 'Zener voltage (V)', iz_ref: 'Zener test current (A)', rz: 'Zener impedance (Ω)', p_max: 'Max power (W)', on: 'On (0/1)', v: 'Voltage (V)', r_int: 'Internal resistance (Ω)', i_max: 'Max current (A)', r10: 'Resistance at 10 lux (Ω)', gamma: 'Gamma', r_dark: 'Dark resistance (Ω)', lux: 'Light (lux)', r25: 'Resistance at 25 °C (Ω)', beta: 'Beta (K)', temp_c: 'Temperature (°C)', bf: 'Forward gain β', br: 'Reverse gain', vbe: 'Vbe at ref. current (V)', ic_ref: 'Ref. collector current (A)', ic_max: 'Max collector current (A)', vth: 'Threshold voltage (V)', k: 'Transconductance k (A/V²)', lambda: 'Channel-length modulation (1/V)', vgs_max: 'Max |Vgs| (V)', id_max: 'Max drain current (A)', accurate: 'Accurate mode (0/1)' };
+const PARAM_LABELS: Record<string, string> = { ohms: 'Resistance (Ω)', watts: 'Power rating (W)', vf: 'Forward voltage (V)', if_ref: 'Reference current (A)', n: 'Ideality', rs: 'Series R (Ω)', if_max: 'Max current (A)', pos: 'Position (0–1)', vr_max: 'Max reverse voltage (V)', vz: 'Zener voltage (V)', iz_ref: 'Zener test current (A)', rz: 'Zener impedance (Ω)', p_max: 'Max power (W)', on: 'On (0/1)', v: 'Voltage (V)', r_int: 'Internal resistance (Ω)', i_max: 'Max current (A)', r10: 'Resistance at 10 lux (Ω)', gamma: 'Gamma', r_dark: 'Dark resistance (Ω)', lux: 'Light (lux)', r25: 'Resistance at 25 °C (Ω)', beta: 'Beta (K)', temp_c: 'Temperature (°C)', bf: 'Forward gain β', br: 'Reverse gain', vbe: 'Vbe at ref. current (V)', ic_ref: 'Ref. collector current (A)', ic_max: 'Max collector current (A)', vth: 'Threshold voltage (V)', k: 'Transconductance k (A/V²)', lambda: 'Channel-length modulation (1/V)', vgs_max: 'Max |Vgs| (V)', id_max: 'Max drain current (A)', accurate: 'Accurate mode' };
+/** On/off parameters, shown as checkboxes. */
+const FLAGS = new Set(['on', 'accurate']);
+/** Starting point for a board that has no sketch yet. */
+const TEMPLATE: Record<string, string> = {
+  arduino: 'void setup() {\n  pinMode(LED_BUILTIN, OUTPUT);\n}\n\nvoid loop() {\n  digitalWrite(LED_BUILTIN, HIGH);\n  delay(500);\n  digitalWrite(LED_BUILTIN, LOW);\n  delay(500);\n}\n',
+  micropython: 'from machine import Pin\nimport time\n\nled = Pin(2, Pin.OUT)\nwhile True:\n    led.value(not led.value())\n    time.sleep_ms(500)\n',
+};
+const title = (s: string) => s[0].toUpperCase() + s.slice(1);
 
 async function fetchOk(url: string) {
   const r = await fetch(url);
@@ -52,8 +61,6 @@ async function exampleFiles(name: string): Promise<Files> {
 
 const desktop = '__TAURI_INTERNALS__' in globalThis;
 
-const firstBoard = (p: Project) => p.parts.find((x) => isBoard(x.kind));
-const pythonProject = (p: Project | null) => isPython((p && firstBoard(p)?.kind) ?? '');
 
 // The MicroPython interpreter (~0.5 MB) is an app asset, fetched once when a Python board appears.
 let interpreter: Promise<Uint8Array> | null = null;
@@ -81,7 +88,10 @@ export function App() {
   };
   const [project, setProject] = useState<Project | null>(null);
   const [report, setReport] = useState<RunReport | null>(null);
-  const [sketch, setSketch] = useState('');
+  // Sketch (or main.py) per board id; boards without an entry show the template.
+  const [sketches, setSketches] = useState<Record<string, string>>({});
+  const [codeBoard, setCodeBoard] = useState<string | null>(null);
+  const [filter, setFilter] = useState('');
   const [running, setRunning] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [selected, setSelected] = useState<string | null>(null);
@@ -148,9 +158,8 @@ export function App() {
     for (const part of p.parts.filter((x) => isPython(x.kind) && sketches[x.id] !== undefined)) {
       all[part.id] = { wasm: await micropython(), script: sketches[part.id] };
     }
-    // shortcut: the editor shows the first board's sketch only; per-board tabs come with multi-board UI.
-    const board = firstBoard(p);
-    setSketch((board && sketches[board.id]) ?? '');
+    setSketches(sketches);
+    setCodeBoard(null);
     setSelected(null);
     setError('');
     await apply(backend.load(p, all));
@@ -169,8 +178,10 @@ export function App() {
   }, [backend, source]);
 
   const currentFiles = (p: Project = project!) => {
-    const board = firstBoard(p);
-    return toFiles(p, board ? { [board.id]: sketch } : {}, firmwareRef.current);
+    // Only what belongs to boards still in the project (a removed board leaves its sketch behind).
+    const ids = new Set(p.parts.map((x) => x.id));
+    const keep = <T,>(r: Record<string, T>) => Object.fromEntries(Object.entries(r).filter(([b]) => ids.has(b)));
+    return toFiles(p, keep(sketches), keep(firmwareRef.current));
   };
 
   const save = async () => {
@@ -248,7 +259,8 @@ export function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!backend || (e.target as HTMLElement).tagName === 'INPUT') return;
+      // Keys typed into a field (the sketch editor too) are text, not commands.
+      if (!backend || (e.target as HTMLElement).closest('input, textarea, select')) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') apply(e.shiftKey ? backend.redo() : backend.undo());
       if ((e.key === 'Delete' || e.key === 'Backspace') && selected) {
         exec({ cmd: 'removePart', id: selected });
@@ -268,17 +280,35 @@ export function App() {
 
   const addPart = (kind: string) => {
     if (!project) return;
-    const prefix = kind.startsWith('user/') ? kind.slice(5) : modelOf(kind);
+    const board = isBoard(kind);
+    // Boards take their short name (uno, esp32, then uno_2…); other parts are numbered (led1…).
+    const prefix = kind.startsWith('user/') ? kind.slice(5) : board ? (partDef(kind)?.aliases?.[0] ?? 'board') : modelOf(kind);
+    const taken = (id: string) => project.parts.some((p) => p.id === id);
     let n = 1;
-    while (project.parts.some((p) => p.id === `${prefix}${n}`)) n++;
-    const k = project.parts.length; // next free slot on a grid right of the board
-    exec({ cmd: 'addPart', part: { id: `${prefix}${n}`, kind, x: 380 + (k % 3) * 110, y: (Math.floor(k / 3) % 6) * 80 } });
+    let id = board ? prefix : `${prefix}1`;
+    while (taken(id)) id = board ? `${prefix}_${++n}` : `${prefix}${++n}`;
+    // In the middle of the view, nudged so repeated adds do not stack exactly.
+    const [cx, cy] = viewRef.current?.viewCenter() ?? [330, 140];
+    const l = layoutOf(kind);
+    const k = project.parts.length % 5;
+    const at = { x: Math.round(cx - (l?.w ?? 40) / 2 + k * 12), y: Math.round(cy - (l?.h ?? 40) / 2 + k * 12) };
+    exec({ cmd: 'addPart', part: { id, kind, ...at } })?.then(() => setSelected(id));
   };
 
   const [building, setBuilding] = useState(false);
   const [progress, setProgress] = useState(1);
+  const boardParts = project?.parts.filter((p) => isBoard(p.kind)) ?? [];
+  const code = boardParts.find((p) => p.id === codeBoard) ?? boardParts[0];
+  const codeText = code ? (sketches[code.id] ?? TEMPLATE[partDef(code.kind)?.board?.firmware ?? 'arduino']) : '';
+  const accurateParam = (p: Project['parts'][number]) => (p.params?.accurate ?? partDef(p.kind)?.model.params.accurate ?? 0) >= 0.5;
+  // Selecting a board on the canvas opens its sketch.
+  useEffect(() => {
+    if (selected && boardParts.some((p) => p.id === selected)) setCodeBoard(selected);
+  }, [selected]);
+
   const build = async () => {
-    const board = project && firstBoard(project);
+    const board = code;
+    const sketch = codeText;
     if (!backend || !board) return;
     if (isPython(board.kind)) {
       // Python needs no build: restart the interpreter with the edited script.
@@ -294,8 +324,7 @@ export function App() {
     if (!backend.compile) return;
     setBuilding(true);
     try {
-      const def = partDef(board.kind)?.model.params.accurate ?? 0;
-      const wasm = await backend.compile(sketch, (board.params?.accurate ?? def) >= 0.5);
+      const wasm = await backend.compile(sketch, accurateParam(board));
       setFirmwareBytes({ ...firmwareRef.current, [board.id]: wasm });
       backend.setFirmware(board.id, { wasm });
       setError('');
@@ -316,7 +345,7 @@ export function App() {
   };
 
   const sel = project?.parts.find((p) => p.id === selected);
-  const boards = project?.parts.filter((p) => isBoard(p.kind)).map((p) => p.id) ?? [];
+  const boards = boardParts.map((p) => p.id);
   // Components print to the monitor too; only boards take input.
   const monitored = [...new Set([...boards, ...Object.keys(report?.serial ?? {})])];
   const monitorBoard = monitored.includes(monitor) ? monitor : monitored[0];
@@ -333,70 +362,85 @@ export function App() {
     input.value = '';
   };
 
+  const q = filter.trim().toLowerCase();
+  const matches = (d: PartDef) => !q || [d.name, d.id, ...d.category].some((t) => t.toLowerCase().includes(q));
+  const groups: [string, PartDef[]][] = [
+    ['Boards', PARTS.filter((d) => d.board)],
+    ...[...new Set(PARTS.filter((d) => !d.board).map((d) => d.category[0]))].map((c): [string, PartDef[]] => [title(c), PARTS.filter((d) => !d.board && d.category[0] === c)]),
+    ['Project components', project?.components ?? []],
+  ];
+
   return (
     <div className="app" data-loaded={project ? 'true' : 'false'} data-source={loaded}>
       <header>
-        <strong>Workbench</strong>
-        <select value={source} onChange={(e) => (setFolderPath(null), setSource(e.target.value))} aria-label="Project">
-          {source.startsWith('folder:') && <option value={source}>{source.split(/[/\\]/).at(-1)}</option>}
-          <optgroup label="Examples">
-            {examples.map((x) => (
-              <option key={x} value={`example:${x}`}>{x.replace(/-/g, ' ')}</option>
-            ))}
-          </optgroup>
-          {saved.length > 0 && (
-            <optgroup label="Saved in this browser">
-              {saved.map((x) => (
-                <option key={x} value={`saved:${x}`}>{x}</option>
+        <strong className="brand">Workbench</strong>
+        <div className="group">
+          <select value={source} onChange={(e) => (setFolderPath(null), setSource(e.target.value))} aria-label="Project">
+            {source.startsWith('folder:') && <option value={source}>{source.split(/[/\\]/).at(-1)}</option>}
+            <optgroup label="Examples">
+              {examples.map((x) => (
+                <option key={x} value={`example:${x}`}>{x.replace(/-/g, ' ')}</option>
               ))}
             </optgroup>
-          )}
-        </select>
-        <button onClick={save} title={desktop ? 'Save to the project folder' : 'Save in this browser (OPFS)'}>Save</button>
-        {desktop && <button onClick={openFolder}>Open…</button>}
-        {!desktop && <button onClick={exportLtp}>Export .ltp</button>}
-        <label className="button">
-          Import .ltp
-          <input type="file" accept=".ltp,.zip" hidden onChange={(e) => (importLtp(e.target.files?.[0]), (e.target.value = ''))} />
-        </label>
-        <span className="sep" />
-        <button onClick={toggleRun} aria-label={running ? 'Pause' : 'Run'} className={running ? 'running' : 'primary'}>{running ? '⏸ Pause' : '▶ Run'}</button>
-        <button onClick={() => (backend?.reset(), setLive({}))}>⟲ Reset</button>
-        <label>
-          Speed
-          <select value={speed} onChange={(e) => (setSpeed(+e.target.value), backend?.setSpeed(+e.target.value))}>
-            {[0.1, 0.5, 1, 2, 10].map((s) => (
-              <option key={s} value={s}>{s}×</option>
-            ))}
+            {saved.length > 0 && (
+              <optgroup label="Saved in this browser">
+                {saved.map((x) => (
+                  <option key={x} value={`saved:${x}`}>{x}</option>
+                ))}
+              </optgroup>
+            )}
           </select>
-        </label>
-        <span className="sep" />
-        <button onClick={() => backend && apply(backend.undo())} title="Undo (Ctrl+Z)">↶</button>
-        <button onClick={() => backend && apply(backend.redo())} title="Redo (Ctrl+Shift+Z)">↷</button>
-        <span className="sep" />
-        <select value="" aria-label="Add part" onChange={(e) => (e.target.value === 'new' ? editComponent(NEW_COMPONENT) : e.target.value && addPart(e.target.value))}>
-          <option value="">+ Add part…</option>
-          {[...new Set(PARTS.filter((d) => !d.board).map((d) => d.category[0]))].map((c) => (
-            <optgroup key={c} label={c[0].toUpperCase() + c.slice(1)}>
-              {PARTS.filter((d) => !d.board && d.category[0] === c).map((d) => (
-                <option key={d.id} value={d.id}>{d.name}</option>
+          <button onClick={save} title={desktop ? 'Save to the project folder' : 'Save in this browser (OPFS)'}>Save</button>
+          {desktop && <button onClick={openFolder}>Open…</button>}
+          {!desktop && <button onClick={exportLtp}>Export .ltp</button>}
+          <label className="button">
+            Import .ltp
+            <input type="file" accept=".ltp,.zip" hidden onChange={(e) => (importLtp(e.target.files?.[0]), (e.target.value = ''))} />
+          </label>
+        </div>
+        <div className="group">
+          <button onClick={toggleRun} aria-label={running ? 'Pause' : 'Run'} className={running ? 'running' : 'primary'}>{running ? '⏸ Pause' : '▶ Run'}</button>
+          <button onClick={() => (backend?.reset(), setLive({}))} title="Restart the simulation from t = 0">⟲ Reset</button>
+          <label title="Simulation speed relative to real time">
+            Speed
+            <select value={speed} onChange={(e) => (setSpeed(+e.target.value), backend?.setSpeed(+e.target.value))}>
+              {[0.1, 0.5, 1, 2, 10].map((s) => (
+                <option key={s} value={s}>{s}×</option>
               ))}
-            </optgroup>
-          ))}
-          <optgroup label="Project components">
-            {project?.components?.map((d) => (
-              <option key={d.id} value={d.id}>{d.name}</option>
-            ))}
-            <option value="new">New component…</option>
-          </optgroup>
-        </select>
+            </select>
+          </label>
+        </div>
+        <div className="group">
+          <button onClick={() => backend && apply(backend.undo())} title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
+          <button onClick={() => backend && apply(backend.redo())} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
+        </div>
       </header>
       <main>
+        <nav className="palette" aria-label="Parts">
+          <input type="search" placeholder="Search parts…" aria-label="Search parts" value={filter} onChange={(e) => setFilter(e.target.value)} />
+          <p className="muted">Click a part to add it to the circuit.</p>
+          {groups.map(([label, defs]) => {
+            const shown = defs.filter(matches);
+            return (
+              shown.length > 0 && (
+                <details key={label} open>
+                  <summary>{label}</summary>
+                  {shown.map((d) => (
+                    <button key={d.id} className="part" title={d.name || d.id} disabled={!project} onClick={() => addPart(d.id)}>
+                      {d.name || d.id.slice(5)}
+                    </button>
+                  ))}
+                </details>
+              )
+            );
+          })}
+          <button className="part new" onClick={() => editComponent(NEW_COMPONENT)}>+ New component…</button>
+        </nav>
         <canvas ref={canvasRef} className="viewport" data-testid="circuit" />
         <aside>
           {error && <div className="error" role="alert" onClick={() => setError('')}>{error}</div>}
           <section>
-            <h3>Diagnostics</h3>
+            <h3>Diagnostics{report?.diagnostics.length ? ` (${report.diagnostics.length})` : ''}</h3>
             {!report?.diagnostics.length && <p className="muted">No problems found.</p>}
             <ul className="diags" data-testid="diagnostics">
               {report?.diagnostics.map((d) => (
@@ -407,57 +451,72 @@ export function App() {
               ))}
             </ul>
           </section>
-          {sel && (
-            <section>
-              <h3>{sel.id} <span className="muted">({partDef(sel.kind)?.name ?? sel.kind})</span></h3>
-              {report?.radios?.[sel.id] && <p className="muted">ESP-NOW MAC {report.radios[sel.id]}</p>}
-              {accurate.includes(sel.id) && <p className="muted" data-testid="mode">Accurate mode: HEX firmware, run instruction by instruction</p>}
-              {partDef(sel.kind)?.board?.mcu === 'ATmega328P' && (
-                <label className="field">
-                  Run .hex firmware
-                  <input type="file" accept=".hex" aria-label="Load HEX firmware" onChange={(e) => e.target.files?.[0] && loadHex(sel.id, e.target.files[0])} />
-                </label>
-              )}
-              {sel.kind.startsWith('user/') && <button onClick={() => editComponent(partDef(sel.kind)!)}>Edit component</button>}
-              {Object.entries({ ...partDef(sel.kind)?.model.params, ...sel.params })
-                .filter(([k]) => k !== 'accurate' || partDef(sel.kind)?.board?.mcu === 'ATmega328P')
-                .map(([k, v]) => (
-                <label key={k} className="field">
-                  {PARAM_LABELS[k] ?? k}
-                  <input
-                    type="number"
-                    step="any"
-                    defaultValue={v}
-                    key={`${sel.id}.${k}.${v}`}
-                    onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-                    onBlur={(e) => +e.target.value !== v && exec({ cmd: 'setParam', part: sel.id, key: k, value: +e.target.value })}
-                  />
-                </label>
-              ))}
-              {LIVE[modelOf(sel.kind)]?.map(({ key, label, min, max, log }) => {
-                const value = liveValue(sel, key);
-                const set = (v: number) => setLiveValue(sel.id, key, v);
-                return key === 'on' ? (
-                  <label key={key} className="field">
-                    {label}
-                    <input type="checkbox" checked={value > 0.5} onChange={(e) => set(e.target.checked ? 1 : 0)} />
+          <section>
+            {!sel ? (
+              <p className="muted">Select a part to see its settings. Drag from one pin to another to wire them.</p>
+            ) : (
+              <>
+                <div className="title-row">
+                  <h3>{sel.id} <span className="muted">{partDef(sel.kind)?.name ?? sel.kind}</span></h3>
+                  <button className="danger" title="Delete (Del)" onClick={() => (exec({ cmd: 'removePart', id: sel.id }), setSelected(null))}>Delete</button>
+                </div>
+                {report?.radios?.[sel.id] && <p className="muted">ESP-NOW MAC {report.radios[sel.id]}</p>}
+                {accurate.includes(sel.id) && <p className="badge" data-testid="mode">Accurate mode: HEX firmware, run instruction by instruction</p>}
+                {isBoard(sel.kind) && <button onClick={() => (setCodeBoard(sel.id), setTab('sketch'))}>Edit sketch</button>}
+                {sel.kind.startsWith('user/') && <button onClick={() => editComponent(partDef(sel.kind)!)}>Edit component</button>}
+                {Object.entries({ ...partDef(sel.kind)?.model.params, ...sel.params })
+                  .filter(([k]) => k !== 'accurate' || partDef(sel.kind)?.board?.mcu === 'ATmega328P')
+                  .map(([k, v]) =>
+                    FLAGS.has(k) ? (
+                      <label key={k} className="field">
+                        {PARAM_LABELS[k] ?? k}
+                        <input type="checkbox" defaultChecked={v >= 0.5} key={`${sel.id}.${k}.${v}`} onChange={(e) => exec({ cmd: 'setParam', part: sel.id, key: k, value: e.target.checked ? 1 : 0 })} />
+                      </label>
+                    ) : (
+                      <label key={k} className="field">
+                        {PARAM_LABELS[k] ?? k}
+                        <input
+                          type="number"
+                          step="any"
+                          defaultValue={v}
+                          key={`${sel.id}.${k}.${v}`}
+                          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                          onBlur={(e) => +e.target.value !== v && exec({ cmd: 'setParam', part: sel.id, key: k, value: +e.target.value })}
+                        />
+                      </label>
+                    ),
+                  )}
+                {partDef(sel.kind)?.board?.mcu === 'ATmega328P' && (
+                  <label className="field">
+                    Run .hex firmware
+                    <input type="file" accept=".hex" aria-label="Load HEX firmware" onChange={(e) => e.target.files?.[0] && loadHex(sel.id, e.target.files[0])} />
                   </label>
-                ) : (
-                  <label key={key} className="field">
-                    {label}
-                    <input
-                      type="range"
-                      min={log ? Math.log10(min) : min}
-                      max={log ? Math.log10(max) : max}
-                      step={0.01}
-                      value={log ? Math.log10(value) : value}
-                      onChange={(e) => set(log ? 10 ** +e.target.value : +e.target.value)}
-                    />
-                  </label>
-                );
-              })}
-            </section>
-          )}
+                )}
+                {LIVE[modelOf(sel.kind)]?.map(({ key, label, min, max, log }) => {
+                  const value = liveValue(sel, key);
+                  const set = (v: number) => setLiveValue(sel.id, key, v);
+                  return key === 'on' ? (
+                    <label key={key} className="field">
+                      {label}
+                      <input type="checkbox" checked={value > 0.5} onChange={(e) => set(e.target.checked ? 1 : 0)} />
+                    </label>
+                  ) : (
+                    <label key={key} className="field">
+                      {label}
+                      <input
+                        type="range"
+                        min={log ? Math.log10(min) : min}
+                        max={log ? Math.log10(max) : max}
+                        step={0.01}
+                        value={log ? Math.log10(value) : value}
+                        onChange={(e) => set(log ? 10 ** +e.target.value : +e.target.value)}
+                      />
+                    </label>
+                  );
+                })}
+              </>
+            )}
+          </section>
           <section className="grow">
             <div className="tabs">
               <button className={tab === 'serial' ? 'on' : ''} onClick={() => setTab('serial')}>Serial monitor</button>
@@ -475,11 +534,29 @@ export function App() {
               />
             ) : tab === 'analysis' ? (
               project && <Analysis project={project} report={report} exec={exec} />
-            ) : tab === 'sketch' && (backend?.compile || pythonProject(project)) ? (
-              <>
-                <textarea className="code" spellCheck={false} value={sketch} onChange={(e) => setSketch(e.target.value)} aria-label="Sketch source" />
-                <button onClick={build} disabled={building}>{building ? 'Building…' : pythonProject(project) ? 'Run script' : 'Build & run'}</button>
-              </>
+            ) : tab === 'sketch' ? (
+              !code ? (
+                <p className="muted">Add a board from the Boards list to write its sketch.</p>
+              ) : (
+                <>
+                  <div className="row">
+                    {boardParts.length > 1 ? (
+                      <select value={code.id} onChange={(e) => setCodeBoard(e.target.value)} aria-label="Sketch board">
+                        {boardParts.map((p) => (
+                          <option key={p.id} value={p.id}>{p.id}</option>
+                        ))}
+                      </select>
+                    ) : (
+                      <b>{code.id}</b>
+                    )}
+                    <span className="muted">
+                      {isPython(code.kind) ? 'MicroPython main.py' : accurateParam(code) ? 'Arduino sketch · accurate mode' : 'Arduino sketch · fast mode'}
+                    </span>
+                  </div>
+                  <textarea className="code" spellCheck={false} value={codeText} onChange={(e) => setSketches((s) => ({ ...s, [code.id]: e.target.value }))} aria-label="Sketch source" />
+                  <button className="primary" onClick={build} disabled={building}>{building ? 'Building…' : isPython(code.kind) ? 'Run script' : 'Build & run'}</button>
+                </>
+              )
             ) : (
               <>
                 {tab === 'serial' && monitored.length > 1 && (
@@ -489,7 +566,7 @@ export function App() {
                     ))}
                   </select>
                 )}
-                <pre data-testid={tab} ref={outRef}>{tab === 'serial' ? serial : sketch || '(no sketch)'}</pre>
+                <pre data-testid="serial" ref={outRef}>{serial}</pre>
                 {tab === 'serial' && monitorBoard && boards.includes(monitorBoard) && (
                   <form className="serial-input" onSubmit={sendSerial}>
                     <input name="line" placeholder={`Send to ${monitorBoard} (Enter)`} aria-label="Serial input" autoComplete="off" />
@@ -517,7 +594,7 @@ export function App() {
         />
         t = {((report?.t_ms ?? 0) / 1000).toFixed(3)} / {((report?.end_ms ?? 0) / 1000).toFixed(3)} s · {report?.events ?? 0} events · trace {report?.trace_hash ?? '-'}
         <span className="hint">
-          Drag a pin onto a pin to wire · drag a part to move it · drag empty space to pan · scroll to zoom · Del removes · {running ? 'click buttons and switches to use them' : 'press Run to start'}
+          Drag pin → pin to wire · drag to move · scroll to zoom · Del deletes · {running ? 'click buttons and switches to use them' : 'press Run to start'}
         </span>
       </footer>
     </div>

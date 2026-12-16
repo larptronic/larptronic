@@ -65,6 +65,11 @@ export class CircuitView {
     this.renderer.dispose();
   }
 
+  /** World point at the middle of the view: where new parts go. */
+  viewCenter(): [number, number] {
+    return [this.center.x, this.center.y];
+  }
+
   setProject(p: Project, selected: string | null) {
     this.project = p;
     this.selected = selected;
