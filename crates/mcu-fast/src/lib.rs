@@ -10,13 +10,20 @@
 //! here: they cut a `delay()` short at their deadline and queue their handler the same way.
 //! shortcut: latency up to one slice (2.5 ms on the Uno) inside a busy loop; shorten the
 //! slice while handlers are attached if a sketch needs tighter timing.
+//! FreeRTOS (ESP32 sketches): each task is its own resumable call on its own shadow stack
+//! (`__stack_pointer` is swapped on a switch). Task 0 runs setup() then loop(). The highest
+//! ready priority runs; equal priorities take turns at each 1 ms tick; switches happen at
+//! slice and host-call boundaries. Blocking (`delay`, `rtos_wait`) is kept here; queues and
+//! semaphores live in the firmware (toolchain/libraries/FreeRTOS.h) on top of wait/signal.
+//! shortcut: one core (xTaskCreatePinnedToCore ignores the core), no priority inheritance;
+//! model the second core if a sketch depends on true parallelism.
 
-use sim_core::{DETACH, PS_PER_US, SimTime};
+use sim_core::{DETACH, PS_PER_MS, PS_PER_US, SimTime};
 pub use sim_core::{Request, Step};
 use std::collections::BTreeMap;
 use std::fmt;
 use wasmi::{
-    Caller, Config, Engine, Error, Extern, Linker, Memory, Module, Store, TypedFunc,
+    Caller, Config, Engine, Error, Extern, Global, Linker, Memory, Module, Store, TypedFunc,
     TypedResumableCall, TypedResumableCallHostTrap, TypedResumableCallOutOfFuel, Val,
 };
 
@@ -44,6 +51,29 @@ const SLICE: u64 = 20_000;
 enum Trap {
     Io(Request),
     Delay(SimTime),
+    Rtos(Rtos),
+}
+
+/// FreeRTOS kernel calls the board serves itself.
+#[derive(Debug, Clone)]
+enum Rtos {
+    /// Start `f(arg)` as a task on the shadow stack whose top is `sp`; returns its handle.
+    Create {
+        f: u32,
+        arg: u32,
+        sp: u32,
+        prio: u32,
+    },
+    /// 0: the calling task.
+    Delete(u32),
+    Yield,
+    /// Block until `signal(addr)` (returns 1) or `timeout` (returns 0; `None`: never).
+    Wait {
+        addr: u32,
+        timeout: Option<SimTime>,
+    },
+    /// Wake every task waiting on `addr`.
+    Signal(u32),
 }
 
 impl fmt::Display for Trap {
@@ -85,19 +115,51 @@ enum Irq {
 }
 
 enum Pending {
+    /// Task 0: setup(), then loop() each time it finishes.
     Start,
+    /// A created task about to start: its function (table index) and argument.
+    Task(u32, u32),
     /// An interrupt handler (function table index) about to start.
     Isr(u32),
     Host(TypedResumableCallHostTrap<()>),
     Fuel(TypedResumableCallOutOfFuel<()>),
-    Halted(String),
 }
 
-/// One call in progress: the main one (setup/loop) or an interrupt handler above it.
+/// One call in progress: a task's, or an interrupt handler's above the running task.
 struct Frame {
     pending: Pending,
-    /// Inside `delay()`: when it ends. An interrupt can run before that.
+    /// Blocked (`delay()`, or a wait with a timeout) until then. An interrupt can run before.
     delay_end: Option<SimTime>,
+    /// What the paused kernel call returns when the frame resumes.
+    ret: Option<i32>,
+}
+
+impl Frame {
+    fn new(pending: Pending) -> Self {
+        Self {
+            pending,
+            delay_end: None,
+            ret: None,
+        }
+    }
+}
+
+struct Task {
+    frame: Frame,
+    prio: u32,
+    /// Its `__stack_pointer` while switched out.
+    sp: i32,
+    /// Blocked in `rtos_wait` on this address (until `frame.delay_end`, if set).
+    waiting: Option<u32>,
+}
+
+impl Task {
+    fn ready(&self, now: SimTime) -> bool {
+        match self.frame.delay_end {
+            Some(end) => end <= now,
+            None => self.waiting.is_none(),
+        }
+    }
 }
 
 pub struct FastBoard {
@@ -106,9 +168,17 @@ pub struct FastBoard {
     setup: TypedFunc<(), ()>,
     loop_fn: TypedFunc<(), ()>,
     isr: Option<TypedFunc<i32, ()>>,
+    task_entry: Option<TypedFunc<(i32, i32), ()>>,
+    stack_pointer: Option<Global>,
     setup_done: bool,
-    /// `frames[0]` is the main call; `frames[1]`, if any, the running interrupt handler.
-    frames: Vec<Frame>,
+    /// FreeRTOS tasks by handle − 1 (`None`: deleted); task 0 runs setup/loop.
+    tasks: Vec<Option<Task>>,
+    cur: usize,
+    /// The tick (ms) at the last scheduling decision: a new one rotates equal priorities.
+    tick: u64,
+    /// The running interrupt handler, above the current task.
+    handler: Option<Frame>,
+    halted: Option<String>,
     /// Pins whose interrupt is pending (the AVR's flags: one per pin, served in order).
     queued: Vec<Irq>,
     answer: Option<i32>,
@@ -260,6 +330,37 @@ impl FastBoard {
             .map_err(e)?
             .func_wrap("hal", "irq_wake", |mut caller: Caller<Host>| {
                 caller.data_mut().wake = true;
+            })
+            .map_err(e)?
+            .func_wrap(
+                "hal",
+                "task_create",
+                |_: Caller<Host>, f: i32, arg: i32, sp: i32, prio: i32| {
+                    let (f, arg, sp, prio) = (f as u32, arg as u32, sp as u32, prio.max(0) as u32);
+                    trap::<i32>(Trap::Rtos(Rtos::Create { f, arg, sp, prio }))
+                },
+            )
+            .map_err(e)?
+            .func_wrap("hal", "task_delete", |_: Caller<Host>, h: i32| {
+                trap::<()>(Trap::Rtos(Rtos::Delete(h as u32)))
+            })
+            .map_err(e)?
+            .func_wrap("hal", "task_yield", |_: Caller<Host>| {
+                trap::<()>(Trap::Rtos(Rtos::Yield))
+            })
+            .map_err(e)?
+            .func_wrap(
+                "hal",
+                "rtos_wait",
+                |_: Caller<Host>, addr: i32, timeout_us: i64| {
+                    let timeout = (timeout_us >= 0).then(|| timeout_us as u64 * PS_PER_US);
+                    let addr = addr as u32;
+                    trap::<i32>(Trap::Rtos(Rtos::Wait { addr, timeout }))
+                },
+            )
+            .map_err(e)?
+            .func_wrap("hal", "rtos_signal", |_: Caller<Host>, addr: i32| {
+                trap::<()>(Trap::Rtos(Rtos::Signal(addr as u32)))
             })
             .map_err(e)?
             .func_wrap(
@@ -437,17 +538,27 @@ impl FastBoard {
             .map_err(|_| "sketch has no loop()".to_string())?;
         let memory = instance.get_memory(&store, "memory");
         let isr = instance.get_typed_func(&store, "lt_isr").ok();
+        let task_entry = instance.get_typed_func(&store, "lt_task").ok();
+        let stack_pointer = instance.get_global(&store, "__stack_pointer");
         Ok(Self {
             memory,
             store,
             setup,
             loop_fn,
             isr,
+            task_entry,
+            stack_pointer,
             setup_done: false,
-            frames: vec![Frame {
-                pending: Pending::Start,
-                delay_end: None,
-            }],
+            tasks: vec![Some(Task {
+                frame: Frame::new(Pending::Start),
+                prio: 1, // Arduino-ESP32's loopTask
+                sp: 0,
+                waiting: None,
+            })],
+            cur: 0,
+            tick: 0,
+            handler: None,
+            halted: None,
             queued: vec![],
             answer: None,
         })
@@ -477,21 +588,150 @@ impl FastBoard {
             return false;
         }
         self.queued.push(irq);
-        let h = self.store.data_mut();
-        if self.frames.iter().any(|f| f.delay_end.is_some()) {
+        let now = self.store.data().time;
+        let idle = match &self.handler {
+            Some(f) => f.delay_end.is_some(),
+            None => !self.live().any(|(_, t)| t.ready(now)),
+        };
+        if idle {
+            let h = self.store.data_mut();
             h.time = h.time.max(at);
         }
         true
     }
 
-    fn next_timer(&self) -> Option<SimTime> {
-        self.store.data().timers.values().map(|t| t.next).min()
+    fn live(&self) -> impl Iterator<Item = (usize, &Task)> {
+        (self.tasks.iter().enumerate()).filter_map(|(i, t)| Some((i, t.as_ref()?)))
     }
 
-    /// When a board waiting until `t` must run again: then, or at an earlier timer deadline.
-    fn wait_until(&self, t: SimTime) -> SimTime {
+    fn task(&mut self) -> &mut Task {
+        self.tasks[self.cur].as_mut().expect("current task is live")
+    }
+
+    /// When the board must run again: now if something can run, else the earliest delay or
+    /// timeout end, or timer deadline (`SimTime::MAX`: only an interrupt can wake it).
+    fn resume_at(&self) -> SimTime {
         let now = self.store.data().time;
-        self.next_timer().map_or(t, |n| n.min(t)).max(now)
+        if let Some(f) = &self.handler {
+            return f.delay_end.unwrap_or(now).max(now);
+        }
+        if !self.queued.is_empty() || self.live().any(|(_, t)| t.ready(now)) {
+            return now;
+        }
+        (self.live().filter_map(|(_, t)| t.frame.delay_end))
+            .chain(self.next_timer())
+            .min()
+            .map_or(SimTime::MAX, |t| t.max(now))
+    }
+
+    /// The task to run: the highest ready priority; among equals the current one keeps the
+    /// CPU until the tick changes (or it yields), then the next in handle order.
+    fn pick(&mut self) -> Option<usize> {
+        let now = self.store.data().time;
+        let cur_ready = self.tasks[self.cur].as_ref().is_some_and(|t| t.ready(now));
+        if cur_ready && !self.store.data().irq_on {
+            return Some(self.cur); // critical section: no switch
+        }
+        let best = self
+            .live()
+            .filter(|(_, t)| t.ready(now))
+            .map(|(_, t)| t.prio)
+            .max()?;
+        let tick = now / PS_PER_MS;
+        let turn = std::mem::replace(&mut self.tick, tick) != tick;
+        let n = self.tasks.len();
+        let start = if turn || !cur_ready {
+            self.cur + 1
+        } else {
+            self.cur
+        };
+        (start..start + n).map(|i| i % n).find(|&i| {
+            self.tasks[i]
+                .as_ref()
+                .is_some_and(|t| t.ready(now) && t.prio == best)
+        })
+    }
+
+    /// Makes task `next` current, swapping shadow stacks.
+    fn switch(&mut self, next: usize) {
+        if next == self.cur {
+            return;
+        }
+        if let Some(sp) = self.stack_pointer {
+            if let Some(t) = self.tasks[self.cur].as_mut() {
+                t.sp = sp.get(&self.store).i32().expect("i32 global");
+            }
+            let to = self.tasks[next].as_ref().expect("live").sp;
+            sp.set(&mut self.store, Val::I32(to))
+                .expect("mutable global");
+        }
+        self.cur = next;
+    }
+
+    /// Serves a kernel call of the running frame; returns the step to report.
+    fn rtos(&mut self, op: Rtos) -> Result<(), String> {
+        let now = self.store.data().time;
+        let in_handler = self.handler.is_some();
+        let mut ret = None;
+        match op {
+            Rtos::Create { f, arg, sp, prio } if !in_handler => {
+                if self.stack_pointer.is_none() || self.task_entry.is_none() {
+                    return Err(
+                        "firmware cannot run tasks (no __stack_pointer or lt_task export)".into(),
+                    );
+                }
+                self.tasks.push(Some(Task {
+                    frame: Frame::new(Pending::Task(f, arg)),
+                    prio,
+                    sp: sp as i32,
+                    waiting: None,
+                }));
+                ret = Some(self.tasks.len() as i32);
+            }
+            Rtos::Delete(h) if !in_handler => {
+                let i = if h == 0 { self.cur } else { h as usize - 1 };
+                if let Some(slot) = self.tasks.get_mut(i) {
+                    *slot = None;
+                }
+            }
+            Rtos::Yield if !in_handler => self.tick = u64::MAX,
+            Rtos::Wait { addr, timeout } if !in_handler => {
+                let t = self.task();
+                match timeout {
+                    Some(0) => ret = Some(0),
+                    _ => {
+                        t.waiting = Some(addr);
+                        t.frame.delay_end = timeout.map(|d| now + d);
+                    }
+                }
+            }
+            Rtos::Signal(addr) => {
+                for t in self.tasks.iter_mut().flatten() {
+                    if t.waiting == Some(addr) {
+                        t.waiting = None;
+                        t.frame.delay_end = None;
+                        t.frame.ret = Some(1);
+                    }
+                }
+            }
+            op => return Err(format!("{op:?} is not allowed in an interrupt handler")),
+        }
+        if let Some(f) = self.frame_mut() {
+            f.ret = f.ret.or(ret);
+        }
+        Ok(())
+    }
+
+    /// The running frame: the handler, else the current task's (`None` once deleted).
+    fn frame_mut(&mut self) -> Option<&mut Frame> {
+        match &mut self.handler {
+            Some(f) => Some(f),
+            None => self.tasks[self.cur].as_mut().map(|t| &mut t.frame),
+        }
+    }
+
+    fn next_timer(&self) -> Option<SimTime> {
+        self.store.data().timers.values().map(|t| t.next).min()
     }
 
     /// Queues the handlers of timers due by now and moves their deadlines on.
@@ -520,24 +760,22 @@ impl FastBoard {
 
     /// Runs the sketch until it needs the outside world, waits, or exhausts its slice.
     pub fn run(&mut self) -> Step {
-        if let Pending::Halted(msg) = &self.frames[0].pending {
+        if let Some(msg) = &self.halted {
             return Step::Halted(msg.clone());
         }
-        // Inside the main call's delay: on to a timer deadline before its end, unless an
-        // interrupt already set the time.
-        if let (1, Some(end), true) = (
-            self.frames.len(),
-            self.frames[0].delay_end,
-            self.queued.is_empty(),
-        ) {
-            let t = self.next_timer().filter(|&t| t < end).unwrap_or(end);
-            let h = self.store.data_mut();
-            h.time = h.time.max(t);
+        // Nothing can run: on to the earliest delay end or timer deadline (the caller only
+        // runs a waiting board once global time got there, or an interrupt pulled it).
+        if self.handler.is_none() && self.answer.is_none() && self.queued.is_empty() {
+            let t = self.resume_at();
+            if t != SimTime::MAX {
+                let h = self.store.data_mut();
+                h.time = h.time.max(t);
+            }
         }
         self.fire_timers();
         // Interrupts nest no deeper than one handler, wait while disabled, and never come
-        // between a request and the answer the main call is about to get.
-        if self.frames.len() == 1
+        // between a request and the answer the running task is about to get.
+        if self.handler.is_none()
             && self.answer.is_none()
             && self.store.data().irq_on
             && self.isr.is_some()
@@ -548,22 +786,33 @@ impl FastBoard {
                     Irq::Timer(_, f) => Some(f),
                 };
                 if let Some(f) = f {
-                    self.frames.push(Frame {
-                        pending: Pending::Isr(f),
-                        delay_end: None,
-                    });
+                    self.handler = Some(Frame::new(Pending::Isr(f)));
                     break;
                 }
             }
         }
-        let depth = self.frames.len() - 1;
-        let frame = &mut self.frames[depth];
-        if let Some(end) = frame.delay_end.take() {
+        if self.handler.is_none() && self.answer.is_none() {
+            match self.pick() {
+                Some(next) => self.switch(next),
+                None => return Step::Wait(self.resume_at()),
+            }
+        }
+        let in_handler = self.handler.is_some();
+        let Some(frame) = self.frame_mut() else {
+            return Step::Wait(self.resume_at());
+        };
+        let end = frame.delay_end.take();
+        let ret = frame.ret.take();
+        let pending = std::mem::replace(&mut frame.pending, Pending::Start);
+        // Still waiting when picked: its timeout ended the wait.
+        let timed_out = !in_handler && self.task().waiting.take().is_some();
+        let ret = ret.or(timed_out.then_some(0));
+        if let Some(end) = end {
             let h = self.store.data_mut();
             h.time = h.time.max(end);
         }
         // A bulk op (memory.fill/copy) can cost more than one slice: grant what it needs.
-        let slice = match &frame.pending {
+        let slice = match &pending {
             Pending::Fuel(call) => SLICE.max(call.required_fuel()),
             _ => SLICE,
         };
@@ -571,58 +820,68 @@ impl FastBoard {
             .set_fuel(slice)
             .expect("fuel metering is enabled");
         self.store.data_mut().slice = slice;
-        let result = match std::mem::replace(&mut frame.pending, Pending::Start) {
+        let result = match pending {
             Pending::Start if self.setup_done => self.loop_fn.call_resumable(&mut self.store, ()),
             Pending::Start => self.setup.call_resumable(&mut self.store, ()),
+            Pending::Task(f, arg) => {
+                let entry = self.task_entry.as_ref().expect("checked at create");
+                entry.call_resumable(&mut self.store, (f as i32, arg as i32))
+            }
             Pending::Isr(f) => {
                 let isr = self.isr.as_ref().expect("checked when queued");
                 isr.call_resumable(&mut self.store, f as i32)
             }
             Pending::Host(call) => {
-                let answer: Vec<Val> = self.answer.take().map(Val::I32).into_iter().collect();
+                let answer = self.answer.take().or(ret);
+                let answer: Vec<Val> = answer.map(Val::I32).into_iter().collect();
                 call.resume(&mut self.store, &answer)
             }
             Pending::Fuel(call) => call.resume(&mut self.store),
-            Pending::Halted(_) => unreachable!(),
         };
         let used = slice - self.store.get_fuel().unwrap_or(0);
         let host = self.store.data_mut();
         host.time += used * host.ps_per_fuel;
         let now = host.time;
-        let frame = &mut self.frames[depth];
         match result {
-            Ok(TypedResumableCall::Finished(())) if depth > 0 => {
-                self.frames.pop();
-                // Back to the main call: still inside its delay (unless the handler woke it),
-                // or ready to go on.
+            Ok(TypedResumableCall::Finished(())) if in_handler => {
+                self.handler = None;
+                // Back to the task: still blocked (unless the handler woke it), or ready.
                 if std::mem::take(&mut self.store.data_mut().wake) {
-                    self.frames[0].delay_end = None;
+                    let t = self.task();
+                    if t.waiting.is_none() {
+                        t.frame.delay_end = None;
+                    }
                 }
-                match self.frames[0].delay_end {
-                    Some(end) => Step::Wait(self.wait_until(end)),
-                    None => Step::Wait(now),
-                }
+                Step::Wait(self.resume_at())
             }
-            Ok(TypedResumableCall::Finished(())) => {
+            Ok(TypedResumableCall::Finished(())) if self.cur == 0 => {
                 self.setup_done = true;
                 Step::Wait(now)
             }
+            Ok(TypedResumableCall::Finished(())) => {
+                // A task function that returns ends the task.
+                self.tasks[self.cur] = None;
+                Step::Wait(self.resume_at())
+            }
             Ok(TypedResumableCall::OutOfFuel(call)) => {
-                frame.pending = Pending::Fuel(call);
+                self.frame_mut().expect("running").pending = Pending::Fuel(call);
                 Step::Wait(now)
             }
             Ok(TypedResumableCall::HostTrap(call)) => {
-                match call.host_error().downcast_ref::<Trap>().cloned() {
+                let trap = call.host_error().downcast_ref::<Trap>().cloned();
+                let msg = call.host_error().to_string();
+                self.frame_mut().expect("running").pending = Pending::Host(call);
+                match trap {
                     Some(Trap::Delay(d)) => {
-                        frame.pending = Pending::Host(call);
-                        frame.delay_end = Some(now + d);
-                        Step::Wait(self.wait_until(now + d))
+                        self.frame_mut().expect("running").delay_end = Some(now + d);
+                        Step::Wait(self.resume_at())
                     }
-                    Some(Trap::Io(req)) => {
-                        frame.pending = Pending::Host(call);
-                        Step::Request(now, req)
-                    }
-                    None => self.halt(call.host_error().to_string()),
+                    Some(Trap::Io(req)) => Step::Request(now, req),
+                    Some(Trap::Rtos(op)) => match self.rtos(op) {
+                        Ok(()) => Step::Wait(self.resume_at()),
+                        Err(msg) => self.halt(msg),
+                    },
+                    None => self.halt(msg),
                 }
             }
             Err(err) => self.halt(err.to_string()),
@@ -630,8 +889,8 @@ impl FastBoard {
     }
 
     fn halt(&mut self, msg: String) -> Step {
-        self.frames.truncate(1);
-        self.frames[0].pending = Pending::Halted(msg.clone());
+        self.handler = None;
+        self.halted = Some(msg.clone());
         Step::Halted(msg)
     }
 }
@@ -707,7 +966,9 @@ mod tests {
             steps += 1;
             match b.run() {
                 Step::Wait(t) => {
-                    if b.setup_done && matches!(b.frames[0].pending, Pending::Start) {
+                    if b.setup_done
+                        && matches!(b.tasks[0].as_ref().unwrap().frame.pending, Pending::Start)
+                    {
                         break t;
                     }
                 }
@@ -791,9 +1052,9 @@ mod tests {
                 }
                 Step::Wait(t)
                     if b.setup_done
-                        && b.frames.len() == 1
-                        && b.frames[0].delay_end.is_none()
-                        && matches!(b.frames[0].pending, Pending::Start) =>
+                        && b.handler.is_none()
+                        && b.tasks[0].as_ref().unwrap().frame.delay_end.is_none()
+                        && matches!(b.tasks[0].as_ref().unwrap().frame.pending, Pending::Start) =>
                 {
                     break t / PS_PER_MS;
                 }

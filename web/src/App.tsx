@@ -21,9 +21,9 @@ const LIVE: Record<string, { key: string; label: string; min: number; max: numbe
   servo: [{ key: 'load_nm', label: 'Load torque, 0–0.3 N·m (live)', min: 0, max: 0.3 }],
   dc_motor: [{ key: 'load_nm', label: 'Load torque, 0–0.5 N·m (live)', min: 0, max: 0.5 }],
 };
-const PARAM_LABELS: Record<string, string> = { ohms: 'Resistance (Ω)', watts: 'Power rating (W)', vf: 'Forward voltage (V)', if_ref: 'Reference current (A)', n: 'Ideality', rs: 'Series R (Ω)', if_max: 'Max current (A)', pos: 'Position (0–1)', vr_max: 'Max reverse voltage (V)', vz: 'Zener voltage (V)', iz_ref: 'Zener test current (A)', rz: 'Zener impedance (Ω)', p_max: 'Max power (W)', on: 'On (0/1)', v: 'Voltage (V)', r_int: 'Internal resistance (Ω)', i_max: 'Max current (A)', r10: 'Resistance at 10 lux (Ω)', gamma: 'Gamma', r_dark: 'Dark resistance (Ω)', lux: 'Light (lux)', r25: 'Resistance at 25 °C (Ω)', beta: 'Beta (K)', temp_c: 'Temperature (°C)', bf: 'Forward gain β', br: 'Reverse gain', vbe: 'Vbe at ref. current (V)', ic_ref: 'Ref. collector current (A)', ic_max: 'Max collector current (A)', vth: 'Threshold voltage (V)', k: 'Transconductance k (A/V²)', lambda: 'Channel-length modulation (1/V)', vgs_max: 'Max |Vgs| (V)', id_max: 'Max drain current (A)', accurate: 'Accurate mode', addr: 'I2C address (decimal)', r_load: 'Supply load (Ω)', v_min: 'Min supply (V)', v_max: 'Max supply (V)', us_min: 'Pulse at 0° (µs)', us_max: 'Pulse at full range (µs)', range_deg: 'Range (°)', deg_per_s: 'Speed (°/s)', torque_nm: 'Stall torque (N·m)', load_nm: 'Load torque (N·m)', r_stall: 'Stall load (Ω)', r: 'Winding resistance (Ω)', friction: 'Friction (N·m·s)', gear: 'Gear ratio', vih: 'Input high threshold (V)', r_in: 'Input resistance (Ω)', r_en: 'Enable pull-up (Ω)', vsat: 'Saturation drop at 1 A (V)', r_on: 'On resistance (Ω)' };
+const PARAM_LABELS: Record<string, string> = { ohms: 'Resistance (Ω)', watts: 'Power rating (W)', vf: 'Forward voltage (V)', if_ref: 'Reference current (A)', n: 'Ideality', rs: 'Series R (Ω)', if_max: 'Max current (A)', pos: 'Position (0–1)', vr_max: 'Max reverse voltage (V)', vz: 'Zener voltage (V)', iz_ref: 'Zener test current (A)', rz: 'Zener impedance (Ω)', p_max: 'Max power (W)', on: 'On (0/1)', v: 'Voltage (V)', r_int: 'Internal resistance (Ω)', i_max: 'Max current (A)', r10: 'Resistance at 10 lux (Ω)', gamma: 'Gamma', r_dark: 'Dark resistance (Ω)', lux: 'Light (lux)', r25: 'Resistance at 25 °C (Ω)', beta: 'Beta (K)', temp_c: 'Temperature (°C)', bf: 'Forward gain β', br: 'Reverse gain', vbe: 'Vbe at ref. current (V)', ic_ref: 'Ref. collector current (A)', ic_max: 'Max collector current (A)', vth: 'Threshold voltage (V)', k: 'Transconductance k (A/V²)', lambda: 'Channel-length modulation (1/V)', vgs_max: 'Max |Vgs| (V)', id_max: 'Max drain current (A)', accurate: 'Accurate mode', sketch: 'Arduino C++ sketch', addr: 'I2C address (decimal)', r_load: 'Supply load (Ω)', v_min: 'Min supply (V)', v_max: 'Max supply (V)', us_min: 'Pulse at 0° (µs)', us_max: 'Pulse at full range (µs)', range_deg: 'Range (°)', deg_per_s: 'Speed (°/s)', torque_nm: 'Stall torque (N·m)', load_nm: 'Load torque (N·m)', r_stall: 'Stall load (Ω)', r: 'Winding resistance (Ω)', friction: 'Friction (N·m·s)', gear: 'Gear ratio', vih: 'Input high threshold (V)', r_in: 'Input resistance (Ω)', r_en: 'Enable pull-up (Ω)', vsat: 'Saturation drop at 1 A (V)', r_on: 'On resistance (Ω)' };
 /** On/off parameters, shown as checkboxes. */
-const FLAGS = new Set(['on', 'accurate']);
+const FLAGS = new Set(['on', 'accurate', 'sketch']);
 /** Starting point for a board that has no sketch yet. */
 const TEMPLATE: Record<string, string> = {
   arduino: 'void setup() {\n  pinMode(LED_BUILTIN, OUTPUT);\n}\n\nvoid loop() {\n  digitalWrite(LED_BUILTIN, HIGH);\n  delay(500);\n  digitalWrite(LED_BUILTIN, LOW);\n  delay(500);\n}\n',
@@ -51,8 +51,8 @@ async function exampleFiles(name: string): Promise<Files> {
       continue;
     }
     // Ask only for files that exist: static hosts may answer a missing path with index.html.
-    const py = isPython(part.kind);
-    const wanted = [[`${part.id}.${py ? 'py' : 'ino'}`, `firmware/${part.id}/${sketchFile(part.kind)}`]];
+    const py = isPython(part);
+    const wanted = [[`${part.id}.${py ? 'py' : 'ino'}`, `firmware/${part.id}/${sketchFile(part)}`]];
     if (!py) wanted.push([`${part.id}.wasm`, `.build/${part.id}.wasm`]);
     for (const [url, path] of wanted) {
       const r = await fetch(dir + url);
@@ -158,7 +158,7 @@ export function App() {
     const { project: p, sketches, firmware } = fromFiles(files);
     setFirmwareBytes(firmware);
     const all: Record<string, Firmware> = Object.fromEntries(Object.entries(firmware).map(([b, wasm]) => [b, { wasm }]));
-    for (const part of p.parts.filter((x) => isPython(x.kind) && sketches[x.id] !== undefined)) {
+    for (const part of p.parts.filter((x) => isPython(x) && sketches[x.id] !== undefined)) {
       all[part.id] = { wasm: await micropython(), script: sketches[part.id] };
     }
     setSketches(sketches);
@@ -302,7 +302,8 @@ export function App() {
   const [progress, setProgress] = useState(1);
   const boardParts = project?.parts.filter((p) => isBoard(p.kind)) ?? [];
   const code = boardParts.find((p) => p.id === codeBoard) ?? boardParts[0];
-  const codeText = code ? (sketches[code.id] ?? TEMPLATE[partDef(code.kind)?.board?.firmware ?? 'arduino']) : '';
+  // shortcut: flipping a board's `sketch` flag keeps already-edited code; clear it to get the other template.
+  const codeText = code ? (sketches[code.id] ?? TEMPLATE[isPython(code) ? 'micropython' : 'arduino']) : '';
   const accurateParam = (p: Project['parts'][number]) => (p.params?.accurate ?? partDef(p.kind)?.model.params.accurate ?? 0) >= 0.5;
   // Selecting a board on the canvas opens its sketch.
   useEffect(() => {
@@ -313,7 +314,7 @@ export function App() {
     const board = code;
     const sketch = codeText;
     if (!backend || !board) return;
-    if (isPython(board.kind)) {
+    if (isPython(board)) {
       // Python needs no build: restart the interpreter with the edited script.
       try {
         backend.setFirmware(board.id, { wasm: await micropython(), script: sketch });
@@ -468,7 +469,7 @@ export function App() {
                 {isBoard(sel.kind) && <button onClick={() => (setCodeBoard(sel.id), setTab('sketch'))}>Edit sketch</button>}
                 {sel.kind.startsWith('user/') && <button onClick={() => editComponent(partDef(sel.kind)!)}>Edit component</button>}
                 {Object.entries({ ...partDef(sel.kind)?.model.params, ...sel.params })
-                  .filter(([k]) => k !== 'accurate' || partDef(sel.kind)?.board?.mcu === 'ATmega328P')
+                  .filter(([k]) => (k !== 'accurate' || partDef(sel.kind)?.board?.mcu === 'ATmega328P') && (k !== 'sketch' || partDef(sel.kind)?.board?.firmware === 'micropython'))
                   .map(([k, v]) =>
                     FLAGS.has(k) ? (
                       <label key={k} className="field">
@@ -569,11 +570,11 @@ export function App() {
                       <b>{code.id}</b>
                     )}
                     <span className="muted">
-                      {isPython(code.kind) ? 'MicroPython main.py' : accurateParam(code) ? 'Arduino sketch · accurate mode' : 'Arduino sketch · fast mode'}
+                      {isPython(code) ? 'MicroPython main.py' : accurateParam(code) ? 'Arduino sketch · accurate mode' : 'Arduino sketch · fast mode'}
                     </span>
                   </div>
                   <textarea className="code" spellCheck={false} value={codeText} onChange={(e) => setSketches((s) => ({ ...s, [code.id]: e.target.value }))} aria-label="Sketch source" />
-                  <button className="primary" onClick={build} disabled={building}>{building ? 'Building…' : isPython(code.kind) ? 'Run script' : 'Build & run'}</button>
+                  <button className="primary" onClick={build} disabled={building}>{building ? 'Building…' : isPython(code) ? 'Run script' : 'Build & run'}</button>
                 </>
               )
             ) : (

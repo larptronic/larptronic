@@ -1,0 +1,6 @@
+[
+  { "t_ms": 250, "part": "btn", "action": "press" },
+  { "t_ms": 300, "part": "btn", "action": "release" },
+  { "t_ms": 650, "part": "btn", "action": "press" },
+  { "t_ms": 700, "part": "btn", "action": "release" }
+]

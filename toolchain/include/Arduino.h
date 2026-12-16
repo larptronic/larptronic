@@ -44,7 +44,11 @@ size_t strlen(const char* s);
 #define INPUT 0
 #define OUTPUT 1
 #define INPUT_PULLUP 2
+#ifdef ESP32
+#define LED_BUILTIN 2
+#else
 #define LED_BUILTIN 13
+#endif
 #ifdef ARDUINO_AVR_MEGA2560
 // Mega 2560 variant: D0–D53, then A0–A15.
 #define A0 54
@@ -67,6 +71,27 @@ static const uint8_t SDA = 20, SCL = 21;
 // External interrupts INT0–INT5 on D2, D3, D21, D20, D19, D18.
 #define digitalPinToInterrupt(p) ((p) == 2 ? 0 : (p) == 3 ? 1 : (p) >= 18 && (p) <= 21 ? 23 - (p) : -1)
 inline int __interrupt_pin(uint8_t n) { return n < 2 ? 2 + n : n < 6 ? 23 - n : -1; }
+#elif defined(ESP32)
+// ESP32 (Arduino-ESP32 numbering): pins are GPIO numbers; every GPIO can interrupt.
+static const uint8_t SDA = 21, SCL = 22;
+#define digitalPinToInterrupt(p) (p)
+inline int __interrupt_pin(uint8_t n) { return n < 40 ? n : -1; }
+#define A0 36
+#define A3 39
+#define A4 32
+#define A5 33
+#define A6 34
+#define A7 35
+#define A10 4
+#define A11 0
+#define A12 2
+#define A13 15
+#define A14 13
+#define A15 12
+#define A16 14
+#define A17 27
+#define A18 25
+#define A19 26
 #else
 // UNO/Nano: D0–D13, then A0–A5; A6/A7 exist on the Nano only (analog input only).
 static const uint8_t SDA = 18, SCL = 19; // A4, A5
@@ -201,4 +226,8 @@ class HardwareSerial : public Print {
 extern HardwareSerial Serial;
 #ifdef ARDUINO_AVR_MEGA2560
 extern HardwareSerial Serial1, Serial2, Serial3;
+#endif
+
+#ifdef ESP32
+#include <FreeRTOS.h> // Arduino-ESP32 sketches use FreeRTOS without including it
 #endif

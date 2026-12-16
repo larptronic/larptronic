@@ -580,6 +580,47 @@ fn esp32_irq_adc_counts_presses_and_samples_the_adc() {
     );
 }
 
+/// FreeRTOS on the ESP32 (C++): ISR → semaphore → high-priority task → queue → logger,
+/// a periodic sampler (vTaskDelayUntil) and loop() as the low-priority blinker.
+#[test]
+fn esp32_freertos_tasks_queue_and_semaphores() {
+    let r = run("esp32-freertos", "1.05s");
+    assert!(codes(&r).is_empty(), "{:?}", codes(&r));
+    assert_eq!(
+        r["serial"]["esp32"],
+        "sample 1\r\npress at 250\r\nsample 2\r\nsample 3\r\npress at 650\r\nsample 4\r\nsample 5\r\n"
+    );
+    assert!(
+        r["leds_ma"]["led1"].as_f64().unwrap() > 1.0,
+        "blinker on at 1 s"
+    );
+}
+
+/// Equal priorities share the CPU tick by tick; a higher priority preempts both.
+#[test]
+fn esp32_freertos_round_robin_and_preemption() {
+    let dir = variant("esp32-freertos", "rr", |d| {
+        std::fs::write(
+            d.join("firmware/esp32/sketch.ino"),
+            "volatile unsigned long a = 0, b = 0;\n\
+             void spinA(void*) { for (;;) a++; }\n\
+             void spinB(void*) { for (;;) b++; }\n\
+             void high(void*) { for (;;) { vTaskDelay(100); Serial.print(a > 0 && b > 0 ? \"both \" : \"starved \"); Serial.println(xTaskGetTickCount()); } }\n\
+             void setup() {\n\
+               Serial.begin(115200);\n\
+               xTaskCreate(spinA, \"a\", 1024, nullptr, 1, nullptr);\n\
+               xTaskCreate(spinB, \"b\", 1024, nullptr, 1, nullptr);\n\
+               xTaskCreate(high, \"h\", 2048, nullptr, 5, nullptr);\n\
+             }\n\
+             void loop() { delay(1000); }\n",
+        )
+        .unwrap();
+        std::fs::write(d.join("stimuli/default.json"), "[]").unwrap();
+    });
+    let r = run_dir(&dir, "350ms");
+    assert_eq!(r["serial"]["esp32"], "both 100\r\nboth 200\r\nboth 300\r\n");
+}
+
 #[test]
 fn spi_adc_reads_the_pot_and_draws_the_bar() {
     let r = run("spi-adc", "1s");

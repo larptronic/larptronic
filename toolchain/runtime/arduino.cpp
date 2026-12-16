@@ -7,6 +7,8 @@ HardwareSerial Serial1(1), Serial2(2), Serial3(3); // Mega only; declared by its
 extern "C" {
 // The host calls interrupt handlers through this (they are function-table indices).
 __attribute__((export_name("lt_isr"))) void lt_isr(void (*fn)()) { fn(); }
+// FreeRTOS tasks start here (the board switches shadow stacks; returning ends the task).
+__attribute__((export_name("lt_task"))) void lt_task(void (*fn)(void*), void* arg) { fn(arg); }
 void* memcpy(void* d, const void* s, size_t n) {
   auto* dp = (unsigned char*)d; auto* sp = (const unsigned char*)s;
   while (n--) *dp++ = *sp++;

@@ -1,7 +1,7 @@
 [
   {
     "schema": 1,
-    "version": "1.2.0",
+    "version": "1.3.0",
     "id": "core/uno-compatible",
     "name": "UNO R3-compatible board (ATmega328P, 5 V)",
     "category": [
@@ -155,7 +155,8 @@
       "kind": "builtin",
       "id": "mcu",
       "params": {
-        "accurate": 0.0
+        "accurate": 0.0,
+        "sketch": 1.0
       }
     },
     "visual": {
@@ -232,7 +233,7 @@
   },
   {
     "schema": 1,
-    "version": "1.0.0",
+    "version": "1.1.0",
     "id": "core/nano-compatible",
     "name": "Nano-compatible board (ATmega328P, 5 V)",
     "category": [
@@ -398,7 +399,8 @@
       "kind": "builtin",
       "id": "mcu",
       "params": {
-        "accurate": 0.0
+        "accurate": 0.0,
+        "sketch": 1.0
       }
     },
     "visual": {
@@ -479,7 +481,7 @@
   },
   {
     "schema": 1,
-    "version": "1.0.0",
+    "version": "1.1.0",
     "id": "core/mega2560-compatible",
     "name": "Mega 2560-compatible board (ATmega2560, 5 V)",
     "category": [
@@ -933,7 +935,8 @@
       "kind": "builtin",
       "id": "mcu",
       "params": {
-        "accurate": 0.0
+        "accurate": 0.0,
+        "sketch": 1.0
       }
     },
     "visual": {
@@ -1076,7 +1079,7 @@
   },
   {
     "schema": 1,
-    "version": "1.3.0",
+    "version": "1.4.0",
     "id": "core/esp32-devkit-30",
     "name": "ESP32 DevKit, 30-pin (ESP32-WROOM, 3.3 V)",
     "category": [
@@ -1260,7 +1263,8 @@
       "kind": "builtin",
       "id": "mcu",
       "params": {
-        "accurate": 0.0
+        "accurate": 0.0,
+        "sketch": 0.0
       }
     },
     "visual": {
@@ -1270,6 +1274,7 @@
       "mcu": "ESP32",
       "firmware": "micropython",
       "ps_per_fuel": 500,
+      "sketch_ps_per_fuel": 3000,
       "gpio": [
         "",
         "TX0",
@@ -1363,7 +1368,11 @@
         { "port": 0, "tx": 1, "rx": 3 },
         { "port": 2, "tx": 17, "rx": 16 }
       ],
-      "radio": true
+      "radio": true,
+      "defines": [
+        "ESP32",
+        "ARDUINO_ARCH_ESP32"
+      ]
     }
   }
 ]

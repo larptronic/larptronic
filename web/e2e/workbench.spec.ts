@@ -308,3 +308,13 @@ test('an SPI LED matrix lights up and a button interrupt counts presses', async 
   await page.mouse.up();
   await expect(page.getByTestId('serial')).toContainText('presses 1');
 });
+
+test('an ESP32 runs an Arduino C++ sketch with FreeRTOS tasks', async ({ page }) => {
+  await open(page, 'esp32-freertos');
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByTestId('serial')).toContainText('sample 1\nsample 2', { timeout: 10000 });
+  // The board's flag picks C++ over MicroPython.
+  await page.getByRole('button', { name: 'Sketch', exact: true }).click();
+  await expect(page.getByLabel('Sketch source')).toHaveValue(/xTaskCreatePinnedToCore/);
+  await expect(page.getByRole('button', { name: 'Build & run' })).toBeVisible();
+});
