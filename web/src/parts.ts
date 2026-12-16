@@ -1,6 +1,6 @@
 // Canvas2D layouts named by a part's `visual.layout` (clean-room, schematic-style artwork).
 // shortcut: drawn with Canvas2D into one texture per part; SVG artwork + atlas come with the asset pipeline.
-import type { Part } from './backend/types';
+import type { Display, Part } from './backend/types';
 import { partDef } from './library';
 
 export interface PartLayout {
@@ -10,6 +10,8 @@ export interface PartLayout {
   /** Glow spots driven by `RunReport.leds_ma` keys, relative to the part origin; color defaults to `visual.color`. */
   leds?: { key: (p: Part) => string; at: [number, number]; r: number; color?: string }[];
   draw(ctx: CanvasRenderingContext2D, part: Part): void;
+  /** Live screen at `at` (w×h world units), drawn into its own `px`-sized canvas from `RunReport.displays[part.id]`. */
+  screen?: { at: [number, number]; w: number; h: number; px: [number, number]; draw(ctx: CanvasRenderingContext2D, d: Display | undefined): void };
 }
 
 const UNO_TOP = ['D13', 'D12', 'D11', 'D10', 'D9', 'D8', 'D7', 'D6', 'D5', 'D4', 'D3', 'D2', 'D1', 'D0'];
@@ -380,6 +382,73 @@ Object.assign(LAYOUTS, {
       pinDots(ctx, this.pins);
     },
   },
+} satisfies Record<string, PartLayout>);
+
+/** Module board with a header (`pins` left to right at y = 6) and a screen window. */
+function module(w: number, h: number, color: string, names: string[], title: (p: Part) => string): PartLayout {
+  const pins = Object.fromEntries(names.map((n, i) => [n, [w / 2 - ((names.length - 1) * 14) / 2 + i * 14, 6] as [number, number]]));
+  return {
+    w,
+    h,
+    pins,
+    draw(ctx, part) {
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, w, h);
+      ctx.font = '6px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#e8f1f5';
+      for (const [n, [x]] of Object.entries(pins)) ctx.fillText(n, x, 18);
+      label(ctx, title(part), 4, h - 3);
+      pinDots(ctx, pins);
+    },
+  };
+}
+
+const OLED_ON = '#8fd8ff';
+const LCD = { lit: '#9ccc3c', dark: '#3d4f1c', ink: '#1d2a0c', inkDark: '#93a86a' };
+
+Object.assign(LAYOUTS, {
+  // 0.96" OLED breakout: 128×64 pixels, header GND VCC SCL SDA.
+  oled: {
+    ...module(100, 82, '#1c3a63', ['GND', 'VCC', 'SCL', 'SDA'], (p) => `${p.id} · SSD1306`),
+    screen: {
+      at: [6, 24],
+      w: 88,
+      h: 44,
+      px: [128, 64],
+      draw(ctx, d) {
+        ctx.fillStyle = '#05070a';
+        ctx.fillRect(0, 0, 128, 64);
+        if (d?.kind !== 'pixels' || !d.on) return;
+        ctx.fillStyle = OLED_ON;
+        d.rows.forEach((row, y) => {
+          for (let x = 0; x < d.w; x++) if ((parseInt(row[x >> 2], 16) >> (3 - (x & 3))) & 1) ctx.fillRect(x, y, 1, 1);
+        });
+      },
+    },
+  },
+  // 16×2 character LCD with an I2C backpack (header GND VCC SDA SCL).
+  lcd1602: {
+    ...module(200, 82, '#1a5b2a', ['GND', 'VCC', 'SDA', 'SCL'], (p) => `${p.id} · LCD 1602 I2C`),
+    screen: {
+      at: [12, 24],
+      w: 176,
+      h: 44,
+      px: [352, 88],
+      draw(ctx, d) {
+        const lit = d?.kind === 'text' && d.backlight;
+        ctx.fillStyle = lit ? LCD.lit : LCD.dark;
+        ctx.fillRect(0, 0, 352, 88);
+        if (d?.kind !== 'text' || !d.on) return;
+        ctx.fillStyle = lit ? LCD.ink : LCD.inkDark;
+        ctx.font = '28px monospace';
+        ctx.textAlign = 'center';
+        d.rows.forEach((row, y) => [...row].forEach((c, x) => ctx.fillText(c, 14 + x * 20.5, 34 + y * 38)));
+      },
+    },
+  },
+  // LM75A breakout: header VCC GND SDA SCL; the temperature is a live input.
+  lm75: module(70, 48, '#5b1a4a', ['VCC', 'GND', 'SDA', 'SCL'], (p) => `${p.id} · LM75A ${p.params?.temp_c ?? partDef(p.kind)?.model.params.temp_c} °C`),
 } satisfies Record<string, PartLayout>);
 
 // Project components get a generic box: pins down the left side, then the right, labelled.

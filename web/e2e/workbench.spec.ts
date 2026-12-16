@@ -276,3 +276,12 @@ test('boards are added from the palette and each board has its own sketch', asyn
   await page.getByLabel('Serial monitor board').selectOption('esp32');
   await expect(page.getByTestId('serial')).toContainText('esp32 says hi');
 });
+
+test('I2C displays show the sketch output on the canvas and in the inspector', async ({ page }) => {
+  await open(page, 'i2c-displays');
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByTestId('serial')).toContainText('23.5');
+  // LCD "lcd" spans world (400,0)–(600,82): click its lower edge, away from the header pins.
+  await page.mouse.click(...(await toScreen(page, 500, 76)));
+  await expect(page.getByLabel('lcd shows')).toHaveText('Temperature:    \n23.5°C          ');
+});

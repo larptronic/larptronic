@@ -94,6 +94,27 @@ fn esp32_runs_micropython() {
 }
 
 #[test]
+fn esp32_micropython_drives_the_i2c_bus() {
+    let r = run("esp32-i2c", "1.6s");
+    assert_eq!(
+        r["serial"]["esp32"],
+        "found ['0x3c', '0x48']\ntemp 21.0\ntemp 21.0\ntemp 40.0\ntemp 40.0\n"
+    );
+    assert!(codes(&r).is_empty(), "{:?}", codes(&r));
+    // 40 °C → an 80-column bar on page 3 (rows 24–31), nothing else lit.
+    let rows = r["displays"]["oled"]["rows"].as_array().unwrap();
+    let bar = format!("{}{}", "f".repeat(20), "0".repeat(12));
+    for (y, row) in rows.iter().enumerate() {
+        let want = if (24..32).contains(&y) {
+            bar.clone()
+        } else {
+            "0".repeat(32)
+        };
+        assert_eq!(row.as_str().unwrap(), want, "row {y}");
+    }
+}
+
+#[test]
 fn analog_read_follows_pot() {
     let r = run("analog", "1s");
     let serial = r["serial"]["uno"].as_str().unwrap();
@@ -458,6 +479,7 @@ fn uno_and_nano_sketches_give_the_same_output_in_both_modes() {
         "user-component",
         "uno-esp32-uart",
         "nano-mega-uart",
+        "i2c-displays",
     ] {
         let dir = variant(example, "accurate", |d| {
             let p = d.join("project.json");
@@ -475,7 +497,29 @@ fn uno_and_nano_sketches_give_the_same_output_in_both_modes() {
         let want = want.replace("t=1000", "t=999").replace("t=2000", "t=1999"); // blink
         assert_eq!(accurate["serial"].to_string(), want, "{example}");
         assert_eq!(accurate["leds_ma"], fast["leds_ma"], "{example}");
+        assert_eq!(accurate["displays"], fast["displays"], "{example}");
     }
+}
+
+#[test]
+fn i2c_displays_follow_the_sensor() {
+    let r = run("i2c-displays", "2.1s");
+    assert!(codes(&r).is_empty(), "{:?}", codes(&r));
+    let serial = r["serial"]["uno"].as_str().unwrap();
+    assert!(
+        serial.starts_with("23.5\r\n") && serial.ends_with("-4.5\r\n"),
+        "{serial}"
+    );
+    let lcd = &r["displays"]["lcd"];
+    assert_eq!(
+        lcd["rows"],
+        serde_json::json!(["Temperature:    ", "-4.5°C          "])
+    );
+    assert_eq!(lcd["backlight"], true);
+    // OLED: the title in the top rows and the frame's top edge at y = 12, x 0–127.
+    let oled = r["displays"]["oled"]["rows"].as_array().unwrap();
+    assert_eq!(oled[12], "f".repeat(32));
+    assert_ne!(oled[0], "0".repeat(32));
 }
 
 #[test]

@@ -910,6 +910,26 @@ Deviations:
 - The MCU total counts GPIO current only, not the chip's own supply current; the ATmega 100 mA per-port-group limits are not checked.
 - On-board regulators are ideal sources: no regulator dissipation or `T_j`, only the rail `i_max`.
 
+**I2C bus and displays** done (lifts the "no Wire" deviations above):
+- Byte-level bus in `sim-core`: `I2cStart{sda, scl, addr, read}` (→ ACK), `I2cWrite{byte}` (→ ACK), `I2cRead{ack}` (→ byte), `I2cStop`; trace codes 16–19. The simulator finds the targets by the nets of the board's SDA/SCL pins; a read is the AND of all addressed targets (open drain). A target answers only while VCC−GND ≥ `v_min`.
+- Device models (`app-core::i2c`, from the datasheets): `ssd1306` (128×64 OLED: command stream with arguments, horizontal/vertical/page addressing, column/page windows, segment remap, COM direction, start line, invert, display on/off), `lcd1602_i2c` (HD44780 behind a PCF8574: P0 RS, P1 RW, P2 E, P3 backlight, P4–P7 D4–D7; 8- then 4-bit init, DDRAM/CGRAM, entry mode, display shift, A00 ROM subset), `lm75` (LM75A: pointer, temperature 0.125 °C, config, THYST, TOS). `RunReport.displays` holds each display's content: pixels as hex rows, or text rows plus backlight.
+- Core pack 1.7.0 (42 parts): `core/oled-ssd1306-128x64-i2c` (0x3C), `core/lcd1602-i2c` (0x27), `core/lm75a-i2c` (0x48, live `temp_c`). `addr` must be 8–119.
+- Diagnostics: `I2C_ADDRESS_CONFLICT` (two targets with one address on one bus), `SUPPLY_OVERVOLTAGE` (VCC−GND above `v_max`), and at the first START `I2C_SDA_SCL_SWAPPED` (error) and `I2C_DEVICE_UNPOWERED` (warning).
+- Firmware side:
+  - `toolchain/libraries/` is on the include path of fast and accurate builds (CLI, desktop, in-browser compiler). `Wire.h`: one file, host calls in fast mode (the bus time is charged as SCL clocks: 10 for START + address, 9 per byte), TWI register polling on the ATmega328P; `begin()` resets 100 kHz in both. `LiquidCrystal_I2C.h` (the common library's method names) and `SSD1306.h` (1 KiB frame buffer, lines, rectangles, text with an original 5×7 font) are clean-room headers.
+  - `Print` is now the base class of `HardwareSerial`, `TwoWire` and the display drivers in both cores; `SDA`/`SCL` constants per variant (UNO/Nano 18/19, Mega 20/21); `pgm_read_byte` in fast mode.
+  - Accurate mode: TWI master in `mcu-accurate` (TWBR/TWSR/TWAR/TWDR/TWCR/TWAMR, prescaler, TWINT interrupt, status codes 0x08–0x58, one byte per 9 SCL periods).
+  - MicroPython: `machine.I2C(id, scl=, sda=, freq=)` (bus 0 defaults SCL 18/SDA 19, bus 1 25/26) and `machine.SoftI2C(scl, sda)` with `scan`, `writeto`, `readfrom`, `readfrom_into`, `writeto_mem`, `readfrom_mem`, `readfrom_mem_into`; address NACK raises `OSError(ENODEV)`.
+- Web/desktop: the OLED, LCD and LM75 layouts; screens are separate textures repainted only when the content changes; the inspector shows the LCD text (screen readers) and an LM75 temperature slider.
+- Examples `i2c-displays` (UNO + LCD + OLED + LM75, same displays and serial in fast and accurate mode) and `esp32-i2c` (MicroPython scan, LM75, raw SSD1306 commands) are in the acceptance and determinism suites; `i2c-displays` also in e2e.
+
+Deviations:
+- No electrical model of SDA/SCL: no pull-up check, no rise time, no 3.3 V/5 V level check (an ESP32 can drive a 5 V LCD backpack).
+- Controller only: no target (slave) mode, no clock stretching, no arbitration; STOP completes at once; no TWWC write-collision flag.
+- Fast mode charges bus time but not the CPU work at the real clock: `i2c-displays` runs ~15 ms per loop slower than accurate mode (fast-mode CPU timing estimate).
+- One display size each (128×64 OLED, 16×2 LCD); the LCD ROM maps only ASCII, ¥, →, ←, ° and CGRAM slots (drawn as ▒); OLED contrast, scrolling and charge-pump state are not modelled.
+- MicroPython has no `framebuf` or `ssd1306` module; `SoftI2C` is the same byte-level bus as `I2C`, and `timeout=` is ignored.
+
 Not started in M0: toolchain download on demand (desktop uses the system clang).
 
 Performance budgets measurable in M0 are gated in CI (`scripts/perf.mjs`): Uno fast-mode RTF on a CPU-bound sketch (`bench/uno-busy`: ~46× native, ~15× wasm under Node), edit → diagnostics on a 200-part circuit (~24 ms p95), LED fault reported at once, core wasm 0.3 MB brotli. Reaching the RTF budget needed a cache of solved circuits per pin-drive state (re-solving on every `digitalWrite` gave 3.5×). Sketch builds compile and link in separate clang calls, so a `wasm-opt` in PATH no longer changes the firmware.

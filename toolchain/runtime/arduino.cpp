@@ -28,19 +28,19 @@ int memcmp(const void* a, const void* b, size_t n) {
 size_t strlen(const char* s) { size_t n = 0; while (s[n]) ++n; return n; }
 }
 
-size_t HardwareSerial::print(unsigned long v, int base) {
+size_t Print::print(unsigned long v, int base) {
   char buf[33]; int i = 32; buf[i] = 0;
   if (base < 2) base = 10;
   do { int d = v % base; buf[--i] = d < 10 ? '0' + d : 'A' + d - 10; v /= base; } while (v);
   return write(buf + i);
 }
 
-size_t HardwareSerial::print(long v, int base) {
+size_t Print::print(long v, int base) {
   if (base == 10 && v < 0) return print('-') + print((unsigned long)(-v), 10);
   return print((unsigned long)v, base);
 }
 
-size_t HardwareSerial::print(double v, int digits) {
+size_t Print::print(double v, int digits) {
   size_t n = 0;
   if (v < 0) { n += print('-'); v = -v; }
   double r = 0.5;

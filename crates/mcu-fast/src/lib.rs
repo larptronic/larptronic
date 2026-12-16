@@ -194,6 +194,31 @@ impl FastBoard {
                 },
             )
             .map_err(e)?
+            .func_wrap(
+                "hal",
+                "i2c_start",
+                move |_: Caller<Host>, sda: i32, scl: i32, addr: i32, read: i32| {
+                    ioi(Request::I2cStart {
+                        sda: sda as u8,
+                        scl: scl as u8,
+                        addr: (addr & 0x7f) as u8,
+                        read: read != 0,
+                    })
+                },
+            )
+            .map_err(e)?
+            .func_wrap("hal", "i2c_write", move |_: Caller<Host>, byte: i32| {
+                ioi(Request::I2cWrite { byte: byte as u8 })
+            })
+            .map_err(e)?
+            .func_wrap("hal", "i2c_read", move |_: Caller<Host>, ack: i32| {
+                ioi(Request::I2cRead { ack: ack != 0 })
+            })
+            .map_err(e)?
+            .func_wrap("hal", "i2c_stop", move |_: Caller<Host>| {
+                io(Request::I2cStop)
+            })
+            .map_err(e)?
             .func_wrap("hal", "radio_mac", move |_: Caller<Host>, ptr: i32| {
                 io(Request::RadioMac { ptr: ptr as u32 })
             })

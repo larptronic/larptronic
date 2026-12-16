@@ -7,6 +7,7 @@
 //! Accurate-mode cores observe their inputs continuously, so they run in batches that stop
 //! at the next event of anything else (§4.6); two accurate cores leapfrog in 10 µs quanta.
 
+use crate::i2c::{self, Chip, Display};
 use crate::parts::{self, BoardModel};
 use crate::project::Project;
 use circuit_solver::{Circuit, Element, Node, Solution, VT};
@@ -86,6 +87,9 @@ pub struct RunReport {
     /// Board id → ESP-NOW MAC, for boards with a radio.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub radios: BTreeMap<String, String>,
+    /// Display part id → what it shows.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub displays: BTreeMap<String, Display>,
     /// Furthest time of a rewindable run (`Timeline`): a seek can go anywhere up to it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end_ms: Option<f64>,
@@ -199,6 +203,8 @@ struct Board {
     next: Option<Step>,
     uarts: Vec<Uart>,
     radio: Option<Radio>,
+    /// I2C chips (indices into `Simulator::chips`) addressed by the last START, until STOP.
+    i2c: Vec<usize>,
 }
 
 /// A user component instance running its Rhai behavior (§8.3).
@@ -304,6 +310,8 @@ pub struct Simulator {
     host: Option<Arc<ScriptHost>>,
     scripts: Vec<ScriptPart>,
     scripts_started: bool,
+    /// I2C peripherals: part index and state.
+    chips: Vec<(usize, Chip)>,
 }
 
 impl Simulator {
@@ -375,6 +383,7 @@ impl Simulator {
                         on: false,
                         inbox: VecDeque::new(),
                     }),
+                    i2c: vec![],
                 });
             }
         }
@@ -420,7 +429,6 @@ impl Simulator {
         }
         stims.sort_by_key(|(t, ..)| *t); // stable: equal times keep file order
         Ok(Self {
-            project,
             pin_node,
             nodes,
             boards,
@@ -440,6 +448,10 @@ impl Simulator {
             host,
             scripts,
             scripts_started: false,
+            chips: (project.parts.iter().enumerate())
+                .filter_map(|(i, p)| Some((i, Chip::new(parts::model(&p.kind))?)))
+                .collect(),
+            project,
         })
     }
 
@@ -575,8 +587,24 @@ impl Simulator {
                     ))
                 })
                 .collect(),
+            displays: self
+                .chips
+                .iter()
+                .filter_map(|(part, chip)| {
+                    let powered = self.powered(*part);
+                    Some((self.project.parts[*part].id.clone(), chip.display(powered)?))
+                })
+                .collect(),
             end_ms: None,
         }
+    }
+
+    /// An I2C chip's supply (VCC − GND) is at least its `v_min`.
+    fn powered(&self, part: usize) -> bool {
+        let id = &self.project.parts[part].id;
+        let s = &self.solved.as_ref().expect("solved").on;
+        let v = s.v[self.pin_node[&format!("{id}.VCC")]] - s.v[self.pin_node[&format!("{id}.GND")]];
+        v >= self.param(part, "v_min")
     }
 
     /// Moves virtual time to `t`, integrating battery charge and energy over the elapsed
@@ -1389,6 +1417,41 @@ impl Simulator {
                     -1
                 })
             }
+            Request::I2cStart {
+                sda,
+                scl,
+                addr,
+                read,
+            } if pin_ok(sda) && pin_ok(scl) => {
+                let bus = (
+                    self.boards[i].nodes[sda as usize],
+                    self.boards[i].nodes[scl as usize],
+                );
+                Some(self.i2c_start(i, t, bus, addr, read) as i32)
+            }
+            Request::I2cWrite { byte } => {
+                let mut ack = false;
+                for k in self.boards[i].i2c.clone() {
+                    ack |= self.chips[k].1.write(byte);
+                }
+                self.trace.record(t, 17, &[i as u8, byte, ack as u8]);
+                Some(ack as i32)
+            }
+            Request::I2cRead { ack } => {
+                // Open-drain bus: devices sending at once give the AND of their bytes.
+                let mut byte = 0xff;
+                for k in self.boards[i].i2c.clone() {
+                    let temp_c = self.param(self.chips[k].0, "temp_c");
+                    byte &= self.chips[k].1.read(temp_c);
+                }
+                self.trace.record(t, 18, &[i as u8, byte, ack as u8]);
+                Some(i32::from(byte))
+            }
+            Request::I2cStop => {
+                self.boards[i].i2c.clear();
+                self.trace.record(t, 19, &[i as u8]);
+                None
+            }
             r @ (Request::RadioMac { .. }
             | Request::RadioActive { .. }
             | Request::RadioSend { .. }
@@ -1418,6 +1481,51 @@ impl Simulator {
             (Some(v), Some(Mcu::Avr(avr))) => avr.respond(v),
             _ => {}
         }
+    }
+
+    /// START with `addr` on board `i`'s bus (SDA, SCL nodes): selects the powered chips at that
+    /// address wired to the bus, and answers whether any acknowledged.
+    fn i2c_start(&mut self, i: usize, t: SimTime, bus: (Node, Node), addr: u8, read: bool) -> bool {
+        self.ensure_solved();
+        let mut selected = vec![];
+        for k in 0..self.chips.len() {
+            let part = self.chips[k].0;
+            let id = self.project.parts[part].id.clone();
+            let lines = (
+                self.pin_node[&format!("{id}.SDA")],
+                self.pin_node[&format!("{id}.SCL")],
+            );
+            if lines == (bus.1, bus.0) && bus.0 != bus.1 {
+                self.diag(
+                    "I2C_SDA_SCL_SWAPPED",
+                    Severity::Error,
+                    &id,
+                    "SDA and SCL are swapped: the device never sees its address".into(),
+                );
+            }
+            if lines != bus || self.param(part, "addr") as u8 != addr {
+                continue;
+            }
+            if !self.powered(part) {
+                self.diag(
+                    "I2C_DEVICE_UNPOWERED",
+                    Severity::Warning,
+                    &id,
+                    format!(
+                        "addressed at 0x{addr:02x} but VCC−GND is below {:.1} V",
+                        self.param(part, "v_min")
+                    ),
+                );
+                continue;
+            }
+            self.chips[k].1.start(read);
+            selected.push(k);
+        }
+        let ack = !selected.is_empty();
+        self.trace
+            .record(t, 16, &[i as u8, addr, read as u8, ack as u8]);
+        self.boards[i].i2c = selected;
+        ack
     }
 
     /// Times board `i`'s accurate core must not run past: the other boards' next events, and
@@ -1576,6 +1684,15 @@ impl Simulator {
         for (idx, part) in self.project.parts.iter().enumerate() {
             let id = part.id.as_str();
             match parts::model(&part.kind) {
+                m if i2c::MODELS.contains(&m) => {
+                    // Module supply current (controller, backlight, OLED pixels) as a fixed load.
+                    let el = Element::Resistor {
+                        a: node(id, "VCC"),
+                        b: node(id, "GND"),
+                        r: self.param(idx, "r_load").max(1e-3),
+                    };
+                    push(&mut c, el, idx, Role::Body);
+                }
                 "mcu" => {
                     let model = parts::board(&part.kind).expect("board");
                     for (n, rail) in model.rails.iter().enumerate() {
@@ -2013,6 +2130,37 @@ impl Simulator {
                         "GPIO pins together {what} {:.0} mA, MCU max {:.0} mA",
                         src.max(sink) * 1e3,
                         max * 1e3
+                    ),
+                );
+            }
+        }
+        for (n, &(part, _)) in self.chips.clone().iter().enumerate() {
+            let id = self.project.parts[part].id.clone();
+            let node = |pin: &str| self.pin_node[&format!("{id}.{pin}")];
+            let v = s.v[node("VCC")] - s.v[node("GND")];
+            let bus = (node("SDA"), node("SCL"));
+            let max = self.param(part, "v_max");
+            if v > max {
+                self.diag(
+                    "SUPPLY_OVERVOLTAGE",
+                    Severity::Error,
+                    &id,
+                    format!("{v:.1} V supply, max {max:.1} V"),
+                );
+            }
+            let addr = self.param(part, "addr");
+            if self.chips[..n].iter().any(|&(other, _)| {
+                let oid = &self.project.parts[other].id;
+                let line = |pin: &str| self.pin_node[&format!("{oid}.{pin}")];
+                (line("SDA"), line("SCL")) == bus && self.param(other, "addr") == addr
+            }) {
+                self.diag(
+                    "I2C_ADDRESS_CONFLICT",
+                    Severity::Error,
+                    &id,
+                    format!(
+                        "another device on this bus also answers at 0x{:02x}",
+                        addr as u8
                     ),
                 );
             }
@@ -2589,6 +2737,63 @@ mod tests {
             );
             assert!(!c.contains(&"PIN_OVERCURRENT".to_string()), "{c:?}");
         }
+    }
+
+    #[test]
+    fn i2c_bus_wiring_mistakes_are_diagnosed() {
+        let mut sim = bench(
+            &[
+                ("uno", "uno"),
+                ("lcd", "core/lcd1602-i2c"),
+                ("oled", "core/oled-ssd1306-128x64-i2c"),
+                ("t1", "core/lm75a-i2c"),
+                ("t2", "core/lm75a-i2c"),
+            ],
+            &[
+                ("lcd.VCC", "uno.5V"),
+                ("lcd.GND", "uno.GND"),
+                ("lcd.SDA", "uno.A4"),
+                ("lcd.SCL", "uno.A5"),
+                ("oled.VCC", "uno.5V"),
+                ("oled.GND", "uno.GND"),
+                ("oled.SDA", "uno.A5"),
+                ("oled.SCL", "uno.A4"),
+                ("t1.GND", "uno.GND"),
+                ("t1.SDA", "uno.A4"),
+                ("t1.SCL", "uno.A5"),
+                ("t2.VCC", "uno.5V"),
+                ("t2.GND", "uno.GND"),
+                ("t2.SDA", "uno.A4"),
+                ("t2.SCL", "uno.A5"),
+            ],
+        );
+        let bus = (sim.boards[0].nodes[18], sim.boards[0].nodes[19]);
+        assert!(sim.i2c_start(0, 0, bus, 0x27, false), "LCD on A4/A5");
+        assert!(
+            !sim.i2c_start(0, 0, bus, 0x3c, false),
+            "OLED on swapped lines"
+        );
+        assert!(
+            sim.i2c_start(0, 0, bus, 0x48, false),
+            "t2 answers; t1 is unpowered"
+        );
+        assert_eq!(sim.boards[0].i2c.len(), 1);
+        let c = codes(&mut sim);
+        for code in [
+            "I2C_SDA_SCL_SWAPPED",
+            "I2C_DEVICE_UNPOWERED",
+            "I2C_ADDRESS_CONFLICT",
+        ] {
+            assert!(c.contains(&code.to_string()), "{code}: {c:?}");
+        }
+        let mut sim = bench(
+            &[
+                ("bat", "core/battery-9v"),
+                ("oled", "core/oled-ssd1306-128x64-i2c"),
+            ],
+            &[("bat.+", "oled.VCC"), ("bat.-", "oled.GND")],
+        );
+        assert_eq!(codes(&mut sim), ["SUPPLY_OVERVOLTAGE"]);
     }
 
     #[test]

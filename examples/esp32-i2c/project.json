@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "name": "esp32-i2c",
+  "parts": [
+    { "id": "esp32", "kind": "esp32", "x": 0.0, "y": 0.0 },
+    { "id": "temp", "kind": "core/lm75a-i2c", "params": { "temp_c": 21.0 }, "x": 400.0, "y": 20.0 },
+    { "id": "oled", "kind": "core/oled-ssd1306-128x64-i2c", "x": 400.0, "y": 140.0 }
+  ],
+  "wires": [
+    { "id": "w1", "a": "temp.GND", "b": "esp32.GND" },
+    { "id": "w2", "a": "temp.VCC", "b": "esp32.3V3" },
+    { "id": "w3", "a": "temp.SDA", "b": "esp32.D21" },
+    { "id": "w4", "a": "temp.SCL", "b": "esp32.D22" },
+    { "id": "w5", "a": "oled.GND", "b": "esp32.GND" },
+    { "id": "w6", "a": "oled.VCC", "b": "esp32.3V3" },
+    { "id": "w7", "a": "oled.SDA", "b": "temp.SDA" },
+    { "id": "w8", "a": "oled.SCL", "b": "temp.SCL" }
+  ]
+}

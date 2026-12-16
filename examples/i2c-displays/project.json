@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "name": "i2c-displays",
+  "parts": [
+    { "id": "uno", "kind": "uno", "x": 0.0, "y": 0.0 },
+    { "id": "lcd", "kind": "core/lcd1602-i2c", "x": 400.0, "y": 0.0 },
+    { "id": "oled", "kind": "core/oled-ssd1306-128x64-i2c", "x": 400.0, "y": 140.0 },
+    { "id": "temp", "kind": "core/lm75a-i2c", "params": { "temp_c": 23.5 }, "x": 520.0, "y": 140.0 }
+  ],
+  "wires": [
+    { "id": "w1", "a": "lcd.GND", "b": "uno.GND" },
+    { "id": "w2", "a": "lcd.VCC", "b": "uno.5V" },
+    { "id": "w3", "a": "lcd.SDA", "b": "uno.A4" },
+    { "id": "w4", "a": "lcd.SCL", "b": "uno.A5" },
+    { "id": "w5", "a": "oled.GND", "b": "uno.GND" },
+    { "id": "w6", "a": "oled.VCC", "b": "uno.5V" },
+    { "id": "w7", "a": "oled.SDA", "b": "lcd.SDA" },
+    { "id": "w8", "a": "oled.SCL", "b": "lcd.SCL" },
+    { "id": "w9", "a": "temp.GND", "b": "uno.GND" },
+    { "id": "w10", "a": "temp.VCC", "b": "uno.5V" },
+    { "id": "w11", "a": "temp.SDA", "b": "oled.SDA" },
+    { "id": "w12", "a": "temp.SCL", "b": "oled.SCL" }
+  ]
+}

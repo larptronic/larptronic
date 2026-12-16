@@ -1,7 +1,7 @@
 // GPU circuit canvas (ADR-009): three.js orthographic scene; per-frame state (LED glow,
 // diagnostics outline) changes material uniforms only, never the DOM.
 import * as THREE from 'three';
-import type { Project, RunReport } from '../backend/types';
+import type { Display, Project, RunReport } from '../backend/types';
 import { modelOf, partDef } from '../library';
 import { layoutOf } from '../parts';
 
@@ -20,6 +20,8 @@ interface PartNode {
   outline: THREE.LineLoop;
   glows: { key: string; mat: THREE.MeshBasicMaterial }[];
   pressed?: THREE.Mesh;
+  /** Live screen texture, repainted only when the part's display content changes. */
+  screen?: { tex: THREE.CanvasTexture; paint(d: Display | undefined): void; last: string };
 }
 
 const PIN_HIT = 7;
@@ -39,6 +41,7 @@ export class CircuitView {
   private selected: string | null = null;
   private ro: ResizeObserver;
   private raf = 0;
+  private frame: RunReport | null = null;
 
   constructor(private canvas: HTMLCanvasElement, private cb: ViewCallbacks) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -81,12 +84,21 @@ export class CircuitView {
       this.scene.add(node.group);
     }
     this.rebuildWires();
+    if (this.frame) this.setFrame(this.frame); // rebuilt parts keep showing the last frame
     this.invalidate();
   }
 
   setFrame(r: RunReport) {
-    for (const n of this.nodes.values()) {
+    this.frame = r;
+    for (const [id, n] of this.nodes) {
       for (const g of n.glows) g.mat.opacity = Math.min(1, (r.leds_ma[g.key] ?? 0) / 12);
+      const d = r.displays?.[id];
+      const key = JSON.stringify(d ?? null);
+      if (n.screen && n.screen.last !== key) {
+        n.screen.last = key;
+        n.screen.paint(d);
+        n.screen.tex.needsUpdate = true;
+      }
       (n.outline.material as THREE.LineBasicMaterial).color.set(0x000000);
       n.outline.visible = false;
     }
@@ -143,7 +155,21 @@ export class CircuitView {
       pressed.visible = false;
       group.add(pressed);
     }
-    return { group, outline, glows, pressed };
+    let screen: PartNode['screen'];
+    if (layout.screen) {
+      const { at, w, h, px, draw } = layout.screen;
+      const sc = document.createElement('canvas');
+      [sc.width, sc.height] = px;
+      const sctx = sc.getContext('2d')!;
+      const tex = new THREE.CanvasTexture(sc);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.magFilter = THREE.NearestFilter; // OLED pixels stay square when zoomed in
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex }));
+      m.position.set(at[0] + w / 2, -at[1] - h / 2, 0.05);
+      group.add(m);
+      screen = { tex, paint: (d) => draw(sctx, d), last: '' };
+    }
+    return { group, outline, glows, pressed, screen };
   }
 
   private pinWorld(ref: string): [number, number] | null {
