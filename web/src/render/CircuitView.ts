@@ -1,7 +1,8 @@
 // GPU circuit canvas (ADR-009): three.js orthographic scene; per-frame state (LED glow,
 // diagnostics outline) changes material uniforms only, never the DOM.
 import * as THREE from 'three';
-import type { Display, Project, RunReport } from '../backend/types';
+import type { Project, RunReport } from '../backend/types';
+import type { Live } from '../parts';
 import { modelOf, partDef } from '../library';
 import { layoutOf } from '../parts';
 
@@ -21,7 +22,7 @@ interface PartNode {
   glows: { key: string; mat: THREE.MeshBasicMaterial }[];
   pressed?: THREE.Mesh;
   /** Live screen texture, repainted only when the part's display content changes. */
-  screen?: { tex: THREE.CanvasTexture; paint(d: Display | undefined): void; last: string };
+  screen?: { tex: THREE.CanvasTexture; paint(d: Live | undefined): void; last: string };
 }
 
 const PIN_HIT = 7;
@@ -92,7 +93,7 @@ export class CircuitView {
     this.frame = r;
     for (const [id, n] of this.nodes) {
       for (const g of n.glows) g.mat.opacity = Math.min(1, (r.leds_ma[g.key] ?? 0) / 12);
-      const d = r.displays?.[id];
+      const d = r.displays?.[id] ?? r.actuators?.[id];
       const key = JSON.stringify(d ?? null);
       if (n.screen && n.screen.last !== key) {
         n.screen.last = key;

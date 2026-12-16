@@ -480,6 +480,7 @@ fn uno_and_nano_sketches_give_the_same_output_in_both_modes() {
         "uno-esp32-uart",
         "nano-mega-uart",
         "i2c-displays",
+        "actuators",
     ] {
         let dir = variant(example, "accurate", |d| {
             let p = d.join("project.json");
@@ -499,6 +500,51 @@ fn uno_and_nano_sketches_give_the_same_output_in_both_modes() {
         assert_eq!(accurate["leds_ma"], fast["leds_ma"], "{example}");
         assert_eq!(accurate["displays"], fast["displays"], "{example}");
     }
+}
+
+#[test]
+fn actuators_follow_the_pot_in_both_modes() {
+    let fast = run("actuators", "2.1s");
+    assert!(codes(&fast).is_empty(), "{:?}", codes(&fast));
+    // Pot at 0.9: 162°, forward at duty 204/255, 1121 Hz.
+    assert_eq!(fast["actuators"]["arm"]["angle_deg"], 162.0);
+    assert_eq!(fast["actuators"]["bz"]["hz"], 1121.0);
+    let rpm = fast["actuators"]["wheel"]["rpm"].as_f64().unwrap();
+    assert!((100.0..130.0).contains(&rpm), "{rpm}");
+    // Accurate mode: Servo from Timer1 interrupts, tone from Timer2, analogWrite from timer0.
+    let dir = variant("actuators", "accurate", |d| {
+        let p = d.join("project.json");
+        let text = std::fs::read_to_string(&p).unwrap();
+        let text = text.replace(
+            r#""kind": "uno","#,
+            r#""kind": "uno", "params": { "accurate": 1 },"#,
+        );
+        std::fs::write(&p, text).unwrap();
+    });
+    let acc = run_dir(&dir, "2.1s");
+    assert!(codes(&acc).is_empty(), "{:?}", codes(&acc));
+    for (key, field, tol) in [
+        ("arm", "angle_deg", 0.5),
+        ("bz", "hz", 1.0),
+        ("wheel", "rpm", 2.0),
+    ] {
+        let (a, f) = (
+            &acc["actuators"][key][field],
+            &fast["actuators"][key][field],
+        );
+        assert!(
+            (a.as_f64().unwrap() - f.as_f64().unwrap()).abs() <= tol,
+            "{key}: {a} vs {f}"
+        );
+    }
+}
+
+#[test]
+fn esp32_pwm_drives_a_servo() {
+    let r = run("esp32-servo", "1.5s");
+    assert!(codes(&r).is_empty(), "{:?}", codes(&r));
+    assert_eq!(r["serial"]["esp32"], "angle 89\nangle 180\n");
+    assert_eq!(r["actuators"]["arm"]["angle_deg"], 180.0);
 }
 
 #[test]

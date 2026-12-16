@@ -22,6 +22,7 @@ HAL_IMPORT(i2c_start) int32_t __hal_i2c_start(int32_t sda, int32_t scl, int32_t 
 HAL_IMPORT(i2c_write) int32_t __hal_i2c_write(int32_t byte);
 HAL_IMPORT(i2c_read) int32_t __hal_i2c_read(int32_t ack);
 HAL_IMPORT(i2c_stop) void __hal_i2c_stop(void);
+HAL_IMPORT(pwm_write) void __hal_pwm_write(int32_t pin, int32_t period_ns, int32_t high_ns);
 
 // Sketch entry points get C linkage so the host can find them by name.
 void setup(void);
@@ -89,11 +90,42 @@ inline int analogRead(uint8_t pin) { return __hal_analog_read(pin); }
 inline void analogWrite(uint8_t pin, int value) { __hal_analog_write(pin, value); }
 inline unsigned long micros() { return (unsigned long)__hal_micros(); }
 inline unsigned long millis() { return (unsigned long)(__hal_micros() / 1000); }
-inline void delay(unsigned long ms) { __hal_delay_us((int64_t)ms * 1000); }
-inline void delayMicroseconds(unsigned int us) { __hal_delay_us(us); }
 
-template <class T, class U> inline auto min(T a, U b) -> decltype(a < b ? a : b) { return a < b ? a : b; }
-template <class T, class U> inline auto max(T a, U b) -> decltype(a > b ? a : b) { return a > b ? a : b; }
+// tone(): one square wave at a time, as on the AVR core.
+inline uint8_t __tone_pin = 0xff;
+inline int64_t __tone_end = 0; // micros() at which a timed tone stops; 0 = until noTone()
+inline void noTone(uint8_t pin) {
+  if (pin != __tone_pin) return;
+  __hal_pwm_write(pin, 0, 0);
+  __tone_pin = 0xff;
+  __tone_end = 0;
+}
+inline void tone(uint8_t pin, unsigned int hz, unsigned long ms = 0) {
+  if (__tone_pin != 0xff && __tone_pin != pin) return;
+  if (hz == 0) { __tone_pin = pin; noTone(pin); return; }
+  int32_t period = (int32_t)(1000000000u / hz);
+  __hal_pwm_write(pin, period, period / 2);
+  __tone_pin = pin;
+  __tone_end = ms ? __hal_micros() + (int64_t)ms * 1000 : 0;
+}
+// shortcut: a timed tone stops only inside delay()/delayMicroseconds(), so a busy loop keeps it
+// playing; move the end time to the host if a sketch needs it.
+inline void __wait_us(int64_t us) {
+  if (__tone_end) {
+    int64_t left = __tone_end - __hal_micros();
+    if (left <= us) {
+      if (left > 0) { __hal_delay_us(left); us -= left; }
+      noTone(__tone_pin);
+    }
+  }
+  __hal_delay_us(us);
+}
+inline void delay(unsigned long ms) { __wait_us((int64_t)ms * 1000); }
+inline void delayMicroseconds(unsigned int us) { __wait_us(us); }
+
+// T(a)/U(b): a prvalue conditional has the common type; `a < b ? a : b` would be T& when T == U.
+template <class T, class U> inline auto min(T a, U b) -> decltype(a < b ? T(a) : U(b)) { return a < b ? a : b; }
+template <class T, class U> inline auto max(T a, U b) -> decltype(a > b ? T(a) : U(b)) { return a > b ? a : b; }
 template <class T> inline T abs(T x) { return x < 0 ? -x : x; }
 template <class T, class L, class H> inline T constrain(T x, L lo, H hi) { return x < lo ? lo : (x > hi ? hi : x); }
 inline long map(long x, long in_min, long in_max, long out_min, long out_max) {

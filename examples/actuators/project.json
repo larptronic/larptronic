@@ -1,0 +1,31 @@
+{
+  "format": 1,
+  "name": "actuators",
+  "parts": [
+    { "id": "uno", "kind": "uno", "x": 0.0, "y": 0.0 },
+    { "id": "pot", "kind": "core/pot-10k", "params": { "pos": 0.25 }, "x": 400.0, "y": 0.0 },
+    { "id": "arm", "kind": "core/servo-sg90", "x": 520.0, "y": 0.0 },
+    { "id": "drv", "kind": "core/l298n-module", "x": 400.0, "y": 140.0 },
+    { "id": "wheel", "kind": "core/dc-gear-motor-tt", "x": 660.0, "y": 160.0 },
+    { "id": "bat", "kind": "core/battery-4xaa", "x": 400.0, "y": 320.0 },
+    { "id": "bz", "kind": "core/buzzer-passive", "x": 640.0, "y": 0.0 }
+  ],
+  "wires": [
+    { "id": "w1", "a": "pot.1", "b": "uno.GND" },
+    { "id": "w2", "a": "pot.2", "b": "uno.5V" },
+    { "id": "w3", "a": "pot.W", "b": "uno.A0" },
+    { "id": "w4", "a": "arm.GND", "b": "uno.GND" },
+    { "id": "w5", "a": "arm.VCC", "b": "uno.5V" },
+    { "id": "w6", "a": "arm.SIG", "b": "uno.D9" },
+    { "id": "w7", "a": "drv.ENA", "b": "uno.D5" },
+    { "id": "w8", "a": "drv.IN1", "b": "uno.D7" },
+    { "id": "w9", "a": "drv.IN2", "b": "uno.D8" },
+    { "id": "w10", "a": "drv.GND", "b": "uno.GND" },
+    { "id": "w11", "a": "drv.VS", "b": "bat.+" },
+    { "id": "w12", "a": "drv.GND", "b": "bat.-" },
+    { "id": "w13", "a": "drv.OUT1", "b": "wheel.1" },
+    { "id": "w14", "a": "drv.OUT2", "b": "wheel.2" },
+    { "id": "w15", "a": "bz.+", "b": "uno.D3" },
+    { "id": "w16", "a": "bz.-", "b": "uno.GND" }
+  ]
+}

@@ -930,6 +930,23 @@ Deviations:
 - One display size each (128×64 OLED, 16×2 LCD); the LCD ROM maps only ASCII, ¥, →, ←, ° and CGRAM slots (drawn as ▒); OLED contrast, scrolling and charge-pump state are not modelled.
 - MicroPython has no `framebuf` or `ssd1306` module; `SoftI2C` is the same byte-level bus as `I2C`, and `timeout=` is ignored.
 
+**Actuators and PWM** done (prepares M1c, robot):
+- PWM timing: `Request::PwmWrite{pin, period_ns, high_ns}` (trace code 20). `analogWrite` in fast mode is 490 Hz; accurate mode reports each timer output's real period and duty (normal/CTC/fast/phase-correct modes, toggle outputs). Pulses made by toggling a pin (interrupt-driven Servo and tone in accurate mode) are measured from the edges; a signal is stale after two periods, or 50 ms with no period yet.
+- Solver: `Element::Motor` (steady-state DC motor: winding `r`, constant `k`, viscous `friction`, load torque `tau`; stalled below `r·tau/k`, then I = (V·b + k·τ)/(r·b + k²)). `Solution::speed` gives the shaft speed.
+- Models: `servo` (pulse → target angle between `us_min` and `us_max`, slew at `deg_per_s`; supply load `r_load`, `r_stall` when the load torque reaches `torque_nm`), `dc_motor` (gear ratio, live `load_nm` at the output shaft), `buzzer` (load `r_load`; reports the tone frequency), `l298n` (inputs to GND via `r_in`, ENA/ENB jumpers as a 5 V pull-up through `r_en`, each output a saturated junction `vsat` + `r_on` to VS or GND, brake when both inputs are equal, outputs open when disabled; logic levels follow the solution by fixed-point iteration).
+- Core pack 1.8.0 (46 parts): `core/servo-sg90`, `core/dc-gear-motor-tt` (1:48), `core/buzzer-passive`, `core/l298n-module`. `RunReport.actuators`: servo angle, motor rpm at the output shaft (signed), tone Hz.
+- Diagnostics: `SERVO_STALLED`, `MOTOR_STALLED` (warnings), `DRIVER_OVERCURRENT` (error, an L298N output above `i_max`), `SUPPLY_OVERVOLTAGE` for servos.
+- Firmware: fast mode `tone(pin, hz[, ms])`/`noTone` and `pwm_write` host import; AVR core `tone`/`noTone` on Timer2 CTC with an interrupt toggling the pin; shared `toolchain/libraries/Servo.h` (fast: 50 Hz host PWM; AVR: Timer1 at 2 MHz sequencing up to 8 servos from the compare-A interrupt, as the classic library, with a measured latency trim); MicroPython `machine.PWM(pin, freq=, duty_u16=, duty_ns=)` with `init`, `deinit`, `freq`, `duty_u16`, `duty_ns`.
+- Fixed in both cores: `min`/`max` returned a reference to their own parameter when both arguments had one type (`decltype` of an lvalue conditional), so results were garbage.
+- Web/desktop: servo horn at the live angle, motor rpm and buzzer Hz readouts on the canvas, the same values in the inspector, live load-torque sliders.
+- Examples `actuators` (UNO: pot → servo, L298N speed/direction from PWM, buzzer pitch; serial equal in both modes, actuators within tolerance) and `esp32-servo` (MicroPython PWM) are in the acceptance and determinism suites; `actuators` also in e2e.
+
+Deviations:
+- Motors are steady state: no inrush, inertia or electrical time constant; speed follows the voltage at once. Servo current while moving is not modelled (only idle or stalled load).
+- The two-state PWM solve switches one PWM pin (the first that is not a servo or buzzer signal); other PWM pins sit at their nearer level. Two power PWM outputs in one circuit average wrongly.
+- Fast mode: a timed `tone(pin, hz, ms)` stops only inside `delay()`/`delayMicroseconds()`; `analogWrite` is always 490 Hz.
+- AVR: `Servo` uses Timer1 (no PWM on pins 9/10 meanwhile), `tone` uses Timer2 (no PWM on 3/11), as the classic core. No audio output.
+
 Not started in M0: toolchain download on demand (desktop uses the system clang).
 
 Performance budgets measurable in M0 are gated in CI (`scripts/perf.mjs`): Uno fast-mode RTF on a CPU-bound sketch (`bench/uno-busy`: ~46× native, ~15× wasm under Node), edit → diagnostics on a 200-part circuit (~24 ms p95), LED fault reported at once, core wasm 0.3 MB brotli. Reaching the RTF budget needed a cache of solved circuits per pin-drive state (re-solving on every `digitalWrite` gave 3.5×). Sketch builds compile and link in separate clang calls, so a `wasm-opt` in PATH no longer changes the firmware.

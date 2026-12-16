@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "name": "esp32-servo",
+  "parts": [
+    { "id": "esp32", "kind": "esp32", "x": 0.0, "y": 0.0 },
+    { "id": "pot", "kind": "core/pot-10k", "params": { "pos": 0.5 }, "x": 380.0, "y": 0.0 },
+    { "id": "arm", "kind": "core/servo-sg90", "x": 500.0, "y": 0.0 }
+  ],
+  "wires": [
+    { "id": "w1", "a": "pot.1", "b": "esp32.GND" },
+    { "id": "w2", "a": "pot.2", "b": "esp32.3V3" },
+    { "id": "w3", "a": "pot.W", "b": "esp32.D34" },
+    { "id": "w4", "a": "arm.GND", "b": "esp32.GND" },
+    { "id": "w5", "a": "arm.VCC", "b": "esp32.VIN" },
+    { "id": "w6", "a": "arm.SIG", "b": "esp32.D13" }
+  ]
+}

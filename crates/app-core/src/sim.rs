@@ -7,6 +7,7 @@
 //! Accurate-mode cores observe their inputs continuously, so they run in batches that stop
 //! at the next event of anything else (§4.6); two accurate cores leapfrog in 10 µs quanta.
 
+use crate::actuators::{Actuator, Edges, ServoMotion, ServoSpec, l298n_channel};
 use crate::i2c::{self, Chip, Display};
 use crate::parts::{self, BoardModel};
 use crate::project::Project;
@@ -26,8 +27,29 @@ enum Drive {
     Input,
     Pullup,
     Out(bool),
-    Pwm(u8),
+    /// Pulse train: high for `high_ns` of every `period_ns` (0 < high < period).
+    Pwm {
+        high_ns: u32,
+        period_ns: u32,
+    },
 }
+
+impl Drive {
+    /// Pulse train for a period and high time, or a steady level at the extremes.
+    fn pulses(period_ns: u32, high_ns: u32) -> Drive {
+        match high_ns {
+            0 => Drive::Out(false),
+            h if h >= period_ns => Drive::Out(true),
+            h => Drive::Pwm {
+                high_ns: h,
+                period_ns,
+            },
+        }
+    }
+}
+
+/// `analogWrite` frequency in fast mode (the UNO's 490 Hz timer PWM).
+const ANALOG_WRITE_PERIOD_NS: u32 = 2_040_816;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Stimulus {
@@ -90,6 +112,9 @@ pub struct RunReport {
     /// Display part id → what it shows.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub displays: BTreeMap<String, Display>,
+    /// Servo, motor and buzzer part id → what it is doing.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub actuators: BTreeMap<String, Actuator>,
     /// Furthest time of a rewindable run (`Timeline`): a seek can go anywhere up to it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end_ms: Option<f64>,
@@ -164,6 +189,8 @@ enum Role {
     Supply(usize),
     Pin(usize, usize),
     Rail,
+    /// Driver output `n` (L298N OUT1–OUT4).
+    Out(usize),
 }
 
 #[derive(Clone)]
@@ -205,7 +232,20 @@ struct Board {
     radio: Option<Radio>,
     /// I2C chips (indices into `Simulator::chips`) addressed by the last START, until STOP.
     i2c: Vec<usize>,
+    /// Pulses seen on each pin (servo signals and tones made by toggling a pin).
+    edges: Vec<Edges>,
 }
+
+/// A servo and the firmware pins on its signal net.
+#[derive(Clone)]
+struct Servo {
+    part: usize,
+    sources: Vec<(usize, usize)>,
+    motion: ServoMotion,
+}
+
+/// L298N output levels per OUT1–OUT4 (`None`: off), the fixed point of its logic inputs.
+type Bridge = [Option<bool>; 4];
 
 /// A user component instance running its Rhai behavior (§8.3).
 #[derive(Clone)]
@@ -312,6 +352,11 @@ pub struct Simulator {
     scripts_started: bool,
     /// I2C peripherals: part index and state.
     chips: Vec<(usize, Chip)>,
+    servos: Vec<Servo>,
+    /// Passive buzzers and the firmware pins on their `+` net.
+    buzzers: Vec<(usize, Vec<(usize, usize)>)>,
+    /// L298N part indices, in the order of the `Bridge` states given to `build`.
+    bridges: Vec<usize>,
 }
 
 impl Simulator {
@@ -384,6 +429,7 @@ impl Simulator {
                         inbox: VecDeque::new(),
                     }),
                     i2c: vec![],
+                    edges: vec![Edges::default(); model.gpio.len()],
                 });
             }
         }
@@ -428,7 +474,40 @@ impl Simulator {
             stims.push(((s.t_ms * PS_PER_MS as f64) as SimTime, s, false));
         }
         stims.sort_by_key(|(t, ..)| *t); // stable: equal times keep file order
+        // Firmware pins wired to a part's pin (servo signal, buzzer input).
+        let sources = |part: &str, pin: &str| -> Vec<(usize, usize)> {
+            let net = pin_node[&format!("{part}.{pin}")];
+            (boards.iter().enumerate())
+                .flat_map(|(b, bd)| {
+                    (bd.nodes.iter().enumerate())
+                        .filter(move |(_, n)| **n == net)
+                        .map(move |(pin, _)| (b, pin))
+                })
+                .collect()
+        };
+        let parts_list = &project.parts;
+        let of_model = |m: &'static str| {
+            (0..parts_list.len()).filter(move |&i| parts::model(&parts_list[i].kind) == m)
+        };
+        let servos = of_model("servo")
+            .map(|part| Servo {
+                part,
+                sources: sources(&project.parts[part].id, "SIG"),
+                motion: ServoMotion {
+                    from: 0.0,
+                    t0: 0,
+                    target: 0.0,
+                },
+            })
+            .collect();
+        let buzzers = of_model("buzzer")
+            .map(|part| (part, sources(&project.parts[part].id, "+")))
+            .collect();
+        let bridges = of_model("l298n").collect();
         Ok(Self {
+            servos,
+            buzzers,
+            bridges,
             pin_node,
             nodes,
             boards,
@@ -595,16 +674,131 @@ impl Simulator {
                     Some((self.project.parts[*part].id.clone(), chip.display(powered)?))
                 })
                 .collect(),
+            actuators: self.actuators(),
             end_ms: None,
         }
     }
 
+    /// Servo supply and stall, motor stall, H-bridge output current.
+    fn check_actuators(&mut self, c: &Circuit, tags: &[Tagged], s: &Solution) {
+        for k in 0..self.servos.len() {
+            let part = self.servos[k].part;
+            let id = self.project.parts[part].id.clone();
+            let v = self.supply_v(part, s);
+            let max = self.param(part, "v_max");
+            if v > max {
+                self.diag(
+                    "SUPPLY_OVERVOLTAGE",
+                    Severity::Error,
+                    &id,
+                    format!("{v:.1} V supply, max {max:.1} V"),
+                );
+            }
+            if self.servo_stalled(part) && v >= self.param(part, "v_min") {
+                let r = self.param(part, "r_stall").max(1e-3);
+                self.diag(
+                    "SERVO_STALLED",
+                    Severity::Warning,
+                    &id,
+                    format!(
+                        "load {:.3} N·m ≥ stall torque {:.3} N·m: the servo cannot move and draws {:.0} mA",
+                        self.param(part, "load_nm"),
+                        self.param(part, "torque_nm"),
+                        v / r * 1e3
+                    ),
+                );
+            }
+        }
+        for (e, tag) in c.elements.iter().zip(tags) {
+            let id = self.project.parts[tag.part].id.clone();
+            match (tag.role, e) {
+                (Role::Body, &Element::Motor { a, b, .. }) => {
+                    let v = s.v[a] - s.v[b];
+                    if v.abs() > 0.1 && s.speed(e) == 0.0 {
+                        self.diag(
+                            "MOTOR_STALLED",
+                            Severity::Warning,
+                            &id,
+                            format!(
+                                "{v:.1} V cannot turn the load ({:.4} N·m): stall current {:.0} mA",
+                                self.param(tag.part, "load_nm"),
+                                s.current(e).abs() * 1e3
+                            ),
+                        );
+                    }
+                }
+                (Role::Out(n), Element::Resistor { .. }) => {
+                    let (i, max) = (s.current(e).abs(), self.param(tag.part, "i_max"));
+                    if i > max {
+                        self.diag(
+                            "DRIVER_OVERCURRENT",
+                            Severity::Error,
+                            &id,
+                            format!(
+                                "OUT{} carries {:.2} A, max {:.1} A per channel",
+                                n + 1,
+                                i,
+                                max
+                            ),
+                        );
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// VCC − GND of a part with those pins.
+    fn supply_v(&self, part: usize, s: &Solution) -> f64 {
+        let id = &self.project.parts[part].id;
+        s.v[self.pin_node[&format!("{id}.VCC")]] - s.v[self.pin_node[&format!("{id}.GND")]]
+    }
+
+    /// Actuator states at the current time: servo angles, motor speeds, buzzer pitch.
+    fn actuators(&self) -> BTreeMap<String, Actuator> {
+        let mut out = BTreeMap::new();
+        let id = |part: usize| self.project.parts[part].id.clone();
+        for sv in &self.servos {
+            let a = sv.motion.angle(self.now, self.param(sv.part, "deg_per_s"));
+            out.insert(
+                id(sv.part),
+                Actuator::Servo {
+                    angle_deg: round_to(a, 1),
+                },
+            );
+        }
+        let solved = self.solved.as_ref().expect("solved");
+        for (e, tag) in solved.circuit.elements.iter().zip(&solved.tags) {
+            if let (Role::Body, Element::Motor { .. }) = (tag.role, e) {
+                let gear = self.param(tag.part, "gear").max(1e-6);
+                let rpm = self.avg(|s| s.speed(e)) * 60.0 / core::f64::consts::TAU / gear;
+                out.insert(
+                    id(tag.part),
+                    Actuator::Motor {
+                        rpm: round_to(rpm, 0),
+                    },
+                );
+            }
+        }
+        for (part, sources) in &self.buzzers {
+            let hz = match self.pulses_on(sources) {
+                Some((_, Some(period))) => PS_PER_S as f64 / period as f64,
+                _ => 0.0,
+            };
+            out.insert(
+                id(*part),
+                Actuator::Tone {
+                    hz: round_to(hz, 1),
+                },
+            );
+        }
+        out
+    }
+
     /// An I2C chip's supply (VCC − GND) is at least its `v_min`.
     fn powered(&self, part: usize) -> bool {
-        let id = &self.project.parts[part].id;
         let s = &self.solved.as_ref().expect("solved").on;
-        let v = s.v[self.pin_node[&format!("{id}.VCC")]] - s.v[self.pin_node[&format!("{id}.GND")]];
-        v >= self.param(part, "v_min")
+        self.supply_v(part, s) >= self.param(part, "v_min")
     }
 
     /// Moves virtual time to `t`, integrating battery charge and energy over the elapsed
@@ -775,20 +969,41 @@ impl Simulator {
         }
     }
 
-    /// Duty cycle of the PWM pin.
-    /// shortcut: assumes at most one PWM pin per circuit (the two-state solve needs 2^k states otherwise).
-    fn pwm_duty(&self) -> f64 {
-        self.boards
+    /// The PWM pin the two-state solve switches (board, pin, duty): the first one that is not a
+    /// servo or buzzer signal, else the first one.
+    /// shortcut: other PWM pins sit at their nearer level (the solve needs 2^k states otherwise);
+    /// fine for signal pins into high-impedance inputs, off for a second power PWM.
+    fn pwm_pin(&self) -> Option<(usize, usize, f64)> {
+        let signal = |at: &(usize, usize)| {
+            self.servos.iter().any(|s| s.sources.contains(at))
+                || self.buzzers.iter().any(|(_, src)| src.contains(at))
+        };
+        let pwm: Vec<(usize, usize, f64)> = self
+            .boards
             .iter()
-            .flat_map(|b| b.drives.iter())
-            .find_map(|d| {
-                if let Drive::Pwm(duty) = d {
-                    Some(*duty as f64 / 255.0)
-                } else {
-                    None
-                }
+            .enumerate()
+            .flat_map(|(b, board)| {
+                board
+                    .drives
+                    .iter()
+                    .enumerate()
+                    .filter_map(move |(p, d)| match *d {
+                        Drive::Pwm { high_ns, period_ns } => {
+                            Some((b, p, high_ns as f64 / period_ns as f64))
+                        }
+                        _ => None,
+                    })
             })
-            .unwrap_or(1.0)
+            .collect();
+        pwm.iter()
+            .find(|&&(b, p, _)| !signal(&(b, p)))
+            .or(pwm.first())
+            .copied()
+    }
+
+    /// Duty cycle of the PWM pin the two-state solve switches.
+    fn pwm_duty(&self) -> f64 {
+        self.pwm_pin().map_or(1.0, |p| p.2)
     }
 
     fn report_halts(&mut self) {
@@ -1290,15 +1505,20 @@ impl Simulator {
             Request::AnalogWrite { pin, value } if pin_ok(pin) => {
                 let v = value.clamp(0, 255) as u8;
                 self.trace.record(t, 5, &[i as u8, pin, v]);
-                self.set_drive(
-                    i,
-                    pin,
-                    match v {
-                        0 => Drive::Out(false),
-                        255 => Drive::Out(true),
-                        d => Drive::Pwm(d),
-                    },
-                );
+                let high = (ANALOG_WRITE_PERIOD_NS as u64 * v as u64 / 255) as u32;
+                self.set_drive(i, pin, Drive::pulses(ANALOG_WRITE_PERIOD_NS, high));
+                None
+            }
+            Request::PwmWrite {
+                pin,
+                period_ns,
+                high_ns,
+            } if pin_ok(pin) => {
+                let mut rec = vec![i as u8, pin];
+                rec.extend(period_ns.to_le_bytes());
+                rec.extend(high_ns.to_le_bytes());
+                self.trace.record(t, 20, &rec);
+                self.set_drive(i, pin, Drive::pulses(period_ns, high_ns));
                 None
             }
             Request::DigitalRead { pin } if pin_ok(pin) => {
@@ -1590,7 +1810,16 @@ impl Simulator {
     }
 
     fn set_drive(&mut self, board: usize, pin: u8, d: Drive) {
-        if self.boards[board].drives[pin as usize] != d {
+        let old = self.boards[board].drives[pin as usize];
+        if old != d {
+            let now = self.now;
+            match d {
+                Drive::Out(true) => self.boards[board].edges[pin as usize].record(now, true),
+                Drive::Out(false) if old == Drive::Out(true) => {
+                    self.boards[board].edges[pin as usize].record(now, false)
+                }
+                _ => {}
+            }
             const CACHE_MAX: usize = 64; // PWM duty changes can produce many states
             if let Some(solved) = self.solved.take() {
                 if self.cache.len() >= CACHE_MAX {
@@ -1601,6 +1830,61 @@ impl Simulator {
             self.boards[board].drives[pin as usize] = d;
             self.solved = self.cache.remove(&self.drive_key());
             self.ensure_solved();
+            if !self.servos.is_empty() {
+                self.update_servos();
+            }
+        }
+    }
+
+    /// Pulse train on firmware pin `pin` of `board` (high time, period; picoseconds).
+    fn pulses(&self, board: usize, pin: usize) -> Option<(SimTime, Option<SimTime>)> {
+        let ps = |ns: u32| ns as SimTime * (PS_PER_US / 1000);
+        match self.boards[board].drives[pin] {
+            Drive::Pwm { high_ns, period_ns } => Some((ps(high_ns), Some(ps(period_ns)))),
+            Drive::Out(_) => self.boards[board].edges[pin].signal(self.now),
+            _ => None,
+        }
+    }
+
+    /// First pulse train among `sources`.
+    fn pulses_on(&self, sources: &[(usize, usize)]) -> Option<(SimTime, Option<SimTime>)> {
+        sources.iter().find_map(|&(b, pin)| self.pulses(b, pin))
+    }
+
+    fn servo_spec(&self, part: usize) -> ServoSpec {
+        ServoSpec {
+            us_min: self.param(part, "us_min"),
+            us_max: self.param(part, "us_max"),
+            range_deg: self.param(part, "range_deg"),
+            deg_per_s: self.param(part, "deg_per_s"),
+        }
+    }
+
+    /// A load at or above the servo's stall torque holds it where it is.
+    fn servo_stalled(&self, part: usize) -> bool {
+        self.param(part, "load_nm") >= self.param(part, "torque_nm")
+    }
+
+    /// Starts each powered, free servo toward the angle its signal now commands.
+    fn update_servos(&mut self) {
+        let us = |ps: SimTime| ps as f64 / PS_PER_US as f64;
+        for k in 0..self.servos.len() {
+            let part = self.servos[k].part;
+            let Some((high, period)) = self.pulses_on(&self.servos[k].sources) else {
+                continue;
+            };
+            let spec = self.servo_spec(part);
+            let Some(target) = spec.target(us(high), period.map(us)) else {
+                continue;
+            };
+            let m = self.servos[k].motion;
+            if target != m.target && self.powered(part) && !self.servo_stalled(part) {
+                self.servos[k].motion = ServoMotion {
+                    from: m.angle(self.now, spec.deg_per_s),
+                    t0: self.now,
+                    target,
+                };
+            }
         }
     }
 
@@ -1645,13 +1929,8 @@ impl Simulator {
         if self.solved.is_some() {
             return;
         }
-        let (circuit, tags) = self.build(true);
-        let on = circuit.solve();
-        let pwm = self
-            .boards
-            .iter()
-            .any(|b| b.drives.iter().any(|d| matches!(d, Drive::Pwm(_))));
-        let off = pwm.then(|| self.build(false).0.solve());
+        let (circuit, tags, on) = self.solve_state(true);
+        let off = self.pwm_pin().is_some().then(|| self.solve_state(false).2);
         if !on.converged {
             self.diag(
                 "SOLVER_NO_CONVERGENCE",
@@ -1669,8 +1948,42 @@ impl Simulator {
         });
     }
 
+    /// Solves the circuit with PWM pins high (`pwm_on`) or low. H-bridge outputs follow their
+    /// logic inputs, which may depend on the solution: iterate to the fixed point.
+    fn solve_state(&self, pwm_on: bool) -> (Circuit, Vec<Tagged>, Solution) {
+        let mut bridges: Vec<Bridge> = vec![[None; 4]; self.bridges.len()];
+        let mut round = 0;
+        loop {
+            let (c, tags) = self.build(pwm_on, &bridges);
+            let s = c.solve();
+            let next = self.bridge_outputs(&s);
+            round += 1;
+            // shortcut: an input fed back from its own outputs could oscillate; keep the last state.
+            if next == bridges || round == 8 {
+                return (c, tags, s);
+            }
+            bridges = next;
+        }
+    }
+
+    /// L298N output levels implied by the input voltages in `s`.
+    fn bridge_outputs(&self, s: &Solution) -> Vec<Bridge> {
+        self.bridges
+            .iter()
+            .map(|&idx| {
+                let id = &self.project.parts[idx].id;
+                let vih = self.param(idx, "vih");
+                let gnd = s.v[self.pin_node[&format!("{id}.GND")]];
+                let high = |pin: &str| s.v[self.pin_node[&format!("{id}.{pin}")]] - gnd >= vih;
+                let [a, b] = l298n_channel(high("ENA"), high("IN1"), high("IN2"));
+                let [c, d] = l298n_channel(high("ENB"), high("IN3"), high("IN4"));
+                [a, b, c, d]
+            })
+            .collect()
+    }
+
     /// Builds the circuit for the current pin drives; PWM pins are high when `pwm_on`.
-    fn build(&self, pwm_on: bool) -> (Circuit, Vec<Tagged>) {
+    fn build(&self, pwm_on: bool, bridges: &[Bridge]) -> (Circuit, Vec<Tagged>) {
         let mut c = Circuit {
             nodes: self.nodes,
             elements: vec![],
@@ -1684,6 +1997,104 @@ impl Simulator {
         for (idx, part) in self.project.parts.iter().enumerate() {
             let id = part.id.as_str();
             match parts::model(&part.kind) {
+                "servo" => {
+                    // Electronics and motor as one load; a stalled servo draws its stall current.
+                    let r = self.param(
+                        idx,
+                        if self.servo_stalled(idx) {
+                            "r_stall"
+                        } else {
+                            "r_load"
+                        },
+                    );
+                    let el = Element::Resistor {
+                        a: node(id, "VCC"),
+                        b: node(id, "GND"),
+                        r: r.max(1e-3),
+                    };
+                    push(&mut c, el, idx, Role::Body);
+                }
+                "dc_motor" => {
+                    let el = Element::Motor {
+                        a: node(id, "1"),
+                        b: node(id, "2"),
+                        r: self.param(idx, "r").max(1e-3),
+                        k: self.param(idx, "k").max(1e-9),
+                        friction: self.param(idx, "friction").max(0.0),
+                        tau: self.param(idx, "load_nm").max(0.0)
+                            / self.param(idx, "gear").max(1e-6),
+                    };
+                    push(&mut c, el, idx, Role::Body);
+                }
+                "buzzer" => {
+                    let el = Element::Resistor {
+                        a: node(id, "+"),
+                        b: node(id, "-"),
+                        r: self.param(idx, "r_load").max(1e-3),
+                    };
+                    push(&mut c, el, idx, Role::Body);
+                }
+                "l298n" => {
+                    let gnd = node(id, "GND");
+                    let r_in = self.param(idx, "r_in").max(1.0);
+                    for pin in ["IN1", "IN2", "IN3", "IN4"] {
+                        let el = Element::Resistor {
+                            a: node(id, pin),
+                            b: gnd,
+                            r: r_in,
+                        };
+                        push(&mut c, el, idx, Role::Rail);
+                    }
+                    // ENA/ENB jumpers: enabled unless the firmware pulls the pin low.
+                    for pin in ["ENA", "ENB"] {
+                        let el = Element::Source {
+                            pos: node(id, pin),
+                            neg: gnd,
+                            v: 5.0,
+                            r: self.param(idx, "r_en").max(1.0),
+                        };
+                        push(&mut c, el, idx, Role::Rail);
+                    }
+                    // Each output: a transistor (junction + r_on when saturated) to VS and one to
+                    // GND. Both always exist, open ones as 1 GΩ, so the PWM on/off circuits have
+                    // the same elements.
+                    let (is, n) = led_model(self.param(idx, "vsat"), 1.0, 2.0);
+                    let r_on = self.param(idx, "r_on").max(1e-3);
+                    let k = self.bridges.iter().position(|&b| b == idx).expect("bridge");
+                    for (out, level) in bridges[k].iter().enumerate() {
+                        let pin = node(id, &format!("OUT{}", out + 1));
+                        for high in [true, false] {
+                            let mid = c.add_node();
+                            let (top, bottom) = if high {
+                                (node(id, "VS"), pin)
+                            } else {
+                                (pin, gnd)
+                            };
+                            let r = if *level == Some(high) { r_on } else { 1e9 };
+                            push(
+                                &mut c,
+                                Element::Diode {
+                                    a: top,
+                                    k: mid,
+                                    is,
+                                    n,
+                                },
+                                idx,
+                                Role::Out(out),
+                            );
+                            push(
+                                &mut c,
+                                Element::Resistor {
+                                    a: mid,
+                                    b: bottom,
+                                    r,
+                                },
+                                idx,
+                                Role::Out(out),
+                            );
+                        }
+                    }
+                }
                 m if i2c::MODELS.contains(&m) => {
                     // Module supply current (controller, backlight, OLED pixels) as a fixed load.
                     let el = Element::Resistor {
@@ -1727,6 +2138,7 @@ impl Simulator {
                         .iter()
                         .position(|b| b.part == idx)
                         .expect("board");
+                    let switched = self.pwm_pin().map(|p| (p.0, p.1));
                     for (pin, d) in self.boards[b].drives.iter().enumerate() {
                         if matches!(d, Drive::Input) {
                             continue;
@@ -1737,7 +2149,14 @@ impl Simulator {
                             Drive::Input => unreachable!(),
                             Drive::Pullup => src(model.vcc, model.r_pullup),
                             Drive::Out(h) => src(if h { model.vcc } else { 0.0 }, model.r_out),
-                            Drive::Pwm(_) => src(if pwm_on { model.vcc } else { 0.0 }, model.r_out),
+                            Drive::Pwm { high_ns, period_ns } => {
+                                let high = if switched == Some((b, pin)) {
+                                    pwm_on
+                                } else {
+                                    2 * high_ns >= period_ns
+                                };
+                                src(if high { model.vcc } else { 0.0 }, model.r_out)
+                            }
                         };
                         push(&mut c, el, idx, Role::Pin(b, pin));
                     }
@@ -2134,6 +2553,7 @@ impl Simulator {
                 );
             }
         }
+        self.check_actuators(c, tags, s);
         for (n, &(part, _)) in self.chips.clone().iter().enumerate() {
             let id = self.project.parts[part].id.clone();
             let node = |pin: &str| self.pin_node[&format!("{id}.{pin}")];
@@ -2198,7 +2618,10 @@ impl Simulator {
         for b in 0..self.boards.len() {
             let model = self.boards[b].model;
             for pin in 0..model.gpio.len() {
-                let driven = matches!(self.boards[b].drives[pin], Drive::Out(_) | Drive::Pwm(_));
+                let driven = matches!(
+                    self.boards[b].drives[pin],
+                    Drive::Out(_) | Drive::Pwm { .. }
+                );
                 if model.gpio[pin].is_empty() || driven {
                     continue;
                 }
@@ -2375,7 +2798,7 @@ fn is_floating(c: &Circuit, node: Node) -> bool {
     }
     for e in &c.elements {
         let (a, b) = match *e {
-            Element::Resistor { a, b, .. } => (a, b),
+            Element::Resistor { a, b, .. } | Element::Motor { a, b, .. } => (a, b),
             Element::Source { pos, neg, .. } => (pos, neg),
             Element::Diode { .. } | Element::Bjt { .. } | Element::Mosfet { .. } => continue,
         };
@@ -2736,6 +3159,121 @@ mod tests {
                 "{n}: {c:?}"
             );
             assert!(!c.contains(&"PIN_OVERCURRENT".to_string()), "{c:?}");
+        }
+    }
+
+    #[test]
+    fn actuators_follow_their_signals_and_stall() {
+        let mut sim = bench(
+            &[
+                ("uno", "uno"),
+                ("drv", "core/l298n-module"),
+                ("m", "core/dc-gear-motor-tt"),
+                ("bat", "core/battery-4xaa"),
+                ("s", "core/servo-sg90"),
+                ("bz", "core/buzzer-passive"),
+            ],
+            &[
+                ("bat.+", "drv.VS"),
+                ("bat.-", "drv.GND"),
+                ("drv.GND", "uno.GND"),
+                ("uno.D7", "drv.IN1"),
+                ("uno.D8", "drv.IN2"),
+                ("drv.OUT1", "m.1"),
+                ("drv.OUT2", "m.2"),
+                ("s.VCC", "uno.5V"),
+                ("s.GND", "uno.GND"),
+                ("s.SIG", "uno.D9"),
+                ("bz.+", "uno.D3"),
+                ("bz.-", "uno.GND"),
+            ],
+        );
+        let act = |sim: &mut Simulator, id: &str| sim.report().actuators[id].clone();
+        // Inputs low: the bridge brakes (both outputs to GND), the motor stands.
+        assert_eq!(act(&mut sim, "m"), Actuator::Motor { rpm: 0.0 });
+        sim.set_drive(0, 7, Drive::Out(true));
+        sim.set_drive(0, 8, Drive::Out(false));
+        let Actuator::Motor { rpm } = act(&mut sim, "m") else {
+            panic!()
+        };
+        assert!(
+            (100.0..200.0).contains(&rpm),
+            "{rpm} rpm at the 1:48 output"
+        );
+        sim.set_drive(0, 7, Drive::Out(false));
+        sim.set_drive(0, 8, Drive::Out(true));
+        let Actuator::Motor { rpm: back } = act(&mut sim, "m") else {
+            panic!()
+        };
+        assert!((back + rpm).abs() < 1.0, "reverse: {back} rpm");
+        // Half-duty PWM on IN2 halves the average speed (two-state solve).
+        sim.set_drive(
+            0,
+            8,
+            Drive::Pwm {
+                high_ns: 1_000_000,
+                period_ns: 2_000_000,
+            },
+        );
+        let Actuator::Motor { rpm: half } = act(&mut sim, "m") else {
+            panic!()
+        };
+        assert!((half - back / 2.0).abs() < 1.0, "{half} vs {back}");
+
+        // Servo: 1472 µs every 20 ms → 90°, reached after 150 ms at 600 °/s.
+        sim.set_drive(
+            0,
+            9,
+            Drive::Pwm {
+                high_ns: 1_472_000,
+                period_ns: 20_000_000,
+            },
+        );
+        sim.now = 100 * PS_PER_MS;
+        assert_eq!(act(&mut sim, "s"), Actuator::Servo { angle_deg: 60.0 });
+        sim.now = 300 * PS_PER_MS;
+        assert_eq!(act(&mut sim, "s"), Actuator::Servo { angle_deg: 90.0 });
+        // Pulses made by toggling the pin (accurate-mode Servo library) work the same way.
+        for k in 0..3 {
+            sim.now = (300 + 20 * k) * PS_PER_MS;
+            sim.set_drive(0, 9, Drive::Out(true));
+            sim.now += 544 * PS_PER_US;
+            sim.set_drive(0, 9, Drive::Out(false));
+        }
+        sim.now = 600 * PS_PER_MS;
+        assert_eq!(act(&mut sim, "s"), Actuator::Servo { angle_deg: 0.0 });
+
+        // Buzzer: 440 Hz square wave, then silence.
+        sim.set_drive(
+            0,
+            3,
+            Drive::Pwm {
+                high_ns: 1_136_364,
+                period_ns: 2_272_727,
+            },
+        );
+        assert_eq!(act(&mut sim, "bz"), Actuator::Tone { hz: 440.0 });
+        sim.set_drive(0, 3, Drive::Out(false));
+        assert_eq!(act(&mut sim, "bz"), Actuator::Tone { hz: 0.0 });
+        assert!(codes(&mut sim).is_empty(), "{:?}", codes(&mut sim));
+
+        let set = |sim: &mut Simulator, part: &str, key: &str, value: f64| {
+            sim.inject(
+                part,
+                Action::Set {
+                    key: key.into(),
+                    value,
+                },
+            )
+            .unwrap();
+        };
+        set(&mut sim, "m", "load_nm", 1.0);
+        set(&mut sim, "s", "load_nm", 0.5);
+        set(&mut sim, "drv", "i_max", 0.5);
+        sim.set_drive(0, 8, Drive::Out(true));
+        let c = codes(&mut sim);
+        for code in ["MOTOR_STALLED", "SERVO_STALLED", "DRIVER_OVERCURRENT"] {
+            assert!(c.contains(&code.to_string()), "{code} in {c:?}");
         }
     }
 

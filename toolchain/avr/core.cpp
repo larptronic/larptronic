@@ -234,6 +234,58 @@ size_t Print::print(double v, int digits) {
   return n;
 }
 
+static volatile uint8_t tone_pin = 0xff;
+static volatile long tone_toggles; // left until a timed tone stops; < 0 = until noTone()
+
+void tone(uint8_t pin, unsigned int hz, unsigned long ms) {
+  if (tone_pin != 0xff && tone_pin != pin) return;
+  if (hz == 0) {
+    tone_pin = pin;
+    noTone(pin);
+    return;
+  }
+  static const uint16_t div[] = {1, 8, 32, 64, 128, 256, 1024};
+  uint8_t cs = 0;
+  unsigned long top;
+  // CTC: the compare match toggles the pin, at F_CPU / (2 · prescaler · (OCR2A + 1)).
+  while ((top = F_CPU / 2 / div[cs] / hz) > 256 && cs < 6) cs++;
+  if (top > 256) top = 256;
+  if (top < 1) top = 1;
+  pinMode(pin, OUTPUT);
+  uint8_t s = SREG;
+  cli();
+  pwm(pin, false, 0);
+  tone_pin = pin;
+  tone_toggles = ms ? (long)(2UL * hz * ms / 1000) : -1;
+  TCCR2A = _BV(WGM21);
+  TCCR2B = cs + 1;
+  OCR2A = top - 1;
+  TCNT2 = 0;
+  TIMSK2 = _BV(OCIE2A);
+  SREG = s;
+}
+
+void noTone(uint8_t pin) {
+  if (pin != tone_pin) return;
+  uint8_t s = SREG;
+  cli();
+  TIMSK2 = 0;
+  TCCR2A = _BV(WGM20); // back to the PWM setup of main()
+  TCCR2B = _BV(CS22);
+  tone_pin = 0xff;
+  port(pin)[2] &= ~mask(pin);
+  SREG = s;
+}
+
+ISR(TIMER2_COMPA_vect) {
+  if (tone_toggles == 0) {
+    noTone(tone_pin);
+    return;
+  }
+  if (tone_toggles > 0) tone_toggles--;
+  port(tone_pin)[2] ^= mask(tone_pin);
+}
+
 // Same LCG as fast mode: same sequence in both modes.
 static unsigned long rng_state = 1;
 void randomSeed(unsigned long seed) {

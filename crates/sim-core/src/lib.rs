@@ -66,6 +66,13 @@ pub enum Request {
         pin: u8,
         value: i32,
     },
+    /// A periodic pulse train on `pin`: high for `high_ns` of every `period_ns` (servo pulses,
+    /// tones, PWM at a chosen frequency). `high_ns` 0 drives low, `high_ns ≥ period_ns` high.
+    PwmWrite {
+        pin: u8,
+        period_ns: u32,
+        high_ns: u32,
+    },
     /// `Serial.begin` / `machine.UART(...)`: the UART's baud rate.
     UartBegin {
         port: u8,

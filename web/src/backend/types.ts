@@ -75,7 +75,11 @@ export interface RunReport {
   op: { nets: { pins: string[]; v: number }[]; parts: { id: string; i_ma: number; p_mw: number; tj_c?: number }[] };
   /** Display part id → what its screen shows (absent while nothing has a display). */
   displays?: Record<string, Display>;
+  /** Actuator part id → its live state (absent while nothing has an actuator). */
+  actuators?: Record<string, Actuator>;
 }
+
+export type Actuator = { kind: 'servo'; angle_deg: number } | { kind: 'motor'; rpm: number } | { kind: 'tone'; hz: number };
 
 /** Pixels: `rows` are hex strings, one per row, MSB = leftmost pixel. Text: one string per line. */
 export type Display =
