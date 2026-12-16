@@ -6,6 +6,7 @@ import { ComponentEditor, NEW_COMPONENT } from './ComponentEditor';
 import { isBoard, isPython, modelOf, partDef, PARTS, setProjectComponents, sketchFile } from './library';
 import { layoutOf } from './parts';
 import type { PartDef } from './library';
+import { BenchView } from './render/BenchView';
 import { CircuitView } from './render/CircuitView';
 import { folder, fromFiles, isHex, opfs, toFiles, unzip, zip, type Files } from './storage';
 
@@ -78,6 +79,9 @@ const micropython = () =>
 export function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const viewRef = useRef<CircuitView | null>(null);
+  const benchCanvas = useRef<HTMLCanvasElement>(null);
+  const benchRef = useRef<BenchView | null>(null);
+  const [view, setView] = useState<'circuit' | 'bench'>('circuit');
   const outRef = useRef<HTMLPreElement>(null);
   const [backend, setBackend] = useState<SimBackend | null>(null);
   const [examples, setExamples] = useState<string[]>([]);
@@ -262,6 +266,20 @@ export function App() {
     if (report) viewRef.current?.setFrame(report);
   }, [report]);
 
+  const mech = project?.mech;
+  const bench = view === 'bench' && !!mech;
+  useEffect(() => {
+    if (!bench || !benchCanvas.current) return;
+    const b = new BenchView(benchCanvas.current);
+    benchRef.current = b;
+    return () => {
+      b.dispose();
+      benchRef.current = null;
+    };
+  }, [bench]);
+  useEffect(() => benchRef.current?.setMech(mech), [mech, bench]);
+  useEffect(() => benchRef.current?.setPoses(report?.mech), [report, mech, bench]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // Keys typed into a field (the sketch editor too) are text, not commands.
@@ -442,7 +460,23 @@ export function App() {
           })}
           <button className="part new" onClick={() => editComponent(NEW_COMPONENT)}>+ New component…</button>
         </nav>
-        <canvas ref={canvasRef} className="viewport" data-testid="circuit" />
+        <div className="stage">
+          <canvas ref={canvasRef} className="viewport" data-testid="circuit" />
+          {bench && <canvas ref={benchCanvas} className="viewport bench" data-testid="bench" />}
+          {mech && (
+            <div className="views" role="group" aria-label="View">
+              <button className={view === 'circuit' ? 'on' : ''} onClick={() => setView('circuit')}>Circuit</button>
+              <button className={view === 'bench' ? 'on' : ''} onClick={() => setView('bench')}>3D bench</button>
+              {bench && report?.mech && (
+                <span className="muted" data-testid="bench-joints">
+                  {Object.entries(report.mech.joints_deg)
+                    .map(([j, d]) => `${j} ${d.toFixed(1)}°`)
+                    .join(' · ')}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
         <aside>
           {error && <div className="error" role="alert" onClick={() => setError('')}>{error}</div>}
           <section>

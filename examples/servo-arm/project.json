@@ -1,0 +1,195 @@
+{
+  "format": 1,
+  "name": "servo-arm",
+  "parts": [
+    {
+      "id": "uno",
+      "kind": "uno",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "pot1",
+      "kind": "core/pot-10k",
+      "x": 400,
+      "y": -120
+    },
+    {
+      "id": "pot2",
+      "kind": "core/pot-10k",
+      "x": 400,
+      "y": 0
+    },
+    {
+      "id": "s1",
+      "kind": "core/servo-sg90",
+      "x": 560,
+      "y": -140
+    },
+    {
+      "id": "s2",
+      "kind": "core/servo-sg90",
+      "x": 560,
+      "y": 0
+    }
+  ],
+  "wires": [
+    {
+      "id": "w1",
+      "a": "pot1.1",
+      "b": "uno.GND"
+    },
+    {
+      "id": "w2",
+      "a": "pot1.2",
+      "b": "uno.5V"
+    },
+    {
+      "id": "w3",
+      "a": "pot1.W",
+      "b": "uno.A0"
+    },
+    {
+      "id": "w4",
+      "a": "pot2.1",
+      "b": "uno.GND"
+    },
+    {
+      "id": "w5",
+      "a": "pot2.2",
+      "b": "uno.5V"
+    },
+    {
+      "id": "w6",
+      "a": "pot2.W",
+      "b": "uno.A1"
+    },
+    {
+      "id": "w7",
+      "a": "s1.GND",
+      "b": "uno.GND"
+    },
+    {
+      "id": "w8",
+      "a": "s1.VCC",
+      "b": "uno.5V"
+    },
+    {
+      "id": "w9",
+      "a": "s1.SIG",
+      "b": "uno.D9"
+    },
+    {
+      "id": "w10",
+      "a": "s2.GND",
+      "b": "uno.GND"
+    },
+    {
+      "id": "w11",
+      "a": "s2.VCC",
+      "b": "uno.5V"
+    },
+    {
+      "id": "w12",
+      "a": "s2.SIG",
+      "b": "uno.D10"
+    }
+  ],
+  "mech": {
+    "bodies": [
+      {
+        "id": "base",
+        "shape": {
+          "box": [
+            0.06,
+            0.04,
+            0.06
+          ]
+        },
+        "pos": [
+          0,
+          0.02,
+          0
+        ],
+        "mass_kg": 0.2,
+        "fixed": true
+      },
+      {
+        "id": "upper",
+        "shape": {
+          "box": [
+            0.1,
+            0.015,
+            0.02
+          ]
+        },
+        "pos": [
+          0.05,
+          0.05,
+          0
+        ],
+        "mass_kg": 0.03
+      },
+      {
+        "id": "fore",
+        "shape": {
+          "box": [
+            0.08,
+            0.012,
+            0.015
+          ]
+        },
+        "pos": [
+          0.14,
+          0.05,
+          0
+        ],
+        "mass_kg": 0.02
+      }
+    ],
+    "joints": [
+      {
+        "id": "shoulder",
+        "a": "base",
+        "b": "upper",
+        "anchor": [
+          0,
+          0.05,
+          0
+        ],
+        "axis": [
+          0,
+          0,
+          1
+        ],
+        "limits_deg": [
+          -90,
+          90
+        ],
+        "servo": "s1",
+        "zero_deg": 90
+      },
+      {
+        "id": "elbow",
+        "a": "upper",
+        "b": "fore",
+        "anchor": [
+          0.1,
+          0.05,
+          0
+        ],
+        "axis": [
+          0,
+          0,
+          1
+        ],
+        "limits_deg": [
+          -135,
+          135
+        ],
+        "servo": "s2",
+        "zero_deg": 90
+      }
+    ]
+  }
+}

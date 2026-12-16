@@ -116,9 +116,25 @@ pub struct RunReport {
     /// Servo, motor and buzzer part id → what it is doing.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub actuators: BTreeMap<String, Actuator>,
+    /// The 3D bench at the end of the run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mech: Option<MechReport>,
     /// Furthest time of a rewindable run (`Timeline`): a seek can go anywhere up to it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end_ms: Option<f64>,
+}
+
+/// Body poses (position in m, rotation quaternion x y z w) and joint angles (°).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct MechReport {
+    pub bodies: BTreeMap<String, BodyPose>,
+    pub joints_deg: BTreeMap<String, f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BodyPose {
+    pub pos: [f64; 3],
+    pub quat: [f64; 4],
 }
 
 /// Operating point at the end of the run: what a multimeter would read (PWM-weighted).
@@ -280,6 +296,17 @@ struct Servo {
 /// (`None`: off); a relay module's contact in slot 0 (`Some(true)`: COM–NO closed).
 type Bridge = [Option<bool>; 4];
 
+/// The 3D bench: rigid bodies stepped every millisecond of virtual time (§6.5).
+#[derive(Clone)]
+struct MechSim {
+    world: physics::World,
+    /// Per joint: the index in `servos` of the servo driving it, and its zero angle (°).
+    drives: Vec<Option<(usize, f64)>>,
+    /// Time of the next physics step.
+    next: SimTime,
+    steps: u64,
+}
+
 /// A user component instance running its Rhai behavior (§8.3).
 #[derive(Clone)]
 struct ScriptPart {
@@ -395,6 +422,7 @@ pub struct Simulator {
     buzzers: Vec<(usize, Vec<(usize, usize)>)>,
     /// L298N part indices, in the order of the `Bridge` states given to `build`.
     bridges: Vec<usize>,
+    mech: Option<MechSim>,
 }
 
 impl Simulator {
@@ -532,7 +560,7 @@ impl Simulator {
         let of_model = |m: &'static str| {
             (0..parts_list.len()).filter(move |&i| parts::model(&parts_list[i].kind) == m)
         };
-        let servos = of_model("servo")
+        let servos: Vec<Servo> = of_model("servo")
             .map(|part| Servo {
                 part,
                 sources: sources(&project.parts[part].id, "SIG"),
@@ -558,7 +586,29 @@ impl Simulator {
                 window: None,
             })
             .collect();
+        let mech = match &project.mech {
+            None => None,
+            Some(m) => {
+                let world = physics::World::new(m).map_err(|e| format!("mech: {e}"))?;
+                let drives = (m.joints.iter())
+                    .map(|j| match &j.servo {
+                        None => Ok(None),
+                        Some(id) => (servos.iter())
+                            .position(|s| project.parts[s.part].id == *id)
+                            .map(|k| Some((k, f64::from(j.zero_deg))))
+                            .ok_or_else(|| format!("mech joint `{}`: `{id}` is not a servo", j.id)),
+                    })
+                    .collect::<Result<_, String>>()?;
+                Some(MechSim {
+                    world,
+                    drives,
+                    next: 0,
+                    steps: 0,
+                })
+            }
+        };
         Ok(Self {
+            mech,
             servos,
             steppers,
             buzzers,
@@ -755,6 +805,7 @@ impl Simulator {
                 }))
                 .collect(),
             actuators: self.actuators(),
+            mech: self.mech_report(),
             end_ms: None,
         }
     }
@@ -935,7 +986,85 @@ impl Simulator {
                 e.1 += p * dt;
             }
         }
+        self.step_mech(t);
         self.now = self.now.max(t);
+    }
+
+    /// Steps the 3D bench up to `t`: each joint's servo drives it towards the servo's (slewing)
+    /// angle with its rated torque while powered and receiving pulses, limp otherwise. Poses go to the trace every
+    /// 10 ms, so native and wasm runs are compared on them.
+    /// shortcut: one-way coupling, the joint's load does not reach the servo's current or stall
+    /// check; feed the motor torque back when the circuit models servo current under load.
+    fn step_mech(&mut self, t: SimTime) {
+        if self.mech.as_ref().is_none_or(|m| m.next > t) {
+            return;
+        }
+        self.ensure_solved();
+        let s = &self.solved.as_ref().expect("solved").on;
+        let us = |ps: SimTime| ps as f64 / PS_PER_US as f64;
+        let servos: Vec<(f64, f64)> = (self.servos.iter())
+            .map(|sv| {
+                let powered = self.supply_v(sv.part, s) >= self.param(sv.part, "v_min");
+                // Without a valid pulse train (not attached yet, detached) a servo is limp.
+                let signal = (self.pulses_on(&sv.sources)).is_some_and(|(high, period)| {
+                    (self.servo_spec(sv.part).target(us(high), period.map(us))).is_some()
+                });
+                let torque = if powered && signal {
+                    self.param(sv.part, "torque_nm")
+                } else {
+                    0.0
+                };
+                (torque, self.param(sv.part, "deg_per_s"))
+            })
+            .collect();
+        let (m, trace) = (self.mech.as_mut().expect("mech"), &mut self.trace);
+        while m.next <= t {
+            for (j, d) in m.drives.iter().enumerate() {
+                if let Some((k, zero)) = *d {
+                    let a = self.servos[k].motion.angle(m.next, servos[k].1);
+                    m.world
+                        .drive(j, (a - zero).to_radians() as f32, servos[k].0 as f32);
+                }
+            }
+            m.world.step();
+            m.steps += 1;
+            if m.steps % 10 == 0 {
+                let mut rec = vec![];
+                for b in 0..m.world.len() {
+                    let p = m.world.pose(b);
+                    for x in p.pos.into_iter().chain(p.quat) {
+                        rec.extend_from_slice(&x.to_le_bytes());
+                    }
+                }
+                trace.record(m.next, 24, &rec);
+            }
+            m.next += PS_PER_MS;
+        }
+    }
+
+    fn mech_report(&self) -> Option<MechReport> {
+        let (m, def) = (self.mech.as_ref()?, self.project.mech.as_ref()?);
+        Some(MechReport {
+            bodies: (def.bodies.iter().enumerate())
+                .map(|(b, d)| {
+                    let p = m.world.pose(b);
+                    let r = |x: f32, n| round_to(f64::from(x), n);
+                    let pose = BodyPose {
+                        pos: p.pos.map(|x| r(x, 4)),
+                        quat: p.quat.map(|x| r(x, 4)),
+                    };
+                    (d.id.clone(), pose)
+                })
+                .collect(),
+            joints_deg: (def.joints.iter().enumerate())
+                .map(|(j, d)| {
+                    (
+                        d.id.clone(),
+                        round_to(f64::from(m.world.angle(j)).to_degrees(), 1),
+                    )
+                })
+                .collect(),
+        })
     }
 
     /// PWM-weighted value of `f` over the current solution.

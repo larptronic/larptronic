@@ -14,3 +14,4 @@ script-host.workspace = true
 libm.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+physics.workspace = true

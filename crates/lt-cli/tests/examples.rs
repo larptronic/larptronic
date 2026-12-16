@@ -1104,3 +1104,41 @@ fn input_modules_read_back() {
         "joy 1023,0 down  enc 1 down  soil 522 wet  water 358"
     );
 }
+
+#[test]
+fn servo_arm_follows_the_pots_in_both_modes() {
+    let fast = run("servo-arm", "1s");
+    assert!(codes(&fast).is_empty(), "{:?}", codes(&fast));
+    let dir = variant("servo-arm", "accurate", |d| {
+        edit_file(
+            &d.join("project.json"),
+            "\"kind\": \"uno\",",
+            "\"kind\": \"uno\", \"params\": { \"accurate\": 1 },",
+        );
+    });
+    let accurate = run_dir(&dir, "1s");
+    for r in [&fast, &accurate] {
+        let m = &r["mech"];
+        let deg = |j: &str| m["joints_deg"][j].as_f64().unwrap();
+        // Shoulder at 180° (+90: upper arm up), elbow at 0° (−90: forearm level again).
+        assert!((deg("shoulder") - 90.0).abs() < 1.5, "{m}");
+        assert!((deg("elbow") + 90.0).abs() < 1.5, "{m}");
+        let p = &m["bodies"]["fore"]["pos"];
+        let (x, y) = (p[0].as_f64().unwrap(), p[1].as_f64().unwrap());
+        assert!((x - 0.04).abs() < 3e-3 && (y - 0.15).abs() < 3e-3, "{m}");
+    }
+    // A joint bound to a part that is not a servo is refused.
+    let dir = variant("servo-arm", "badservo", |d| {
+        edit_file(
+            &d.join("project.json"),
+            "\"servo\": \"s2\"",
+            "\"servo\": \"pot2\"",
+        );
+    });
+    let out = Command::new(env!("CARGO_BIN_EXE_lt"))
+        .args(["run", dir.to_str().unwrap(), "--for", "0.1s"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("`pot2` is not a servo"));
+}
