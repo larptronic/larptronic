@@ -256,5 +256,108 @@
     "mpn": [
       "MCP3008"
     ]
+  },
+  {
+    "schema": 1,
+    "id": "core/hc-sr04",
+    "name": "Ultrasonic distance sensor (HC-SR04)",
+    "version": "1.0.0",
+    "category": [
+      "input",
+      "sensor",
+      "distance"
+    ],
+    "visual": {
+      "layout": "hcsr04"
+    },
+    "pins": [
+      {
+        "id": "VCC",
+        "electrical": {
+          "kind": "power"
+        }
+      },
+      {
+        "id": "TRIG",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "ECHO",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "GND",
+        "electrical": {
+          "kind": "ground"
+        }
+      }
+    ],
+    "model": {
+      "kind": "script",
+      "id": "script",
+      "params": {
+        "distance_cm": 100.0,
+        "v_min": 4.5,
+        "vih": 2.0,
+        "vil": 0.8,
+        "r_out": 50.0
+      },
+      "source": "// HC-SR04 (clean-room, from the module's public timing): a TRIG pulse of at least 10 us\n// starts a ranging; after the 8-cycle 40 kHz burst (0.2 ms) ECHO is high for the round trip,\n// 58.3 us per cm (343 m/s); nothing within 4 m gives a 38 ms pulse. Live param distance_cm.\nfn init() {\n    this.rise = -1.0;\n    this.busy = false;\n    drive(\"ECHO\", 0.0);\n}\n\nfn on_pin_change(pin, high) {\n    if pin != \"TRIG\" { return; }\n    if high { this.rise = now_ms(); return; }\n    let ok = this.rise >= 0.0 && now_ms() - this.rise >= 0.0099; // 10 us, less float rounding\n    if this.busy || !ok || read(\"VCC\") - read(\"GND\") < param(\"v_min\") { return; }\n    this.busy = true;\n    this.echo = false;\n    timer(0.2);\n}\n\nfn on_timer() {\n    if !this.echo {\n        this.echo = true;\n        drive(\"ECHO\", read(\"VCC\") - read(\"GND\"));\n        let cm = param(\"distance_cm\");\n        timer(if cm > 400.0 { 38.0 } else if cm < 2.0 { 2.0 * 0.0583 } else { cm * 0.0583 });\n    } else {\n        drive(\"ECHO\", 0.0);\n        this.busy = false;\n    }\n}\n"
+    },
+    "mpn": [
+      "HC-SR04"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/pir-hc-sr501",
+    "name": "PIR motion sensor (HC-SR501)",
+    "version": "1.0.0",
+    "category": [
+      "input",
+      "sensor",
+      "motion"
+    ],
+    "visual": {
+      "layout": "pir"
+    },
+    "pins": [
+      {
+        "id": "VCC",
+        "electrical": {
+          "kind": "power"
+        }
+      },
+      {
+        "id": "OUT",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "GND",
+        "electrical": {
+          "kind": "ground"
+        }
+      }
+    ],
+    "model": {
+      "kind": "script",
+      "id": "script",
+      "params": {
+        "motion": 0.0,
+        "hold_s": 2.5,
+        "v_min": 4.5,
+        "r_out": 1000.0
+      },
+      "source": "// HC-SR501 PIR module (repeatable trigger): while param motion is 1, OUT is 3.3 V and stays\n// high hold_s seconds after the motion stops. Sampled every 20 ms; no warm-up period.\nfn init() {\n    this.off_at = -1.0;\n    drive(\"OUT\", 0.0);\n    timer(20.0);\n}\n\nfn on_timer() {\n    let on = read(\"VCC\") - read(\"GND\") >= param(\"v_min\");\n    if on && param(\"motion\") >= 0.5 {\n        this.off_at = now_ms() + param(\"hold_s\") * 1000.0;\n    }\n    drive(\"OUT\", if on && now_ms() < this.off_at { 3.3 } else { 0.0 });\n    timer(20.0);\n}\n"
+    },
+    "mpn": [
+      "HC-SR501"
+    ]
   }
 ]

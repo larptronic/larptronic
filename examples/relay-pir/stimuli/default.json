@@ -1,0 +1,16 @@
+[
+  {
+    "t_ms": 500,
+    "part": "pir",
+    "action": "set",
+    "key": "motion",
+    "value": 1
+  },
+  {
+    "t_ms": 700,
+    "part": "pir",
+    "action": "set",
+    "key": "motion",
+    "value": 0
+  }
+]

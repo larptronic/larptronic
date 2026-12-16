@@ -318,3 +318,12 @@ test('an ESP32 runs an Arduino C++ sketch with FreeRTOS tasks', async ({ page })
   await expect(page.getByLabel('Sketch source')).toHaveValue(/xTaskCreatePinnedToCore/);
   await expect(page.getByRole('button', { name: 'Build & run' })).toBeVisible();
 });
+
+test('parts v2: sonar digit on a 7-segment display, PIR relay', async ({ page }) => {
+  await open(page, 'shift-7seg');
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByTestId('serial')).toContainText('digit 4');
+  await open(page, 'relay-pir');
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByTestId('serial')).toContainText('idle: lamp off');
+});

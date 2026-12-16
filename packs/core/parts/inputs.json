@@ -78,5 +78,89 @@
     "visual": {
       "layout": "pot"
     }
+  },
+  {
+    "schema": 1,
+    "version": "1.0.0",
+    "id": "core/pot-1k",
+    "name": "Potentiometer 1 kΩ",
+    "category": [
+      "input",
+      "potentiometer"
+    ],
+    "pins": [
+      {
+        "id": "1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "W",
+        "name": "wiper",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "2",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "pot",
+      "params": {
+        "ohms": 1000.0,
+        "pos": 0.5
+      }
+    },
+    "visual": {
+      "layout": "pot"
+    }
+  },
+  {
+    "schema": 1,
+    "version": "1.0.0",
+    "id": "core/pot-100k",
+    "name": "Potentiometer 100 kΩ",
+    "category": [
+      "input",
+      "potentiometer"
+    ],
+    "pins": [
+      {
+        "id": "1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "W",
+        "name": "wiper",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "2",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "pot",
+      "params": {
+        "ohms": 100000.0,
+        "pos": 0.5
+      }
+    },
+    "visual": {
+      "layout": "pot"
+    }
   }
 ]

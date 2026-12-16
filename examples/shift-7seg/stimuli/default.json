@@ -1,0 +1,16 @@
+[
+  {
+    "t_ms": 600,
+    "part": "sonar",
+    "action": "set",
+    "key": "distance_cm",
+    "value": 75
+  },
+  {
+    "t_ms": 1200,
+    "part": "sonar",
+    "action": "set",
+    "key": "distance_cm",
+    "value": 8
+  }
+]

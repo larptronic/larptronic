@@ -407,6 +407,8 @@ function module(w: number, h: number, color: string, names: string[], title: (p:
 }
 
 const OLED_ON = '#8fd8ff';
+/** Segment centres of the `seg7` layout. */
+const SEG7: Record<string, [number, number]> = { A: [35, 22], B: [50, 36], C: [50, 64], D: [35, 78], E: [20, 64], F: [20, 36], G: [35, 50], DP: [60, 80] };
 const LCD = { lit: '#9ccc3c', dark: '#3d4f1c', ink: '#1d2a0c', inkDark: '#93a86a' };
 
 Object.assign(LAYOUTS, {
@@ -529,6 +531,72 @@ Object.assign(LAYOUTS, {
   mcp3008: module(270, 40, '#222', ['CH0', 'CH1', 'CH2', 'CH3', 'CH4', 'CH5', 'CH6', 'CH7', 'VCC', 'VREF', 'AGND', 'CLK', 'DOUT', 'DIN', 'CS', 'GND'], (p) => `${p.id} · MCP3008`, 16),
   // L298N dual H-bridge module.
   l298n: module(220, 48, '#a3262a', ['IN1', 'IN2', 'IN3', 'IN4', 'ENA', 'ENB', 'OUT1', 'OUT2', 'OUT3', 'OUT4', 'VS', 'GND'], (p) => `${p.id} · L298N`, 18),
+  hcsr04: module(90, 48, '#1d5fa8', ['VCC', 'TRIG', 'ECHO', 'GND'], (p) => `${p.id} · ${p.params?.distance_cm ?? partDef(p.kind)?.model.params.distance_cm} cm`, 18),
+  pir: module(70, 48, '#2f7a3a', ['VCC', 'OUT', 'GND'], (p) => `${p.id} · PIR${(p.params?.motion ?? 0) >= 0.5 ? ' ●' : ''}`, 18),
+  hc595: module(360, 40, '#222', ['Q1', 'Q2', 'Q3', 'Q4', 'Q5', 'Q6', 'Q7', 'GND', 'Q7S', 'SRCLR', 'SRCLK', 'RCLK', 'OE', 'SER', 'Q0', 'VCC'], (p) => `${p.id} · 74HC595`, 22),
+  relay: module(110, 48, '#1a4f8a', ['VCC', 'GND', 'IN', 'COM', 'NO', 'NC'], (p) => `${p.id} · relay 5 V`, 17),
+  // 7-segment digit: one glow per segment pin (`<id>.A`…`<id>.DP`).
+  seg7: {
+    w: 70,
+    h: 100,
+    pins: Object.fromEntries([
+      ...['G', 'F', 'COM', 'A', 'B'].map((n, i) => [n, [11 + i * 12, 6]]),
+      ...['E', 'D', 'C', 'DP'].map((n, i) => [n, [11 + i * 12, 94]]),
+    ]) as Record<string, [number, number]>,
+    leds: Object.entries(SEG7).map(([seg, [x, y]]) => ({ key: (p: Part) => `${p.id}.${seg}`, at: [x, y] as [number, number], r: seg === 'DP' ? 3 : 6 })),
+    draw(ctx, part) {
+      ctx.fillStyle = '#1b1b1b';
+      ctx.fillRect(0, 0, 70, 100);
+      ctx.fillStyle = '#3a2a2a';
+      for (const [seg, [x, y]] of Object.entries(SEG7)) {
+        if (seg === 'DP') ctx.fillRect(x - 3, y - 3, 6, 6);
+        else if (y === 22 || y === 50 || y === 78) ctx.fillRect(x - 12, y - 3, 24, 6);
+        else ctx.fillRect(x - 3, y - 11, 6, 22);
+      }
+      ctx.fillStyle = '#ccc';
+      ctx.font = '6px sans-serif';
+      ctx.textAlign = 'center';
+      for (const [n, [x, y]] of Object.entries(this.pins)) ctx.fillText(n, x, y < 50 ? y + 11 : y - 7);
+      ctx.textAlign = 'left';
+      ctx.fillText(part.id, 2, 52);
+      pinDots(ctx, this.pins);
+    },
+  },
+  // RGB LED: one glow per die (`<id>.R`, `.G`, `.B`).
+  rgb: {
+    w: 44,
+    h: 56,
+    pins: { R: [7, 52], COM: [17, 52], G: [27, 52], B: [37, 52] },
+    leds: (
+      [
+        ['R', 14, '#ff3b30'],
+        ['G', 22, '#34c759'],
+        ['B', 30, '#0a84ff'],
+      ] as const
+    ).map(([c, x, color]) => ({ key: (p: Part) => `${p.id}.${c}`, at: [x, 18] as [number, number], r: 9, color })),
+    draw(ctx, part) {
+      ctx.strokeStyle = '#aaa';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (const [x] of Object.values(this.pins)) {
+        ctx.moveTo(x, 30);
+        ctx.lineTo(x, 52);
+      }
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(22, 18, 13, 0, Math.PI * 2);
+      ctx.fillStyle = '#3a3a3a';
+      ctx.fill();
+      ctx.fillStyle = '#ccc';
+      ctx.font = '6px sans-serif';
+      ctx.textAlign = 'center';
+      for (const [n, [x]] of Object.entries(this.pins)) ctx.fillText(n === 'COM' ? 'C' : n, x, 43);
+      ctx.textAlign = 'left';
+      ctx.font = '7px sans-serif';
+      ctx.fillText(part.id, 0, 7);
+      pinDots(ctx, this.pins);
+    },
+  },
 } satisfies Record<string, PartLayout>);
 
 // Project components get a generic box: pins down the left side, then the right, labelled.

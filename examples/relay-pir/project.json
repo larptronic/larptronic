@@ -1,0 +1,173 @@
+{
+  "format": 1,
+  "name": "relay-pir",
+  "parts": [
+    {
+      "id": "uno",
+      "kind": "uno",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "pir",
+      "kind": "core/pir-hc-sr501",
+      "params": {
+        "hold_s": 1
+      },
+      "x": 350,
+      "y": -170
+    },
+    {
+      "id": "relay",
+      "kind": "core/relay-module-5v",
+      "x": 350,
+      "y": -80
+    },
+    {
+      "id": "bat",
+      "kind": "core/battery-9v",
+      "x": 520,
+      "y": 40
+    },
+    {
+      "id": "rl",
+      "kind": "resistor",
+      "params": {
+        "ohms": 330
+      },
+      "x": 520,
+      "y": 140
+    },
+    {
+      "id": "lamp",
+      "kind": "core/led-5mm-white",
+      "x": 620,
+      "y": 120
+    },
+    {
+      "id": "rgb",
+      "kind": "core/led-rgb-5mm-cc",
+      "x": 430,
+      "y": 320
+    },
+    {
+      "id": "rr",
+      "kind": "resistor",
+      "params": {
+        "ohms": 220
+      },
+      "x": 300,
+      "y": 300
+    },
+    {
+      "id": "rg",
+      "kind": "resistor",
+      "params": {
+        "ohms": 220
+      },
+      "x": 300,
+      "y": 340
+    },
+    {
+      "id": "rb",
+      "kind": "resistor",
+      "params": {
+        "ohms": 220
+      },
+      "x": 300,
+      "y": 380
+    }
+  ],
+  "wires": [
+    {
+      "id": "w1",
+      "a": "pir.VCC",
+      "b": "uno.5V"
+    },
+    {
+      "id": "w2",
+      "a": "pir.GND",
+      "b": "uno.GND"
+    },
+    {
+      "id": "w3",
+      "a": "pir.OUT",
+      "b": "uno.D2"
+    },
+    {
+      "id": "w4",
+      "a": "relay.VCC",
+      "b": "uno.5V"
+    },
+    {
+      "id": "w5",
+      "a": "relay.GND",
+      "b": "uno.GND"
+    },
+    {
+      "id": "w6",
+      "a": "relay.IN",
+      "b": "uno.D7"
+    },
+    {
+      "id": "w7",
+      "a": "bat.+",
+      "b": "relay.COM"
+    },
+    {
+      "id": "w8",
+      "a": "relay.NO",
+      "b": "rl.1"
+    },
+    {
+      "id": "w9",
+      "a": "rl.2",
+      "b": "lamp.A"
+    },
+    {
+      "id": "w10",
+      "a": "lamp.K",
+      "b": "bat.-"
+    },
+    {
+      "id": "w11",
+      "a": "uno.D9",
+      "b": "rr.1"
+    },
+    {
+      "id": "w12",
+      "a": "rr.2",
+      "b": "rgb.R"
+    },
+    {
+      "id": "w13",
+      "a": "uno.D10",
+      "b": "rg.1"
+    },
+    {
+      "id": "w14",
+      "a": "rg.2",
+      "b": "rgb.G"
+    },
+    {
+      "id": "w15",
+      "a": "uno.D11",
+      "b": "rb.1"
+    },
+    {
+      "id": "w16",
+      "a": "rb.2",
+      "b": "rgb.B"
+    },
+    {
+      "id": "w17",
+      "a": "rgb.COM",
+      "b": "uno.GND"
+    },
+    {
+      "id": "w18",
+      "a": "bat.-",
+      "b": "uno.GND"
+    }
+  ]
+}

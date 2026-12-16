@@ -493,5 +493,170 @@
     "mpn": [
       "IRF9540N"
     ]
+  },
+  {
+    "schema": 1,
+    "id": "core/npn-s8050",
+    "name": "NPN S8050",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "bjt"
+    ],
+    "pins": [
+      {
+        "id": "C",
+        "name": "collector",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "B",
+        "name": "base",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "E",
+        "name": "emitter",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "npn",
+      "params": {
+        "bf": 200,
+        "br": 4,
+        "vbe": 0.7,
+        "ic_ref": 0.05,
+        "ic_max": 0.5,
+        "p_max": 0.625
+      }
+    },
+    "visual": {
+      "layout": "to92-ebc"
+    },
+    "thermal": {
+      "rth_ja": 200,
+      "tj_max": 150
+    },
+    "mpn": [
+      "S8050"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/npn-bd139",
+    "name": "NPN BD139 (1.5 A)",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "bjt"
+    ],
+    "pins": [
+      {
+        "id": "C",
+        "name": "collector",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "B",
+        "name": "base",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "E",
+        "name": "emitter",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "npn",
+      "params": {
+        "bf": 100,
+        "br": 4,
+        "vbe": 0.75,
+        "ic_ref": 0.15,
+        "ic_max": 1.5,
+        "p_max": 1.25
+      }
+    },
+    "visual": {
+      "layout": "to92-cbe"
+    },
+    "thermal": {
+      "rth_ja": 250,
+      "tj_max": 150
+    },
+    "mpn": [
+      "BD139"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/nmos-irf540n",
+    "name": "N-MOSFET IRF540N",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "mosfet"
+    ],
+    "pins": [
+      {
+        "id": "D",
+        "name": "drain",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "G",
+        "name": "gate",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "S",
+        "name": "source",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "nmos",
+      "params": {
+        "vth": 3.0,
+        "k": 2.5,
+        "lambda": 0.01,
+        "vgs_max": 20,
+        "id_max": 33,
+        "p_max": 2.0
+      }
+    },
+    "visual": {
+      "layout": "to220-gds"
+    },
+    "thermal": {
+      "rth_ja": 62,
+      "tj_max": 175
+    },
+    "mpn": [
+      "IRF540N"
+    ]
   }
 ]

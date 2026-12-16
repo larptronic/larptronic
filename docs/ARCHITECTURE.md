@@ -980,6 +980,21 @@ Deviations:
 - `sketch_ps_per_fuel` is estimated (≈ 7 Xtensa cycles at 240 MHz for a 9-instruction wasm loop body), not measured on hardware.
 - Switching a board's `sketch` flag in the web keeps code already edited for the other language.
 
+**Parts library v2** done (core pack 1.12.0, 69 parts):
+- Arduino `pulseIn`/`pulseInLong`, `shiftOut`, `shiftIn` (`LSBFIRST`/`MSBFIRST`) in both cores, as loops over `digitalRead`/`digitalWrite`/`micros()`.
+- Script parts (Rhai, `model.kind: "script"`): `core/hc-sr04` (TRIG high ≥ 10 µs, then after 0.2 ms ECHO high for 58.3 µs/cm, 2–400 cm, 38 ms with nothing in range; param `distance_cm`), `core/pir-hc-sr501` (OUT 3.3 V while `motion` is set and for `hold_s` after it ends, polled every 20 ms), `core/74hc595` (SRCLK shift, RCLK latch, SRCLR clear, OE high releases the outputs, Q7S cascade).
+- Builtin `seg7` (eight LEDs A–G, DP to a common pin) and `rgb_led` (R, G, B dies with their own forward voltage): each pin is a series `rs` plus an LED diode, direction set by `common_anode`; reported as `leds_ma["<id>.<pin>"]`, with the per-LED overcurrent check. Parts: 7-segment 0.56" CC/CA red, RGB LED 5 mm CC/CA.
+- Builtin `relay`: module input through `r_in` (to VCC when `active_low`, else to GND); the coil (`r_coil`, VCC–GND) is energised while the input is on and VCC ≥ `v_min`, and closes COM–NO, else COM–NC; open contacts are left out like an open switch. Solved in the same logic-state fixed point as the L298N. `CONTACT_OVERCURRENT` above `i_contact_max`. Part `core/relay-module-5v`.
+- Variants on existing models: LED 3 mm red/yellow/green, resistor 2 W, 1N5408, zener 12 V 1 W, S8050, BD139, IRF540N, 18650 and LiPo 1S cells, pots 1 k/100 k.
+- Examples `shift-7seg` (HC-SR04 by `pulseIn` → decimetre digit via `shiftOut` into a 74HC595 → 7-segment) and `relay-pir` (PIR → relay switching a 9 V lamp, PWM RGB status LED): acceptance in both modes, determinism and e2e.
+
+Deviations:
+- Script parts draw no supply current and use fixed thresholds (VIH/VIL params); the PIR has no warm-up time, retrigger jumper or sensitivity; the HC-SR04 has no beam angle, echo noise or temperature-dependent speed of sound.
+- Relay switching is instantaneous (no coil inductance, bounce or flyback); the module's input LED/optocoupler is a resistor.
+- 7-segment/RGB dies share one model per part: no per-segment brightness spread.
+- DHT22 (single-wire timing) and 28BYJ-48 + ULN2003 stepper are not in this round.
+- Not ours: a battery that floats (its `-` not wired to a board's GND) with an open LED chain does not converge (pre-existing solver limit); `relay-pir` ties the lamp battery's `-` to GND.
+
 Not started in M0: toolchain download on demand (desktop uses the system clang).
 
 Performance budgets measurable in M0 are gated in CI (`scripts/perf.mjs`): Uno fast-mode RTF on a CPU-bound sketch (`bench/uno-busy`: ~46× native, ~15× wasm under Node), edit → diagnostics on a 200-part circuit (~24 ms p95), LED fault reported at once, core wasm 0.3 MB brotli. Reaching the RTF budget needed a cache of solved circuits per pin-drive state (re-solving on every `digitalWrite` gave 3.5×). Sketch builds compile and link in separate clang calls, so a `wasm-opt` in PATH no longer changes the firmware.

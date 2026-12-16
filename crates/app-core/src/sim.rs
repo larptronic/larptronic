@@ -192,6 +192,19 @@ enum Role {
     Rail,
     /// Driver output `n` (L298N OUT1–OUT4).
     Out(usize),
+    /// One LED of a multi-LED part: its pin in [`led_pins`].
+    Led(usize),
+    /// Relay contact COM–NO / COM–NC.
+    Contact,
+}
+
+/// The LED pins of a multi-LED part model (each an LED to or from COM).
+fn led_pins(model: &str) -> &'static [&'static str] {
+    match model {
+        "seg7" => &["A", "B", "C", "D", "E", "F", "G", "DP"],
+        "rgb_led" => &["R", "G", "B"],
+        _ => &[],
+    }
 }
 
 #[derive(Clone)]
@@ -247,7 +260,8 @@ struct Servo {
     motion: ServoMotion,
 }
 
-/// L298N output levels per OUT1–OUT4 (`None`: off), the fixed point of its logic inputs.
+/// Logic-driven switches, the fixed point of their inputs: L298N output levels per OUT1–OUT4
+/// (`None`: off); a relay module's contact in slot 0 (`Some(true)`: COM–NO closed).
 type Bridge = [Option<bool>; 4];
 
 /// A user component instance running its Rhai behavior (§8.3).
@@ -512,7 +526,7 @@ impl Simulator {
         let buzzers = of_model("buzzer")
             .map(|part| (part, sources(&project.parts[part].id, "+")))
             .collect();
-        let bridges = of_model("l298n").collect();
+        let bridges = of_model("l298n").chain(of_model("relay")).collect();
         Ok(Self {
             servos,
             buzzers,
@@ -639,22 +653,21 @@ impl Simulator {
         for (e, tag) in s.circuit.elements.iter().zip(&s.tags) {
             let part = &self.project.parts[tag.part];
             let model = parts::model(&part.kind);
-            if let (Role::Body, Element::Diode { .. }, "led" | "mcu") = (tag.role, e, model) {
-                let i_on = s.on.current(e);
-                let i = match &s.off {
-                    Some(off) => {
-                        let duty = self.pwm_duty();
-                        duty * i_on + (1.0 - duty) * off.current(e)
-                    }
-                    None => i_on,
-                };
-                let name = if model == "led" {
-                    part.id.clone()
-                } else {
-                    format!("{}.L", part.id)
-                };
-                leds_ma.insert(name, libm::round(i * 1e4) / 10.0);
-            }
+            let name = match (tag.role, e, model) {
+                (Role::Body, Element::Diode { .. }, "led") => part.id.clone(),
+                (Role::Body, Element::Diode { .. }, "mcu") => format!("{}.L", part.id),
+                (Role::Led(k), ..) => format!("{}.{}", part.id, led_pins(model)[k]),
+                _ => continue,
+            };
+            let i_on = s.on.current(e);
+            let i = match &s.off {
+                Some(off) => {
+                    let duty = self.pwm_duty();
+                    duty * i_on + (1.0 - duty) * off.current(e)
+                }
+                None => i_on,
+            };
+            leds_ma.insert(name, libm::round(i * 1e4) / 10.0);
         }
         let mut diagnostics = self.diagnostics.clone();
         diagnostics.sort_by(|a, b| b.severity.cmp(&a.severity).then(a.t_ms.total_cmp(&b.t_ms)));
@@ -760,6 +773,17 @@ impl Simulator {
                                 i,
                                 max
                             ),
+                        );
+                    }
+                }
+                (Role::Contact, Element::Resistor { .. }) => {
+                    let (i, max) = (s.current(e).abs(), self.param(tag.part, "i_contact_max"));
+                    if i > max {
+                        self.diag(
+                            "CONTACT_OVERCURRENT",
+                            Severity::Error,
+                            &id,
+                            format!("contact carries {i:.2} A, max {max} A"),
                         );
                     }
                 }
@@ -2113,7 +2137,18 @@ impl Simulator {
                 let id = &self.project.parts[idx].id;
                 let vih = self.param(idx, "vih");
                 let gnd = s.v[self.pin_node[&format!("{id}.GND")]];
-                let high = |pin: &str| s.v[self.pin_node[&format!("{id}.{pin}")]] - gnd >= vih;
+                let v = |pin: &str| s.v[self.pin_node[&format!("{id}.{pin}")]] - gnd;
+                if parts::model(&self.project.parts[idx].kind) == "relay" {
+                    // Active low: the input LED conducts once IN is pulled below VCC − vih.
+                    let on = if self.param(idx, "active_low") >= 0.5 {
+                        v("VCC") - v("IN") >= vih
+                    } else {
+                        v("IN") >= vih
+                    };
+                    let on = on && v("VCC") >= self.param(idx, "v_min");
+                    return [Some(on), None, None, None];
+                }
+                let high = |pin: &str| v(pin) >= vih;
                 let [a, b] = l298n_channel(high("ENA"), high("IN1"), high("IN2"));
                 let [c, d] = l298n_channel(high("ENB"), high("IN3"), high("IN4"));
                 [a, b, c, d]
@@ -2172,6 +2207,35 @@ impl Simulator {
                         r: self.param(idx, "r_load").max(1e-3),
                     };
                     push(&mut c, el, idx, Role::Body);
+                }
+                "relay" => {
+                    let k = self.bridges.iter().position(|&b| b == idx).expect("relay");
+                    let on = bridges[k][0] == Some(true);
+                    let gnd = node(id, "GND");
+                    // Input: through the module's LED + resistor to VCC (active low) or to GND.
+                    let (a, b) = if self.param(idx, "active_low") >= 0.5 {
+                        (node(id, "VCC"), node(id, "IN"))
+                    } else {
+                        (node(id, "IN"), gnd)
+                    };
+                    let r_in = self.param(idx, "r_in").max(1.0);
+                    push(&mut c, Element::Resistor { a, b, r: r_in }, idx, Role::Rail);
+                    // Open contacts and an idle coil are left out, like an open switch.
+                    if on {
+                        let el = Element::Resistor {
+                            a: node(id, "VCC"),
+                            b: gnd,
+                            r: self.param(idx, "r_coil").max(1e-3),
+                        };
+                        push(&mut c, el, idx, Role::Body);
+                    }
+                    let pin = if on { "NO" } else { "NC" };
+                    let el = Element::Resistor {
+                        a: node(id, "COM"),
+                        b: node(id, pin),
+                        r: self.param(idx, "r_contact").max(1e-4),
+                    };
+                    push(&mut c, el, idx, Role::Contact);
                 }
                 "l298n" => {
                     let gnd = node(id, "GND");
@@ -2310,6 +2374,32 @@ impl Simulator {
                     idx,
                     Role::Body,
                 ),
+                m @ ("seg7" | "rgb_led") => {
+                    let anode = self.param(idx, "common_anode") >= 0.5;
+                    for (k, pin) in led_pins(m).iter().enumerate() {
+                        let vf = match m {
+                            "rgb_led" => self.param(idx, &format!("vf_{}", pin.to_lowercase())),
+                            _ => self.param(idx, "vf"),
+                        };
+                        let (is, n) =
+                            led_model(vf, self.param(idx, "if_ref"), self.param(idx, "n"));
+                        let (a, k_node) = if anode {
+                            (node(id, "COM"), node(id, pin))
+                        } else {
+                            (node(id, pin), node(id, "COM"))
+                        };
+                        let mid = c.add_node();
+                        let r = self.param(idx, "rs").max(1e-3);
+                        push(&mut c, Element::Resistor { a, b: mid, r }, idx, Role::Rail);
+                        let el = Element::Diode {
+                            a: mid,
+                            k: k_node,
+                            is,
+                            n,
+                        };
+                        push(&mut c, el, idx, Role::Led(k));
+                    }
+                }
                 "led" | "diode" => {
                     let mid = c.add_node();
                     let (is, n) = led_model(
@@ -2589,15 +2679,21 @@ impl Simulator {
                         );
                     }
                 }
-                (Role::Body, Element::Diode { .. }) if parts::model(&part.kind) == "led" => {
+                (Role::Body, Element::Diode { .. }) | (Role::Led(_), _)
+                    if matches!(tag.role, Role::Led(_)) || parts::model(&part.kind) == "led" =>
+                {
                     let max = self.param(tag.part, "if_max");
                     if i > max {
+                        let which = match tag.role {
+                            Role::Led(k) => format!("{} ", led_pins(parts::model(&part.kind))[k]),
+                            _ => String::new(),
+                        };
                         self.diag(
                             "LED_OVERCURRENT",
                             Severity::Error,
                             &part.id.clone(),
                             format!(
-                                "LED current {:.1} mA exceeds {:.1} mA; add a series resistor",
+                                "LED {which}current {:.1} mA exceeds {:.1} mA; add a series resistor",
                                 i * 1e3,
                                 max * 1e3
                             ),

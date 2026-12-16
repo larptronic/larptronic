@@ -106,5 +106,40 @@
     "visual": {
       "layout": "resistor"
     }
+  },
+  {
+    "schema": 1,
+    "version": "1.0.0",
+    "id": "core/resistor-2w",
+    "name": "Resistor 2 W",
+    "category": [
+      "passive",
+      "resistor"
+    ],
+    "pins": [
+      {
+        "id": "1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "2",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "resistor",
+      "params": {
+        "ohms": 220.0,
+        "watts": 2.0
+      }
+    },
+    "visual": {
+      "layout": "resistor"
+    }
   }
 ]

@@ -61,6 +61,36 @@ void detachInterrupt(uint8_t n);
 inline void interrupts() { sei(); }
 inline void noInterrupts() { cli(); }
 
+// shiftOut/shiftIn: bit-banged, clock pulsed high then low per bit (Arduino reference).
+#define LSBFIRST 0
+#define MSBFIRST 1
+inline void shiftOut(uint8_t data, uint8_t clock, uint8_t order, uint8_t value) {
+  for (uint8_t i = 0; i < 8; i++) {
+    digitalWrite(data, (order == LSBFIRST ? value >> i : value >> (7 - i)) & 1);
+    digitalWrite(clock, HIGH);
+    digitalWrite(clock, LOW);
+  }
+}
+inline uint8_t shiftIn(uint8_t data, uint8_t clock, uint8_t order) {
+  uint8_t value = 0;
+  for (uint8_t i = 0; i < 8; i++) {
+    digitalWrite(clock, HIGH);
+    if (digitalRead(data)) value |= order == LSBFIRST ? 1 << i : 1 << (7 - i);
+    digitalWrite(clock, LOW);
+  }
+  return value;
+}
+// pulseIn: length in µs of the next pulse at `state` on `pin` (polled), 0 after `timeout` µs.
+inline unsigned long pulseIn(uint8_t pin, uint8_t state, unsigned long timeout = 1000000UL) {
+  unsigned long start = micros();
+  while (digitalRead(pin) == state) if (micros() - start >= timeout) return 0;
+  while (digitalRead(pin) != state) if (micros() - start >= timeout) return 0;
+  unsigned long t0 = micros();
+  while (digitalRead(pin) == state) if (micros() - start >= timeout) return 0;
+  return micros() - t0;
+}
+inline unsigned long pulseInLong(uint8_t pin, uint8_t state, unsigned long timeout = 1000000UL) { return pulseIn(pin, state, timeout); }
+
 // T(a)/U(b): a prvalue conditional has the common type; `a < b ? a : b` would be T& when T == U.
 template <class T, class U> inline auto min(T a, U b) -> decltype(a < b ? T(a) : U(b)) { return a < b ? a : b; }
 template <class T, class U> inline auto max(T a, U b) -> decltype(a > b ? T(a) : U(b)) { return a > b ? a : b; }
