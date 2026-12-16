@@ -160,7 +160,7 @@ fn seek(core: tauri::State<Shared>, t_ms: f64) -> Result<(), String> {
 
 /// Compiles a sketch with the host clang (sidecar) and returns fast-mode wasm.
 #[tauri::command]
-async fn compile(app: tauri::AppHandle, source: String) -> Result<Vec<u8>, String> {
+async fn compile(app: tauri::AppHandle, source: String, accurate: bool) -> Result<Vec<u8>, String> {
     let toolchain = app
         .path()
         .resource_dir()
@@ -175,10 +175,18 @@ async fn compile(app: tauri::AppHandle, source: String) -> Result<Vec<u8>, Strin
         .join("build");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let src: PathBuf = dir.join("sketch.ino");
-    let out = dir.join("sketch.wasm");
+    let out = dir.join(if accurate {
+        "sketch.hex"
+    } else {
+        "sketch.wasm"
+    });
     std::fs::write(&src, source).map_err(|e| e.to_string())?;
     tauri::async_runtime::spawn_blocking(move || {
-        lt_cli::build_sketch(&toolchain, &src, &out)?;
+        if accurate {
+            lt_cli::build_avr_sketch(&toolchain, &src, &out)?;
+        } else {
+            lt_cli::build_sketch(&toolchain, &src, &out)?;
+        }
         std::fs::read(&out).map_err(|e| e.to_string())
     })
     .await

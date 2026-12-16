@@ -17,8 +17,8 @@ export interface SimBackend {
   seek(tMs: number): void;
   /** Replaces one board's firmware and restarts the simulation. */
   setFirmware(board: string, firmware: Firmware): void;
-  /** Compiles a sketch to fast-mode wasm. Only where a toolchain exists (desktop sidecar). */
-  compile?(source: string): Promise<Uint8Array>;
+  /** Compiles a sketch to fast-mode wasm, or with `accurate` to ATmega328P Intel HEX (desktop only). */
+  compile?(source: string, accurate?: boolean): Promise<Uint8Array>;
   onFrame(cb: (r: RunReport) => void): void;
   onError(cb: (message: string) => void): void;
 }

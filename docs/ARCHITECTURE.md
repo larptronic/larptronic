@@ -852,7 +852,7 @@ Deviations: no `on_i2c`/`on_spi`/`on_uart`/`solve_stamp` hooks, no SVG/glTF visu
 - Performance: RTF about 22× native, 18× wasm (budgets 5× / 2×).
 
 Deviations:
-- No Arduino core for accurate mode yet: firmware is plain avr-libc C or any HEX (the arduino-cli sidecar is still to come).
+- Arduino sketches build for accurate mode with our own core (below), not arduino-cli: no Arduino libraries (Servo, Wire, …) yet.
 - Only the ATmega328P with the Uno pinout (Nano shares it; Mega needs its own table).
 - No SPI, TWI, analog comparator, watchdog reset, clock prescaler or external timer clocks: their registers only store values.
 - OCR double buffering and the one-tick compare-match delay are not modelled; the ADC reference is always AVcc; UART frames are 8N1 whatever UCSR0C says; EEPROM writes complete at once.
@@ -860,6 +860,21 @@ Deviations:
 - No ELF loader and no simavr/avr8js differential runs yet.
 - `FLOATING_INPUT` and `UNDEFINED_LOGIC_LEVEL` are not reported for accurate boards (the core reads pins without asking).
 - Fast-mode timing is not yet calibrated against this core.
+
+**Arduino sketches in accurate mode** done:
+- `toolchain/avr/`: a clean-room Arduino core for the ATmega328P, written from the Arduino language reference and the datasheet, with the same API as the fast-mode header plus `attachInterrupt`.
+  - Timers as on an Uno: timer0 fast PWM /64 gives `millis`/`micros`; timers 1/2 phase-correct PWM drive `analogWrite`.
+  - `Serial`: 64-byte RX and TX buffers driven by the RX and UDRE interrupts.
+  - `delay` sleeps in IDLE between timer0 ticks when that cannot overshoot: same timing as a busy wait, fewer instructions to simulate.
+- A board's `accurate` parameter (core pack 1.5.0, `mcu` model; 1 = on, ATmega328P boards only) chooses the build target. `lt run` builds `firmware/<board>/sketch.ino` with avr-g++ into `.build/<board>.hex`; `lt build x.ino -o x.hex` does the same.
+- The desktop "Build & run" does the same through the sidecar; the user needs `gcc-avr` + `avr-libc` installed, like clang for fast mode. The web app has no avr-gcc: it explains that and still runs prebuilt HEX.
+- Saved projects keep HEX built from a sketch in `.build/` as a cache.
+- Tests:
+  - the `uno-accurate` C firmware rewritten as an Arduino sketch gives the same serial output and LED current;
+  - every Uno example sketch gives the same serial output and LED currents in both modes. The only exception is `millis()` reading 999 where fast mode says 1000: on a real Uno, timer0 overflows every 1.024 ms.
+  - CI installs avr-gcc for these tests.
+
+Deviations: no prototype generation for `.ino` (as in fast mode); `F()` strings stay in RAM; `attachInterrupt` exists only in accurate mode; no `tone`, `pulseIn`, `shiftOut` or SPI/Wire.
 
 **Rewind (§4.7)** done, as replay + keyframes:
 - `app_core::Timeline` wraps the `Simulator`. Its input log is the stimulus queue: file stimuli and injected inputs, applied or still queued.

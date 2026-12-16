@@ -72,7 +72,9 @@ export class WasmBackend implements SimBackend {
   setFirmware(board: string, firmware: Firmware) {
     this.worker.postMessage({ type: 'firmware', board, firmware } satisfies ToWorker);
   }
-  compile(source: string): Promise<Uint8Array> {
+  compile(source: string, accurate = false): Promise<Uint8Array> {
+    // shortcut: no avr-gcc in the browser; the desktop app builds HEX, the web runs prebuilt HEX.
+    if (accurate) return Promise.reject(new Error('Accurate-mode builds need avr-gcc: use the desktop app, or load a .hex file.'));
     if (!this.toolchain) {
       this.toolchain = new Worker(new URL('./toolchain.worker.ts', import.meta.url), { type: 'module' });
       this.toolchain.onmessage = (ev: MessageEvent<FromToolchain>) => {
