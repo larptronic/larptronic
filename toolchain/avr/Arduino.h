@@ -32,6 +32,7 @@ void loop(void);
 #define A5 19
 #define A6 20 // Nano: ADC6/ADC7, analog input only
 #define A7 21
+static const uint8_t SDA = 18, SCL = 19; // A4, A5
 #define DEC 10
 #define HEX 16
 #define BIN 2
@@ -68,17 +69,18 @@ long random(long max);
 long random(long min, long max);
 void randomSeed(unsigned long seed);
 
-// USART0, also the serial monitor. Received bytes go to a 64-byte buffer from the RX interrupt.
-class HardwareSerial {
+// Formatted output shared by Serial, Wire and the display libraries (Arduino's Print API).
+// Subclasses override write(uint8_t), and the buffer write when they can send it at once.
+class Print {
  public:
-  void begin(unsigned long baud);
-  void end();
-  int available();
-  int read();
-  void flush();
-  explicit operator bool() const { return true; }
-  size_t write(uint8_t b);
-  size_t write(const char* s);
+  virtual size_t write(uint8_t) { return 0; }
+  virtual size_t write(const uint8_t* buf, size_t n) {
+    size_t k = 0;
+    while (n--) k += write(*buf++);
+    return k;
+  }
+  size_t write(const char* s) { return write((const uint8_t*)s, strlen(s)); }
+  size_t write(int b) { return write((uint8_t)b); } // write(0) is not a null string
   size_t print(const char* s) { return write(s); }
   size_t print(char c) { return write((uint8_t)c); }
   size_t print(long v, int base = DEC);
@@ -90,5 +92,18 @@ class HardwareSerial {
   size_t println() { return write("\r\n"); }
   template <class T> size_t println(T v) { size_t n = print(v); return n + println(); }
   template <class T> size_t println(T v, int fmt) { size_t n = print(v, fmt); return n + println(); }
+};
+
+// USART0, also the serial monitor. Received bytes go to a 64-byte buffer from the RX interrupt.
+class HardwareSerial : public Print {
+ public:
+  void begin(unsigned long baud);
+  void end();
+  int available();
+  int read();
+  void flush();
+  explicit operator bool() const { return true; }
+  using Print::write;
+  size_t write(uint8_t b) override;
 };
 extern HardwareSerial Serial;

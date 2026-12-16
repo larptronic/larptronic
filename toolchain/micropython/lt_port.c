@@ -20,6 +20,10 @@ HAL(uart_begin) void hal_uart_begin(int32_t port, int32_t baud);
 HAL(uart_write) void hal_uart_write(int32_t port, const void *ptr, int32_t len);
 HAL(uart_available) int32_t hal_uart_available(int32_t port);
 HAL(uart_read) int32_t hal_uart_read(int32_t port);
+HAL(i2c_start) int32_t hal_i2c_start(int32_t sda, int32_t scl, int32_t addr, int32_t read);
+HAL(i2c_write) int32_t hal_i2c_write(int32_t byte);
+HAL(i2c_read) int32_t hal_i2c_read(int32_t ack);
+HAL(i2c_stop) void hal_i2c_stop(void);
 HAL(radio_mac) void hal_radio_mac(void *out);
 HAL(radio_active) void hal_radio_active(int32_t on);
 HAL(radio_send) int32_t hal_radio_send(const void *peer, const void *data, int32_t len);
@@ -298,11 +302,231 @@ static const mp_rom_map_elem_t uart_locals_table[] = {
 static MP_DEFINE_CONST_DICT(uart_locals, uart_locals_table);
 static MP_DEFINE_CONST_OBJ_TYPE(uart_type, MP_QSTR_UART, MP_TYPE_FLAG_NONE, make_new, uart_make_new, locals_dict, &uart_locals);
 
+// ---- machine.I2C / machine.SoftI2C: controller only, one host call per byte ----
+// The bus time is charged as SCL clocks at `freq`: 10 for START + address, 9 per data byte.
+// shortcut: SoftI2C is I2C on any two pins (no bit-banging, timeout= ignored); the bus model is byte level.
+
+typedef struct {
+    mp_obj_base_t base;
+    int32_t scl, sda;
+    uint32_t freq;
+    uint32_t ns; // bus time not yet charged, below 1 µs
+} i2c_obj_t;
+
+static const mp_obj_type_t i2c_type;
+static const mp_obj_type_t soft_i2c_type;
+
+static mp_int_t pin_id(mp_obj_t o) {
+    return mp_obj_is_type(o, &pin_type) ? ((pin_obj_t *)MP_OBJ_TO_PTR(o))->id : mp_obj_get_int(o);
+}
+
+static mp_obj_t i2c_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_kw, const mp_obj_t *args) {
+    enum { ARG_id, ARG_scl, ARG_sda, ARG_freq, ARG_timeout };
+    // I2C(id, *, scl, sda, freq); SoftI2C(scl, sda, *, freq, timeout). ESP32 defaults: bus 0 on 18/19, bus 1 on 25/26.
+    static const mp_arg_t hw[] = {
+        { MP_QSTR_id, MP_ARG_INT, { .u_int = 0 } },
+        { MP_QSTR_scl, MP_ARG_KW_ONLY | MP_ARG_OBJ, { .u_rom_obj = MP_ROM_NONE } },
+        { MP_QSTR_sda, MP_ARG_KW_ONLY | MP_ARG_OBJ, { .u_rom_obj = MP_ROM_NONE } },
+        { MP_QSTR_freq, MP_ARG_KW_ONLY | MP_ARG_INT, { .u_int = 400000 } },
+        { MP_QSTR_timeout, MP_ARG_KW_ONLY | MP_ARG_INT, { .u_int = 0 } },
+    };
+    static const mp_arg_t soft[] = { // parsed into a[1..]: SoftI2C takes no id
+        { MP_QSTR_scl, MP_ARG_REQUIRED | MP_ARG_OBJ },
+        { MP_QSTR_sda, MP_ARG_REQUIRED | MP_ARG_OBJ },
+        { MP_QSTR_freq, MP_ARG_KW_ONLY | MP_ARG_INT, { .u_int = 400000 } },
+        { MP_QSTR_timeout, MP_ARG_KW_ONLY | MP_ARG_INT, { .u_int = 0 } },
+    };
+    mp_arg_val_t a[MP_ARRAY_SIZE(hw)];
+    if (type == &soft_i2c_type) {
+        mp_arg_parse_all_kw_array(n_args, n_kw, args, MP_ARRAY_SIZE(soft), soft, a + 1);
+    } else {
+        mp_arg_parse_all_kw_array(n_args, n_kw, args, MP_ARRAY_SIZE(hw), hw, a);
+        if (a[ARG_id].u_int != 0 && a[ARG_id].u_int != 1) {
+            mp_raise_ValueError(MP_ERROR_TEXT("I2C(0) or I2C(1)"));
+        }
+    }
+    if (a[ARG_freq].u_int <= 0) {
+        mp_raise_ValueError(MP_ERROR_TEXT("freq must be positive"));
+    }
+    i2c_obj_t *self = mp_obj_malloc(i2c_obj_t, type);
+    bool bus1 = type != &soft_i2c_type && a[ARG_id].u_int == 1;
+    self->scl = a[ARG_scl].u_obj == mp_const_none ? (bus1 ? 25 : 18) : pin_id(a[ARG_scl].u_obj);
+    self->sda = a[ARG_sda].u_obj == mp_const_none ? (bus1 ? 26 : 19) : pin_id(a[ARG_sda].u_obj);
+    self->freq = a[ARG_freq].u_int;
+    self->ns = 0;
+    return MP_OBJ_FROM_PTR(self);
+}
+
+static void i2c_bus(i2c_obj_t *s, uint32_t clocks) {
+    uint64_t ns = s->ns + (uint64_t)clocks * 1000000000u / s->freq;
+    if (ns >= 1000) {
+        hal_delay_us(ns / 1000);
+    }
+    s->ns = ns % 1000;
+}
+
+// START + address; on NACK the bus is released and false returned.
+static bool i2c_begin(i2c_obj_t *s, mp_int_t addr, bool read) {
+    i2c_bus(s, 10);
+    if (hal_i2c_start(s->sda, s->scl, addr, read)) {
+        return true;
+    }
+    hal_i2c_stop();
+    return false;
+}
+
+static void i2c_begin_or_raise(i2c_obj_t *s, mp_int_t addr, bool read) {
+    if (!i2c_begin(s, addr, read)) {
+        mp_raise_OSError(MP_ENODEV);
+    }
+}
+
+// Sends until the target NACKs; returns the bytes acknowledged.
+static size_t i2c_send(i2c_obj_t *s, const uint8_t *b, size_t n) {
+    size_t k = 0;
+    for (; k < n; k++) {
+        i2c_bus(s, 9);
+        if (!hal_i2c_write(b[k])) {
+            break;
+        }
+    }
+    return k;
+}
+
+// ACKs every byte but the last.
+static void i2c_recv(i2c_obj_t *s, uint8_t *b, size_t n) {
+    for (size_t k = 0; k < n; k++) {
+        i2c_bus(s, 9);
+        b[k] = hal_i2c_read(k + 1 < n);
+    }
+}
+
+static i2c_obj_t *i2c_self(mp_obj_t o) {
+    return MP_OBJ_TO_PTR(o);
+}
+
+static mp_obj_t i2c_scan(mp_obj_t self) {
+    mp_obj_t found = mp_obj_new_list(0, NULL);
+    for (mp_int_t addr = 0x08; addr < 0x78; addr++) {
+        if (i2c_begin(i2c_self(self), addr, false)) {
+            hal_i2c_stop();
+            mp_obj_list_append(found, MP_OBJ_NEW_SMALL_INT(addr));
+        }
+    }
+    return found;
+}
+
+static mp_obj_t i2c_writeto(size_t n_args, const mp_obj_t *args) {
+    i2c_obj_t *s = i2c_self(args[0]);
+    mp_buffer_info_t b;
+    mp_get_buffer_raise(args[2], &b, MP_BUFFER_READ);
+    i2c_begin_or_raise(s, mp_obj_get_int(args[1]), false);
+    size_t acked = i2c_send(s, b.buf, b.len);
+    if (n_args < 4 || mp_obj_is_true(args[3]) || acked < b.len) {
+        hal_i2c_stop();
+    }
+    return MP_OBJ_NEW_SMALL_INT(acked);
+}
+
+// readfrom(addr, nbytes, stop=True) -> bytes; readfrom_into(addr, buf, stop=True) -> None.
+static mp_obj_t i2c_readfrom(size_t n_args, const mp_obj_t *args) {
+    i2c_obj_t *s = i2c_self(args[0]);
+    bool into = !mp_obj_is_int(args[2]);
+    vstr_t v;
+    mp_buffer_info_t b;
+    if (into) {
+        mp_get_buffer_raise(args[2], &b, MP_BUFFER_WRITE);
+    } else {
+        vstr_init_len(&v, mp_obj_get_int(args[2]));
+        b.buf = v.buf, b.len = v.len;
+    }
+    i2c_begin_or_raise(s, mp_obj_get_int(args[1]), true);
+    i2c_recv(s, b.buf, b.len);
+    if (n_args < 4 || mp_obj_is_true(args[3])) {
+        hal_i2c_stop();
+    }
+    return into ? mp_const_none : mp_obj_new_bytes_from_vstr(&v);
+}
+
+// writeto_mem / readfrom_mem / readfrom_mem_into(addr, memaddr, buf_or_n, *, addrsize=8):
+// the memory address goes out MSB first, then the data, or a repeated START and the reads.
+static mp_obj_t i2c_mem(bool read, size_t n_args, const mp_obj_t *pos, mp_map_t *kw) {
+    enum { ARG_addr, ARG_memaddr, ARG_buf, ARG_addrsize };
+    static const mp_arg_t allowed[] = {
+        { MP_QSTR_addr, MP_ARG_REQUIRED | MP_ARG_INT },
+        { MP_QSTR_memaddr, MP_ARG_REQUIRED | MP_ARG_INT },
+        { MP_QSTR_buf, MP_ARG_REQUIRED | MP_ARG_OBJ },
+        { MP_QSTR_addrsize, MP_ARG_KW_ONLY | MP_ARG_INT, { .u_int = 8 } },
+    };
+    mp_arg_val_t a[MP_ARRAY_SIZE(allowed)];
+    mp_arg_parse_all(n_args - 1, pos + 1, kw, MP_ARRAY_SIZE(allowed), allowed, a);
+    i2c_obj_t *s = i2c_self(pos[0]);
+    mp_int_t size = a[ARG_addrsize].u_int;
+    if (size <= 0 || size > 32 || size % 8) {
+        mp_raise_ValueError(MP_ERROR_TEXT("invalid addrsize"));
+    }
+    uint8_t mem[4];
+    size_t n_mem = size / 8;
+    for (size_t i = 0; i < n_mem; i++) {
+        mem[i] = a[ARG_memaddr].u_int >> (8 * (n_mem - 1 - i));
+    }
+    bool alloc = read && mp_obj_is_int(a[ARG_buf].u_obj);
+    vstr_t v;
+    mp_buffer_info_t b;
+    if (alloc) {
+        vstr_init_len(&v, mp_obj_get_int(a[ARG_buf].u_obj));
+        b.buf = v.buf, b.len = v.len;
+    } else {
+        mp_get_buffer_raise(a[ARG_buf].u_obj, &b, read ? MP_BUFFER_WRITE : MP_BUFFER_READ);
+    }
+    i2c_begin_or_raise(s, a[ARG_addr].u_int, false);
+    if (i2c_send(s, mem, n_mem) < n_mem) {
+        hal_i2c_stop();
+        mp_raise_OSError(MP_EIO);
+    }
+    if (read) {
+        i2c_begin_or_raise(s, a[ARG_addr].u_int, true);
+        i2c_recv(s, b.buf, b.len);
+    } else {
+        i2c_send(s, b.buf, b.len);
+    }
+    hal_i2c_stop();
+    return alloc ? mp_obj_new_bytes_from_vstr(&v) : mp_const_none;
+}
+
+static mp_obj_t i2c_writeto_mem(size_t n_args, const mp_obj_t *pos, mp_map_t *kw) {
+    return i2c_mem(false, n_args, pos, kw);
+}
+
+static mp_obj_t i2c_readfrom_mem(size_t n_args, const mp_obj_t *pos, mp_map_t *kw) {
+    return i2c_mem(true, n_args, pos, kw);
+}
+
+static MP_DEFINE_CONST_FUN_OBJ_1(i2c_scan_obj, i2c_scan);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(i2c_writeto_obj, 3, 4, i2c_writeto);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(i2c_readfrom_obj, 3, 4, i2c_readfrom);
+static MP_DEFINE_CONST_FUN_OBJ_KW(i2c_writeto_mem_obj, 4, i2c_writeto_mem);
+static MP_DEFINE_CONST_FUN_OBJ_KW(i2c_readfrom_mem_obj, 4, i2c_readfrom_mem);
+static const mp_rom_map_elem_t i2c_locals_table[] = {
+    { MP_ROM_QSTR(MP_QSTR_scan), MP_ROM_PTR(&i2c_scan_obj) },
+    { MP_ROM_QSTR(MP_QSTR_writeto), MP_ROM_PTR(&i2c_writeto_obj) },
+    { MP_ROM_QSTR(MP_QSTR_readfrom), MP_ROM_PTR(&i2c_readfrom_obj) },
+    { MP_ROM_QSTR(MP_QSTR_readfrom_into), MP_ROM_PTR(&i2c_readfrom_obj) },
+    { MP_ROM_QSTR(MP_QSTR_writeto_mem), MP_ROM_PTR(&i2c_writeto_mem_obj) },
+    { MP_ROM_QSTR(MP_QSTR_readfrom_mem), MP_ROM_PTR(&i2c_readfrom_mem_obj) },
+    { MP_ROM_QSTR(MP_QSTR_readfrom_mem_into), MP_ROM_PTR(&i2c_readfrom_mem_obj) },
+};
+static MP_DEFINE_CONST_DICT(i2c_locals, i2c_locals_table);
+static MP_DEFINE_CONST_OBJ_TYPE(i2c_type, MP_QSTR_I2C, MP_TYPE_FLAG_NONE, make_new, i2c_make_new, locals_dict, &i2c_locals);
+static MP_DEFINE_CONST_OBJ_TYPE(soft_i2c_type, MP_QSTR_SoftI2C, MP_TYPE_FLAG_NONE, make_new, i2c_make_new, locals_dict, &i2c_locals);
+
 static const mp_rom_map_elem_t machine_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_machine) },
     { MP_ROM_QSTR(MP_QSTR_Pin), MP_ROM_PTR(&pin_type) },
     { MP_ROM_QSTR(MP_QSTR_ADC), MP_ROM_PTR(&adc_type) },
     { MP_ROM_QSTR(MP_QSTR_UART), MP_ROM_PTR(&uart_type) },
+    { MP_ROM_QSTR(MP_QSTR_I2C), MP_ROM_PTR(&i2c_type) },
+    { MP_ROM_QSTR(MP_QSTR_SoftI2C), MP_ROM_PTR(&soft_i2c_type) },
 };
 static MP_DEFINE_CONST_DICT(machine_globals, machine_globals_table);
 const mp_obj_module_t lt_machine_module = { .base = { &mp_type_module }, .globals = (mp_obj_dict_t *)&machine_globals };

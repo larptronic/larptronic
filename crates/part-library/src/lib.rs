@@ -308,6 +308,22 @@ pub const BUILTINS: &[Builtin] = &[
         pins: Some(&["D", "G", "S"]),
         params: &["vth", "k", "lambda", "vgs_max", "id_max", "p_max"],
     },
+    // I2C modules: 7-bit `addr`; supply drawn through `r_load`; answers only with VCC ≥ `v_min`.
+    Builtin {
+        id: "ssd1306",
+        pins: Some(&["GND", "VCC", "SCL", "SDA"]),
+        params: &["addr", "r_load", "v_min", "v_max"],
+    },
+    Builtin {
+        id: "lcd1602_i2c",
+        pins: Some(&["GND", "VCC", "SDA", "SCL"]),
+        params: &["addr", "r_load", "v_min", "v_max"],
+    },
+    Builtin {
+        id: "lm75",
+        pins: Some(&["VCC", "GND", "SDA", "SCL"]),
+        params: &["addr", "temp_c", "r_load", "v_min", "v_max"],
+    },
 ];
 
 #[derive(Debug, Clone)]
@@ -541,6 +557,11 @@ fn validate_part(pack: &str, d: &PartDef, errs: &mut Vec<String>) {
     }
     if let Some((k, _)) = d.model.params.iter().find(|(_, v)| !v.is_finite()) {
         err(format!("param `{k}` is not finite"));
+    }
+    if let Some(&a) = d.model.params.get("addr")
+        && !(a.fract() == 0.0 && (8.0..=119.0).contains(&a))
+    {
+        err("addr must be a 7-bit I2C address, 0x08..0x77".into());
     }
     match (&d.board, b.id == "mcu") {
         (Some(board), true) => validate_board(d, board, &mut err),

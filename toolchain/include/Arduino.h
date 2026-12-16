@@ -18,6 +18,10 @@ HAL_IMPORT(uart_begin) void __hal_uart_begin(int32_t port, int32_t baud);
 HAL_IMPORT(uart_write) void __hal_uart_write(int32_t port, const void* ptr, int32_t len);
 HAL_IMPORT(uart_available) int32_t __hal_uart_available(int32_t port);
 HAL_IMPORT(uart_read) int32_t __hal_uart_read(int32_t port);
+HAL_IMPORT(i2c_start) int32_t __hal_i2c_start(int32_t sda, int32_t scl, int32_t addr, int32_t read);
+HAL_IMPORT(i2c_write) int32_t __hal_i2c_write(int32_t byte);
+HAL_IMPORT(i2c_read) int32_t __hal_i2c_read(int32_t ack);
+HAL_IMPORT(i2c_stop) void __hal_i2c_stop(void);
 
 // Sketch entry points get C linkage so the host can find them by name.
 void setup(void);
@@ -53,8 +57,10 @@ size_t strlen(const char* s);
 #define A13 67
 #define A14 68
 #define A15 69
+static const uint8_t SDA = 20, SCL = 21;
 #else
 // UNO/Nano: D0–D13, then A0–A5; A6/A7 exist on the Nano only (analog input only).
+static const uint8_t SDA = 18, SCL = 19; // A4, A5
 #define A0 14
 #define A1 15
 #define A2 16
@@ -69,6 +75,7 @@ size_t strlen(const char* s);
 #define BIN 2
 #define OCT 8
 #define PROGMEM
+#define pgm_read_byte(p) (*(const uint8_t*)(p))
 #define F(s) (s)
 #define PI 3.1415926535897932384626433832795
 
@@ -96,20 +103,18 @@ long random(long max);
 long random(long min, long max);
 void randomSeed(unsigned long seed);
 
-// One hardware UART; port 0 (`Serial`) is also the serial monitor. Writes do not block.
-class HardwareSerial {
-  int32_t port_;
-
+// Formatted output shared by Serial, Wire and the display libraries (Arduino's Print API).
+// Subclasses override write(uint8_t), and the buffer write when they can send it at once.
+class Print {
  public:
-  constexpr explicit HardwareSerial(int32_t port) : port_(port) {}
-  void begin(unsigned long baud) { __hal_uart_begin(port_, (int32_t)baud); }
-  void end() { __hal_uart_begin(port_, 0); }
-  int available() { return __hal_uart_available(port_); }
-  int read() { return __hal_uart_read(port_); }
-  void flush() {}
-  explicit operator bool() const { return true; }
-  size_t write(uint8_t b) { __hal_uart_write(port_, &b, 1); return 1; }
-  size_t write(const char* s) { size_t n = strlen(s); __hal_uart_write(port_, s, (int32_t)n); return n; }
+  virtual size_t write(uint8_t) { return 0; }
+  virtual size_t write(const uint8_t* buf, size_t n) {
+    size_t k = 0;
+    while (n--) k += write(*buf++);
+    return k;
+  }
+  size_t write(const char* s) { return write((const uint8_t*)s, strlen(s)); }
+  size_t write(int b) { return write((uint8_t)b); } // write(0) is not a null string
   size_t print(const char* s) { return write(s); }
   size_t print(char c) { return write((uint8_t)c); }
   size_t print(long v, int base = DEC);
@@ -121,6 +126,23 @@ class HardwareSerial {
   size_t println() { return write("\r\n"); }
   template <class T> size_t println(T v) { size_t n = print(v); return n + println(); }
   template <class T> size_t println(T v, int fmt) { size_t n = print(v, fmt); return n + println(); }
+};
+
+// One hardware UART; port 0 (`Serial`) is also the serial monitor. Writes do not block.
+class HardwareSerial : public Print {
+  int32_t port_;
+
+ public:
+  constexpr explicit HardwareSerial(int32_t port) : port_(port) {}
+  void begin(unsigned long baud) { __hal_uart_begin(port_, (int32_t)baud); }
+  void end() { __hal_uart_begin(port_, 0); }
+  int available() { return __hal_uart_available(port_); }
+  int read() { return __hal_uart_read(port_); }
+  void flush() {}
+  explicit operator bool() const { return true; }
+  using Print::write;
+  size_t write(uint8_t b) override { __hal_uart_write(port_, &b, 1); return 1; }
+  size_t write(const uint8_t* buf, size_t n) override { __hal_uart_write(port_, buf, (int32_t)n); return n; }
 };
 extern HardwareSerial Serial;
 #ifdef ARDUINO_AVR_MEGA2560

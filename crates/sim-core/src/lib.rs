@@ -101,6 +101,23 @@ pub enum Request {
         ptr: u32,
         cap: u32,
     },
+    /// I2C master on firmware pins `sda`/`scl`: (repeated) START and the 7-bit address with
+    /// the R/W bit; answers 1 when a device acknowledges.
+    I2cStart {
+        sda: u8,
+        scl: u8,
+        addr: u8,
+        read: bool,
+    },
+    /// One byte to the addressed device; answers 1 on ACK.
+    I2cWrite {
+        byte: u8,
+    },
+    /// One byte from the addressed device (`ack`: the master wants more); answers the byte.
+    I2cRead {
+        ack: bool,
+    },
+    I2cStop,
 }
 
 impl Request {
@@ -115,6 +132,9 @@ impl Request {
                 | Request::RadioSend { .. }
                 | Request::RadioAvailable
                 | Request::RadioRecv { .. }
+                | Request::I2cStart { .. }
+                | Request::I2cWrite { .. }
+                | Request::I2cRead { .. }
         )
     }
 }

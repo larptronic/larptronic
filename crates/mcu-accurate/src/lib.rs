@@ -78,6 +78,21 @@ const TCCR2B: u16 = 0xb1;
 const TCNT2: u16 = 0xb2;
 const OCR2A: u16 = 0xb3;
 const OCR2B: u16 = 0xb4;
+const TWBR: u16 = 0xb8;
+const TWSR: u16 = 0xb9;
+const TWAR: u16 = 0xba;
+const TWDR: u16 = 0xbb;
+const TWCR: u16 = 0xbc;
+const TWAMR: u16 = 0xbd;
+const TWINT: u8 = 0x80;
+const TWEA: u8 = 0x40;
+const TWSTA: u8 = 0x20;
+const TWSTO: u8 = 0x10;
+const TWEN: u8 = 0x04;
+const TWIE: u8 = 0x01;
+/// TWI lines: SDA on PC4, SCL on PC5 (pins 18, 19).
+const SDA: u8 = 18;
+const SCL: u8 = 19;
 const UCSR0A: u16 = 0xc0;
 const UCSR0B: u16 = 0xc1;
 const UCSR0C: u16 = 0xc2;
@@ -389,6 +404,40 @@ impl Usart {
     }
 }
 
+/// What an answered request (`respond`) was for, oldest first.
+#[derive(Debug, Clone, Copy)]
+enum Waiter {
+    Adc,
+    /// TWI address phase (R/W bit), data byte sent, or byte received (ACK returned).
+    TwiAddr(bool),
+    TwiWrite,
+    TwiRead(bool),
+}
+
+/// TWI (I2C) in master mode: the bus side is the simulator's, at byte level.
+#[derive(Debug, Clone, Default)]
+struct Twi {
+    br: u8,
+    /// Status (bits 7–3) and prescaler (bits 1–0).
+    sr: u8,
+    dr: u8,
+    cr: u8,
+    ar: u8,
+    amr: u8,
+    /// This master holds the bus (START sent, no STOP yet).
+    busy: bool,
+    /// When the current action completes, and the status/data it leaves.
+    done: Option<u64>,
+    result: (u8, Option<u8>),
+}
+
+impl Twi {
+    /// CPU cycles per SCL period: 16 + 2·TWBR·4^TWPS.
+    fn bit_cycles(&self) -> u64 {
+        16 + 2 * self.br as u64 * (1 << (2 * (self.sr & 3)))
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 struct Adc {
     admux: u8,
@@ -431,6 +480,8 @@ pub struct Avr {
     temp: u8,
     usart: Usart,
     adc: Adc,
+    twi: Twi,
+    waiting: VecDeque<Waiter>,
     eicra: u8,
     eimsk: u8,
     eifr: u8,
@@ -535,6 +586,8 @@ impl Avr {
             temp: 0,
             usart: Usart::default(),
             adc: Adc::default(),
+            twi: Twi::default(),
+            waiting: VecDeque::new(),
             eicra: 0,
             eimsk: 0,
             eifr: 0,
@@ -593,9 +646,21 @@ impl Avr {
         }
     }
 
-    /// Answers the last `AnalogRead` (0–1023).
+    /// Answers the oldest request that returns a value: `AnalogRead` (0–1023) or an I2C step.
     pub fn respond(&mut self, value: i32) {
-        self.adc.sample = value.clamp(0, 1023) as u16;
+        let ack = value != 0;
+        let status = |yes: u8, no: u8| if ack { yes } else { no };
+        match self.waiting.pop_front() {
+            Some(Waiter::Adc) => self.adc.sample = value.clamp(0, 1023) as u16,
+            Some(Waiter::TwiAddr(false)) => self.twi.result = (status(0x18, 0x20), None),
+            Some(Waiter::TwiAddr(true)) => self.twi.result = (status(0x40, 0x48), None),
+            Some(Waiter::TwiWrite) => self.twi.result = (status(0x28, 0x30), None),
+            Some(Waiter::TwiRead(acked)) => {
+                let st = if acked { 0x50 } else { 0x58 };
+                self.twi.result = (st, Some(value as u8));
+            }
+            None => {}
+        }
     }
 
     /// Runs until a request for the outside world, or until virtual time reaches `limit`
@@ -694,6 +759,10 @@ impl Avr {
         set(20, ub & ua & 0x40 != 0);
         set(21, self.adc.adcsra & 0x18 == 0x18);
         set(22, self.eecr & 0x08 != 0);
+        set(
+            24,
+            self.twi.cr & (TWINT | TWEN | TWIE) == TWINT | TWEN | TWIE,
+        );
         self.irq = m;
     }
 
@@ -707,7 +776,8 @@ impl Avr {
         let u = self.usart.tx_end.unwrap_or(u64::MAX);
         let r = self.usart.arrivals.front().map_or(u64::MAX, |a| a.0);
         let a = self.adc.done.unwrap_or(u64::MAX);
-        self.next_event = t.min(u).min(r).min(a);
+        let w = self.twi.done.unwrap_or(u64::MAX);
+        self.next_event = t.min(u).min(r).min(a).min(w);
         self.stop_at = self.stop_at.min(self.next_event);
     }
 
@@ -743,6 +813,15 @@ impl Avr {
                 }
             }
         }
+        if self.twi.done.is_some_and(|d| d <= now) {
+            self.twi.done = None;
+            let (st, data) = self.twi.result;
+            self.twi.sr = st | (self.twi.sr & 3);
+            if let Some(b) = data {
+                self.twi.dr = b;
+            }
+            self.twi.cr |= TWINT;
+        }
         if let Some(done) = self.adc.done.filter(|&d| d <= now) {
             self.adc.done = None;
             self.adc.result = self.adc.sample;
@@ -756,6 +835,13 @@ impl Avr {
     }
 
     fn emit_at(&mut self, c: u64, r: Request) {
+        match r {
+            Request::AnalogRead { .. } => self.waiting.push_back(Waiter::Adc),
+            Request::I2cStart { read, .. } => self.waiting.push_back(Waiter::TwiAddr(read)),
+            Request::I2cWrite { .. } => self.waiting.push_back(Waiter::TwiWrite),
+            Request::I2cRead { ack } => self.waiting.push_back(Waiter::TwiRead(ack)),
+            _ => {}
+        }
         let c = c.max(self.last_out);
         self.last_out = c;
         self.out.push_back((c, r));
@@ -825,6 +911,48 @@ impl Avr {
             self.usart.begun = baud;
             self.emit(Request::UartBegin { port: 0, baud });
         }
+    }
+
+    /// TWCR written: writing TWINT = 1 starts the action the other bits select.
+    fn twi_control(&mut self, v: u8) {
+        let go = v & TWINT != 0;
+        self.twi.cr = (v & !TWINT) | if go { 0 } else { self.twi.cr & TWINT };
+        if v & TWEN == 0 {
+            (self.twi.busy, self.twi.done) = (false, None);
+            return;
+        }
+        if !go {
+            return;
+        }
+        let bit = self.twi.bit_cycles();
+        let now = self.cycles;
+        if v & TWSTA != 0 {
+            let st = if self.twi.busy { 0x10 } else { 0x08 };
+            (self.twi.busy, self.twi.result, self.twi.done) = (true, (st, None), Some(now + bit));
+        } else if v & TWSTO != 0 {
+            // shortcut: STOP completes at once (the hardware takes about one SCL period).
+            if self.twi.busy {
+                self.emit(Request::I2cStop);
+            }
+            self.twi.busy = false;
+            self.twi.cr &= !TWSTO;
+            self.twi.sr = 0xf8 | (self.twi.sr & 3);
+        } else {
+            let request = match self.twi.sr & 0xf8 {
+                0x08 | 0x10 => Request::I2cStart {
+                    sda: SDA,
+                    scl: SCL,
+                    addr: self.twi.dr >> 1,
+                    read: self.twi.dr & 1 != 0,
+                },
+                0x18 | 0x20 | 0x28 | 0x30 => Request::I2cWrite { byte: self.twi.dr },
+                0x40 | 0x50 => Request::I2cRead { ack: v & TWEA != 0 },
+                _ => return, // after a NACK in receive mode only START or STOP make sense
+            };
+            self.emit(request);
+            self.twi.done = Some(now + 9 * bit);
+        }
+        self.reschedule();
     }
 
     fn adc_start(&mut self, at: u64) {
@@ -899,6 +1027,12 @@ impl Avr {
             ADCSRA => self.adc.adcsra,
             ADCSRB => self.adc.adcsrb,
             ADMUX => self.adc.admux,
+            TWBR => self.twi.br,
+            TWSR => self.twi.sr,
+            TWAR => self.twi.ar,
+            TWDR => self.twi.dr,
+            TWCR => self.twi.cr,
+            TWAMR => self.twi.amr,
             TCCR1A => self.timers[1].a,
             TCCR1B => self.timers[1].b,
             TCNT1H | ICR1H => self.temp,
@@ -975,6 +1109,12 @@ impl Avr {
             }
             ADCSRB => self.adc.adcsrb = v,
             ADMUX => self.adc.admux = v,
+            TWBR => self.twi.br = v,
+            TWSR => self.twi.sr = (self.twi.sr & 0xf8) | (v & 3),
+            TWAR => self.twi.ar = v,
+            TWDR => self.twi.dr = v, // shortcut: no TWWC write-collision flag
+            TWCR => self.twi_control(v),
+            TWAMR => self.twi.amr = v,
             UCSR0A => {
                 self.usart.a = (self.usart.a & !(U2X | 1)) | (v & (U2X | 1));
                 self.usart.a &= !(v & TXC);

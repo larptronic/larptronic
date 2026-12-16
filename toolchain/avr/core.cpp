@@ -193,13 +193,8 @@ size_t HardwareSerial::write(uint8_t b) {
   SREG = s;
   return 1;
 }
-size_t HardwareSerial::write(const char* s) {
-  size_t n = 0;
-  while (*s) n += write((uint8_t)*s++);
-  return n;
-}
 
-size_t HardwareSerial::print(unsigned long v, int base) {
+size_t Print::print(unsigned long v, int base) {
   char buf[33];
   int i = 32;
   buf[i] = 0;
@@ -212,12 +207,12 @@ size_t HardwareSerial::print(unsigned long v, int base) {
   return write(buf + i);
 }
 
-size_t HardwareSerial::print(long v, int base) {
+size_t Print::print(long v, int base) {
   if (base == 10 && v < 0) return print('-') + print((unsigned long)(-v), 10);
   return print((unsigned long)v, base);
 }
 
-size_t HardwareSerial::print(double v, int digits) {
+size_t Print::print(double v, int digits) {
   size_t n = 0;
   if (v < 0) {
     n += print('-');

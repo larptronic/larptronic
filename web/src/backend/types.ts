@@ -73,7 +73,14 @@ export interface RunReport {
   probes: Record<string, number>;
   supplies: Supply[];
   op: { nets: { pins: string[]; v: number }[]; parts: { id: string; i_ma: number; p_mw: number; tj_c?: number }[] };
+  /** Display part id → what its screen shows (absent while nothing has a display). */
+  displays?: Record<string, Display>;
 }
+
+/** Pixels: `rows` are hex strings, one per row, MSB = leftmost pixel. Text: one string per line. */
+export type Display =
+  | { kind: 'pixels'; w: number; h: number; on: boolean; rows: string[] }
+  | { kind: 'text'; rows: string[]; on: boolean; backlight: boolean };
 
 /** Board rail (`uno.5V`) or battery; batteries add the integrals and the life they imply. */
 export interface Supply {
