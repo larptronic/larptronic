@@ -486,6 +486,9 @@ fn uno_and_nano_sketches_give_the_same_output_in_both_modes() {
         "spi-adc",
         "shift-7seg",
         "relay-pir",
+        "i2c-sensors",
+        "stepper",
+        "dht-lcd",
     ] {
         let dir = variant(example, "accurate", |d| {
             let p = d.join("project.json");
@@ -895,4 +898,144 @@ fn relay_pir_switches_the_lamp() {
     });
     let c = codes(&run_dir(&dir, "1s"));
     assert!(c.contains(&"CONTACT_OVERCURRENT".to_string()), "{c:?}");
+}
+
+/// A trap in setup() with nothing else scheduled is still reported (it used to end the run
+/// silently).
+#[test]
+fn a_firmware_trap_in_setup_is_reported() {
+    let dir = variant("blink", "trap", |d| {
+        std::fs::write(
+            d.join("firmware/uno/sketch.ino"),
+            "void setup() { __builtin_trap(); }\nvoid loop() {}\n",
+        )
+        .unwrap();
+    });
+    assert_eq!(codes(&run_dir(&dir, "10ms")), ["FIRMWARE_HALTED"]);
+}
+
+/// math.h in fast mode: values a sketch prints match the host's libm to the printed digits.
+#[test]
+fn fast_mode_math_functions() {
+    let dir = variant("blink", "math", |d| {
+        std::fs::write(
+            d.join("firmware/uno/sketch.ino"),
+            "void setup() {\n  Serial.begin(115200);\n  Serial.println(sin(2.5), 9);\n  Serial.println(cos(-7.9), 9);\n  Serial.println(atan2(-0.3, -1.7), 9);\n  Serial.println(exp(3.3), 9);\n  Serial.println(log(0.07), 9);\n  Serial.println(pow(2.0, 0.5), 9);\n  Serial.println(asin(0.99), 9);\n  Serial.println(tan(1.2), 9);\n}\nvoid loop() { delay(1000); }\n",
+        )
+        .unwrap();
+    });
+    let r = run_dir(&dir, "50ms");
+    let got: Vec<f64> = r["serial"]["uno"]
+        .as_str()
+        .unwrap()
+        .lines()
+        .map(|l| l.parse().unwrap())
+        .collect();
+    let want = [
+        2.5f64.sin(),
+        (-7.9f64).cos(),
+        (-0.3f64).atan2(-1.7),
+        3.3f64.exp(),
+        0.07f64.ln(),
+        2f64.sqrt(),
+        0.99f64.asin(),
+        1.2f64.tan(),
+    ];
+    assert_eq!(got.len(), want.len());
+    for (g, w) in got.iter().zip(want) {
+        assert!((g - w).abs() <= 2e-9 * w.abs().max(1.0), "{g} vs {w}");
+    }
+}
+
+/// LM35 and TMP36 outputs follow the live temperature (10 mV/°C, TMP36 offset 0.5 V).
+#[test]
+fn analog_temperature_sensors() {
+    let dir = variant("blink", "lm35", |d| {
+        std::fs::write(
+            d.join("project.json"),
+            r#"{ "format": 1, "name": "lm35",
+              "parts": [ { "id": "uno", "kind": "uno", "x": 0, "y": 0 },
+                         { "id": "a", "kind": "core/lm35", "params": { "temp_c": 31.5 }, "x": 400, "y": 0 },
+                         { "id": "b", "kind": "core/tmp36", "params": { "temp_c": -10 }, "x": 400, "y": 100 } ],
+              "wires": [ { "id": "w1", "a": "a.VCC", "b": "uno.5V" }, { "id": "w2", "a": "a.GND", "b": "uno.GND" },
+                         { "id": "w3", "a": "a.VOUT", "b": "uno.A0" }, { "id": "w4", "a": "b.VCC", "b": "uno.5V" },
+                         { "id": "w5", "a": "b.GND", "b": "uno.GND" }, { "id": "w6", "a": "b.VOUT", "b": "uno.A1" } ] }"#,
+        )
+        .unwrap();
+        std::fs::write(
+            d.join("firmware/uno/sketch.ino"),
+            "void setup() { Serial.begin(115200); }\nvoid loop() {\n  Serial.print(analogRead(A0) * 500.0 / 1024, 1);\n  Serial.print(' ');\n  Serial.println((analogRead(A1) * 5.0 / 1024 - 0.5) * 100, 0);\n  delay(100);\n}\n",
+        )
+        .unwrap();
+        let _ = std::fs::remove_file(d.join("stimuli/default.json"));
+    });
+    let r = run_dir(&dir, "150ms");
+    assert!(codes(&r).is_empty(), "{:?}", codes(&r));
+    // 315 mV → code 64 → 31.3 °C (ADC step 0.49 °C); 0.4 V → -10 °C.
+    assert_eq!(r["serial"]["uno"], "31.3 -10\r\n31.3 -10\r\n");
+}
+
+/// BMP280 through BMP280.h (Bosch compensation) and MPU-6050 raw registers on one bus.
+#[test]
+fn i2c_sensors_read_pressure_temperature_and_tilt() {
+    let r = run("i2c-sensors", "1s");
+    assert!(codes(&r).is_empty(), "{:?}", codes(&r));
+    let s = r["serial"]["uno"].as_str().unwrap();
+    assert!(
+        s.starts_with("T 21.50 C  P 1002.3 hPa  tilt 0.0  gz 0.0\r\n"),
+        "{s}"
+    );
+    // From 450 ms: 30 °C, tilted 30° about Y, turning at -45 °/s.
+    assert!(
+        s.ends_with("T 30.00 C  P 1002.3 hPa  tilt 30.0  gz -45.0\r\n"),
+        "{s}"
+    );
+}
+
+/// Stepper.h drives the 28BYJ-48 through the ULN2003 to the pot's angle; too fast warns.
+#[test]
+fn stepper_follows_the_pot() {
+    let r = run("stepper", "6.5s");
+    assert!(codes(&r).is_empty(), "{:?}", codes(&r));
+    assert_eq!(r["serial"]["uno"], "at 90 deg\r\nat 269 deg\r\n");
+    assert_eq!(r["actuators"]["motor"]["angle_deg"], 269.0);
+    // The coils draw ~200 mA from the 5 V rail while held.
+    let ma = r["supplies"][0]["i_ma"].as_f64().unwrap();
+    assert!((180.0..220.0).contains(&ma), "{ma} mA");
+    let dir = variant("stepper", "fast", |d| {
+        edit_file(
+            &d.join("firmware/uno/sketch.ino"),
+            "setSpeed(10)",
+            "setSpeed(30)",
+        );
+    });
+    assert_eq!(codes(&run_dir(&dir, "1s")), ["STEPPER_SKIPPING"]);
+}
+
+/// DHT22 single-wire frames decoded by DHT.h, shown on the LCD, negative temperature included.
+#[test]
+fn dht22_reads_temperature_and_humidity() {
+    let r = run("dht-lcd", "4.5s");
+    assert!(codes(&r).is_empty(), "{:?}", codes(&r));
+    assert_eq!(
+        r["serial"]["uno"],
+        "T 22.5 C  RH 45.0 %\r\nT 22.5 C  RH 45.0 %\r\nT -7.3 C  RH 81.4 %\r\n"
+    );
+    assert_eq!(r["displays"]["lcd"]["rows"][0], "T -7.3 C        ");
+    // DHT11 on the same wiring: whole numbers, no negative temperatures.
+    let dir = variant("dht-lcd", "dht11", |d| {
+        edit_file(
+            &d.join("project.json"),
+            "core/dht22-module",
+            "core/dht11-module",
+        );
+        edit_file(&d.join("firmware/uno/sketch.ino"), "DHT22", "DHT11");
+    });
+    let r = run_dir(&dir, "4.5s");
+    assert!(
+        r["serial"]["uno"]
+            .as_str()
+            .unwrap()
+            .ends_with("T 0.0 C  RH 81.0 %\r\n")
+    );
 }

@@ -1,0 +1,74 @@
+{
+  "format": 1,
+  "name": "stepper",
+  "parts": [
+    {
+      "id": "uno",
+      "kind": "uno",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "motor",
+      "kind": "core/stepper-28byj48-uln2003",
+      "x": 380,
+      "y": -150
+    },
+    {
+      "id": "pot",
+      "kind": "core/pot-10k",
+      "params": {
+        "pos": 0.25
+      },
+      "x": 380,
+      "y": 260
+    }
+  ],
+  "wires": [
+    {
+      "id": "w1",
+      "a": "motor.IN1",
+      "b": "uno.D8"
+    },
+    {
+      "id": "w2",
+      "a": "motor.IN2",
+      "b": "uno.D9"
+    },
+    {
+      "id": "w3",
+      "a": "motor.IN3",
+      "b": "uno.D10"
+    },
+    {
+      "id": "w4",
+      "a": "motor.IN4",
+      "b": "uno.D11"
+    },
+    {
+      "id": "w5",
+      "a": "motor.VCC",
+      "b": "uno.5V"
+    },
+    {
+      "id": "w6",
+      "a": "motor.GND",
+      "b": "uno.GND"
+    },
+    {
+      "id": "w7",
+      "a": "pot.1",
+      "b": "uno.GND"
+    },
+    {
+      "id": "w8",
+      "a": "pot.W",
+      "b": "uno.A0"
+    },
+    {
+      "id": "w9",
+      "a": "pot.2",
+      "b": "uno.5V"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+[
+  {
+    "t_ms": 3000,
+    "part": "pot",
+    "action": "set",
+    "key": "pos",
+    "value": 0.75
+  }
+]

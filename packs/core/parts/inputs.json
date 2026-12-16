@@ -162,5 +162,37 @@
     "visual": {
       "layout": "pot"
     }
+  },
+  {
+    "schema": 1,
+    "version": "1.0.0",
+    "id": "core/button-12mm",
+    "name": "Push button 12 mm",
+    "category": [
+      "input",
+      "switch"
+    ],
+    "pins": [
+      {
+        "id": "1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "2",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "button",
+      "params": {}
+    },
+    "visual": {
+      "layout": "button"
+    }
   }
 ]

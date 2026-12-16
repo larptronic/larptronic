@@ -374,5 +374,99 @@
     "mpn": [
       "1N4742A"
     ]
+  },
+  {
+    "schema": 1,
+    "id": "core/diode-1n4001",
+    "name": "Rectifier diode 1N4001",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "diode"
+    ],
+    "pins": [
+      {
+        "id": "A",
+        "name": "anode",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "K",
+        "name": "cathode",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "diode",
+      "params": {
+        "vf": 0.93,
+        "if_ref": 1.0,
+        "n": 1.8,
+        "rs": 0.04,
+        "if_max": 1.0,
+        "vr_max": 50
+      }
+    },
+    "visual": {
+      "layout": "diode"
+    },
+    "thermal": {
+      "rth_ja": 50,
+      "tj_max": 175
+    },
+    "mpn": [
+      "1N4001"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/zener-9v1-0w5",
+    "name": "Zener 9.1 V 0.5 W",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "zener"
+    ],
+    "pins": [
+      {
+        "id": "A",
+        "name": "anode",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "K",
+        "name": "cathode",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "zener",
+      "params": {
+        "vz": 9.1,
+        "iz_ref": 0.005,
+        "rz": 10,
+        "p_max": 0.5
+      }
+    },
+    "visual": {
+      "layout": "zener"
+    },
+    "thermal": {
+      "rth_ja": 300,
+      "tj_max": 175
+    },
+    "mpn": [
+      "BZX55C9V1"
+    ]
   }
 ]

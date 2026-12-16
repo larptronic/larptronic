@@ -4,6 +4,7 @@
 #pragma once
 #include <stdint.h>
 #include <stddef.h>
+#include <math.h>
 
 #define HAL_IMPORT(name) __attribute__((import_module("hal"), import_name(#name)))
 extern "C" {

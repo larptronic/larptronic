@@ -79,7 +79,7 @@ export interface RunReport {
   actuators?: Record<string, Actuator>;
 }
 
-export type Actuator = { kind: 'servo'; angle_deg: number } | { kind: 'motor'; rpm: number } | { kind: 'tone'; hz: number };
+export type Actuator = { kind: 'servo'; angle_deg: number } | { kind: 'motor'; rpm: number } | { kind: 'tone'; hz: number } | { kind: 'stepper'; angle_deg: number; steps: number };
 
 /** Pixels: `rows` are hex strings, one per row, MSB = leftmost pixel. Text: one string per line. */
 export type Display =

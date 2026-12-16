@@ -6,6 +6,7 @@
 #include <avr/interrupt.h>
 #include <avr/io.h>
 #include <avr/pgmspace.h>
+#include <math.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>

@@ -1,0 +1,61 @@
+{
+  "format": 1,
+  "name": "dht-lcd",
+  "parts": [
+    {
+      "id": "uno",
+      "kind": "uno",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "dht",
+      "kind": "core/dht22-module",
+      "x": 380,
+      "y": -150
+    },
+    {
+      "id": "lcd",
+      "kind": "core/lcd1602-i2c",
+      "x": 380,
+      "y": 240
+    }
+  ],
+  "wires": [
+    {
+      "id": "w1",
+      "a": "dht.VCC",
+      "b": "uno.5V"
+    },
+    {
+      "id": "w2",
+      "a": "dht.GND",
+      "b": "uno.GND"
+    },
+    {
+      "id": "w3",
+      "a": "dht.DATA",
+      "b": "uno.D2"
+    },
+    {
+      "id": "w4",
+      "a": "lcd.VCC",
+      "b": "uno.5V"
+    },
+    {
+      "id": "w5",
+      "a": "lcd.GND",
+      "b": "uno.GND"
+    },
+    {
+      "id": "w6",
+      "a": "lcd.SDA",
+      "b": "uno.A4"
+    },
+    {
+      "id": "w7",
+      "a": "lcd.SCL",
+      "b": "uno.A5"
+    }
+  ]
+}

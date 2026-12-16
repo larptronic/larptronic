@@ -995,6 +995,22 @@ Deviations:
 - DHT22 (single-wire timing) and 28BYJ-48 + ULN2003 stepper are not in this round.
 - Not ours: a battery that floats (its `-` not wired to a board's GND) with an open LED chain does not converge (pre-existing solver limit); `relay-pir` ties the lamp battery's `-` to GND.
 
+**Parts library v3** done (core pack 1.13.0, 91 parts):
+- I2C models `bmp280` (id 0x58, datasheet example trimming values at 0x88, ctrl_meas/config, soft reset, 20-bit data at 0xF7–0xFC; the raw values are found by bisection on the datasheet's integer compensation, so firmware gets the live `temp_c`/`pressure_hpa` back; forced mode samples once) and `mpu6050` (WHO_AM_I 0x68, asleep after reset until PWR_MGMT_1 clears bit 6, accel/temp/gyro at 0x3B–0x48 scaled by ACCEL_CONFIG/GYRO_CONFIG full-scale ranges; live `ax ay az` in g, `gx gy gz` in °/s, `temp_c`). Data registers are sampled at the first byte of each read transaction. `Chip::read` now takes the part's live params. Library `BMP280.h` (begin, readTemperature, readPressure).
+- Builtin `stepper` (28BYJ-48 + ULN2003 board): IN1–IN4 above `vih` energise coils (`r_coil` each, VCC–GND) once VCC ≥ `v_min`; solved in the logic-state fixed point with the L298N and relays. After every event the coil pattern is matched against the 8 half-step patterns; a change of ±1/±2 half-steps moves the shaft (`steps_per_rev` full steps per turn), anything else moves nothing. `STEPPER_SKIPPING` when the average rate over ≥ 20 ms windows exceeds `max_rpm`. Reported as `Actuator::Stepper { angle_deg, steps }`. Library `Stepper.h` (4-wire, full steps; pins become outputs at the first step, as fast mode runs no I/O in static constructors).
+- Script parts: `core/dht22-module` / `core/dht11-module` (open drain: after a host start pulse ≥ `start_ms` the script plays the response, 40 bits and the closing low as timed segments; DHT22 tenths with sign bit, DHT11 whole numbers clamped to 0–50 °C), `core/lm35` / `core/tmp36` (VOUT = `offset_v` + 10 mV/°C, polled every 20 ms). Library `DHT.h` (DHT11/DHT22, at most one read per 2 s, NAN on no answer or bad checksum).
+- Fast mode gets a clean-room `<math.h>` (included by Arduino.h, as on a real core): sqrt/floor/ceil/trunc/fabs are wasm instructions; exp/log/pow/trig/atan2 use argument reduction + Taylor series (within ~4 ulp of the host libm on the test grid). The AVR core's Arduino.h now includes avr-libc's `<math.h>` too.
+- wasmi compiles firmware eagerly: with lazy translation the compile work of a function's first call was charged as fuel, i.e. virtual time, and a large function (a setup() with everything inlined) needed more than a whole slice, halting the board. MicroPython start-up costs ~15 ms more natively.
+- A board halted with nothing else scheduled is now reported (`FIRMWARE_HALTED`); before, the run ended silently.
+- Variants: LED 3 mm blue/white, 10 mm red, 1N4001, zener 9.1 V, BC337, IRLZ34N, servos MG90S/MG996R, resistor 1/8 W, NTC 100 k, LDR GL5516, 3×AA and LiPo 2S packs, 12 mm button.
+- Examples `i2c-sensors` (BMP280 + MPU-6050 tilt via `atan2`), `stepper` (pot → angle → Stepper.h) and `dht-lcd` (DHT22 → serial and LCD): acceptance in both modes, determinism and e2e.
+
+Deviations:
+- BMP280: one fixed set of trimming values; oversampling, IIR filter, standby time and conversion time are not modelled (data is ready at once); no SPI. MPU-6050: no DLPF, sample-rate divider, FIFO, interrupts, DMP or self-test; noise-free.
+- Stepper: no torque, load or inertia; steps are never actually lost, only warned about; the board's phase LEDs are not drawn.
+- DHT: the 2 s minimum interval between reads is not enforced by the sensor; LM35/TMP36 cannot output below 0 V (no negative-supply circuit).
+- `math.h`: no errno, no long double; sin/cos lose precision for |x| ≫ 1e6.
+
 Not started in M0: toolchain download on demand (desktop uses the system clang).
 
 Performance budgets measurable in M0 are gated in CI (`scripts/perf.mjs`): Uno fast-mode RTF on a CPU-bound sketch (`bench/uno-busy`: ~46× native, ~15× wasm under Node), edit → diagnostics on a 200-part circuit (~24 ms p95), LED fault reported at once, core wasm 0.3 MB brotli. Reaching the RTF budget needed a cache of solved circuits per pin-drive state (re-solving on every `digitalWrite` gave 3.5×). Sketch builds compile and link in separate clang calls, so a `wasm-opt` in PATH no longer changes the firmware.

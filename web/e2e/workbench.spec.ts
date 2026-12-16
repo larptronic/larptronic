@@ -327,3 +327,15 @@ test('parts v2: sonar digit on a 7-segment display, PIR relay', async ({ page })
   await page.getByRole('button', { name: 'Run' }).click();
   await expect(page.getByTestId('serial')).toContainText('idle: lamp off');
 });
+
+test('parts v3: DHT22 on an LCD, stepper, I2C sensors', async ({ page }) => {
+  await open(page, 'dht-lcd');
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByTestId('serial')).toContainText('T 22.5 C  RH 45.0 %');
+  await open(page, 'stepper');
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByTestId('serial')).toContainText('at 90 deg', { timeout: 10000 });
+  await open(page, 'i2c-sensors');
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByTestId('serial')).toContainText('P 1002.3 hPa');
+});

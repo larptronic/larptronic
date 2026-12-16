@@ -494,6 +494,39 @@ Object.assign(LAYOUTS, {
       },
     },
   },
+  bmp280: module(80, 48, '#5a2d82', ['VCC', 'GND', 'SCL', 'SDA'], (p) => `${p.id} · BMP280 ${p.params?.pressure_hpa ?? partDef(p.kind)?.model.params.pressure_hpa} hPa`),
+  mpu6050: module(80, 56, '#1c4f8a', ['VCC', 'GND', 'SCL', 'SDA'], (p) => `${p.id} · MPU-6050`),
+  dht: module(60, 70, '#2f7fbf', ['VCC', 'DATA', 'GND'], (p) => `${p.id} · ${partDef(p.kind)?.model.params.dht11 ? 'DHT11' : 'DHT22'}`, 16),
+  'to92-temp': module(60, 40, '#2a2a2a', ['VCC', 'VOUT', 'GND'], (p) => `${p.id} · ${p.params?.temp_c ?? partDef(p.kind)?.model.params.temp_c} °C`, 16),
+  // 28BYJ-48 + ULN2003 board: header IN1–IN4, VCC, GND; the dial shows the shaft angle.
+  stepper: {
+    ...module(110, 96, '#1f6b4a', ['IN1', 'IN2', 'IN3', 'IN4', 'VCC', 'GND'], (p) => `${p.id} · 28BYJ-48`, 17),
+    screen: {
+      at: [25, 24],
+      w: 60,
+      h: 60,
+      px: [120, 120],
+      draw(ctx, d) {
+        const a = d?.kind === 'stepper' ? d.angle_deg : 0;
+        ctx.fillStyle = '#c9c9c9';
+        ctx.beginPath();
+        ctx.arc(60, 60, 58, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#d93a2b';
+        ctx.lineWidth = 10;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(60, 60);
+        const rad = (a * Math.PI) / 180 - Math.PI / 2; // 0° up, clockwise
+        ctx.lineTo(60 + 44 * Math.cos(rad), 60 + 44 * Math.sin(rad));
+        ctx.stroke();
+        ctx.fillStyle = '#10141a';
+        ctx.font = '18px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`${a.toFixed(0)}°`, 60, 112);
+      },
+    },
+  },
   // Gear motor: terminals 1 and 2; the readout shows output-shaft rpm (sign = direction).
   motor: {
     ...module(70, 56, '#c9a227', ['1', '2'], (p) => `${p.id} · motor`),

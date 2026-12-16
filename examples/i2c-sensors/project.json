@@ -1,0 +1,70 @@
+{
+  "format": 1,
+  "name": "i2c-sensors",
+  "parts": [
+    {
+      "id": "uno",
+      "kind": "uno",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "baro",
+      "kind": "core/bmp280-i2c",
+      "params": {
+        "temp_c": 21.5,
+        "pressure_hpa": 1002.3
+      },
+      "x": 380,
+      "y": -150
+    },
+    {
+      "id": "imu",
+      "kind": "core/mpu6050-gy521",
+      "x": 380,
+      "y": 250
+    }
+  ],
+  "wires": [
+    {
+      "id": "w1",
+      "a": "baro.VCC",
+      "b": "uno.5V"
+    },
+    {
+      "id": "w2",
+      "a": "baro.GND",
+      "b": "uno.GND"
+    },
+    {
+      "id": "w3",
+      "a": "baro.SDA",
+      "b": "uno.A4"
+    },
+    {
+      "id": "w4",
+      "a": "baro.SCL",
+      "b": "uno.A5"
+    },
+    {
+      "id": "w5",
+      "a": "imu.VCC",
+      "b": "uno.5V"
+    },
+    {
+      "id": "w6",
+      "a": "imu.GND",
+      "b": "uno.GND"
+    },
+    {
+      "id": "w7",
+      "a": "imu.SDA",
+      "b": "uno.A4"
+    },
+    {
+      "id": "w8",
+      "a": "imu.SCL",
+      "b": "uno.A5"
+    }
+  ]
+}

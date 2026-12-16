@@ -23,8 +23,8 @@ pub use sim_core::{Request, Step};
 use std::collections::BTreeMap;
 use std::fmt;
 use wasmi::{
-    Caller, Config, Engine, Error, Extern, Global, Linker, Memory, Module, Store, TypedFunc,
-    TypedResumableCall, TypedResumableCallHostTrap, TypedResumableCallOutOfFuel, Val,
+    Caller, CompilationMode, Config, Engine, Error, Extern, Global, Linker, Memory, Module, Store,
+    TypedFunc, TypedResumableCall, TypedResumableCallHostTrap, TypedResumableCallOutOfFuel, Val,
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -206,6 +206,9 @@ impl FastBoard {
     ) -> Result<Self, String> {
         let mut config = Config::default();
         config.consume_fuel(true);
+        // Lazy translation would charge compile work as fuel, i.e. virtual time, at a
+        // function's first call (and a big function's cost can exceed a whole slice).
+        config.compilation_mode(CompilationMode::Eager);
         let engine = Engine::new(&config);
         let module =
             Module::new(&engine, wasm).map_err(|e| format!("invalid sketch module: {e}"))?;
