@@ -242,6 +242,14 @@ impl World {
             .set_motor_max_force(JointAxis::AngX, torque);
     }
 
+    /// Magnitude of the torque (N·m) joint `j`'s motor applied in the last step. Rapier keeps
+    /// the impulse of the last substep (`num_solver_iterations` substeps per step).
+    pub fn torque(&self, j: usize) -> f32 {
+        let joint = self.w.impulse_joints.get(self.joints[j].0).expect("joint");
+        let substeps = self.w.integration_parameters.num_solver_iterations as f32;
+        (joint.data.motors[JointAxis::AngX as usize].impulse * substeps / DT).abs()
+    }
+
     /// Number of bodies.
     pub fn len(&self) -> usize {
         self.bodies.len()
@@ -324,6 +332,9 @@ mod tests {
         let mut w = arm(0.02);
         run(&mut w, 0.0, 0.176, 500);
         assert!(w.angle(0).abs() < 0.02, "holds level: {}", w.angle(0));
+        // Holding 20 g level at 5 cm takes m·g·r ≈ 9.8 mN·m.
+        let t = w.torque(0);
+        assert!((t - 0.02 * 9.81 * 0.05).abs() < 5e-4, "torque: {t}");
         run(&mut w, 1.0, 0.176, 1000);
         assert!((w.angle(0) - 1.0).abs() < 0.02, "at 1 rad: {}", w.angle(0));
         // Tip of the arm follows: 10 cm at 1 rad.
@@ -340,6 +351,11 @@ mod tests {
         let mut w = arm(1.0);
         run(&mut w, 0.0, 0.176, 1000);
         assert!(w.angle(0) < -0.5, "droops: {}", w.angle(0));
+        assert!(
+            (w.torque(0) - 0.176).abs() < 1e-3,
+            "saturated: {}",
+            w.torque(0)
+        );
         let mut w = arm(0.02);
         run(&mut w, 0.0, 0.0, 1000);
         assert!(w.angle(0) < -1.4, "falls: {}", w.angle(0));

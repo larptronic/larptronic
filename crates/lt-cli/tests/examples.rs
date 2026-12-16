@@ -1127,6 +1127,32 @@ fn servo_arm_follows_the_pots_in_both_modes() {
         let (x, y) = (p[0].as_f64().unwrap(), p[1].as_f64().unwrap());
         assert!((x - 0.04).abs() < 3e-3 && (y - 0.15).abs() < 3e-3, "{m}");
     }
+    // The joints' torque is servo current: holding the arm up costs little, the slews more.
+    let bat = |r: &serde_json::Value| r["supplies"][2]["avg_ma"].as_f64().unwrap();
+    assert!(bat(&fast) > 60.0, "{}", fast["supplies"]);
+    // A 0.5 kg forearm is too heavy for the shoulder's SG90: it stalls at stall current.
+    let dir = variant("servo-arm", "heavy", |d| {
+        edit_file(
+            &d.join("project.json"),
+            "\"mass_kg\": 0.02",
+            "\"mass_kg\": 0.5",
+        );
+    });
+    let heavy = run_dir(&dir, "1s");
+    let stall = (heavy["diagnostics"].as_array().unwrap().iter())
+        .find(|d| d["code"] == "SERVO_STALLED")
+        .unwrap_or_else(|| panic!("{}", heavy["diagnostics"]));
+    assert_eq!(stall["entity"], "s1");
+    assert!(stall["t_ms"].as_f64().unwrap() > 200.0, "{stall}");
+    assert!(heavy["mech"]["joints_deg"]["shoulder"].as_f64().unwrap() < -45.0);
+    let s1 = &heavy["op"]["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == "s1")
+        .unwrap();
+    assert!(s1["i_ma"].as_f64().unwrap() > 600.0, "{s1}");
+    assert!(codes(&heavy).contains(&"BATTERY_OVERCURRENT".to_string()));
     // A joint bound to a part that is not a servo is refused.
     let dir = variant("servo-arm", "badservo", |d| {
         edit_file(
