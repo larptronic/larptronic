@@ -16,6 +16,19 @@ pub struct Mech {
     pub bodies: Vec<BodyDef>,
     #[serde(default)]
     pub joints: Vec<JointDef>,
+    /// Circuit parts riding on the bench: sensors fed from a body's motion or a joint's angle.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mounts: Vec<MountDef>,
+}
+
+/// A circuit part (`part`, its id) on a body (an IMU) or on a joint (an encoder).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MountDef {
+    pub part: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub joint: Option<String>,
 }
 
 fn default_gravity() -> [f32; 3] {
@@ -101,6 +114,8 @@ fn default_zero() -> f32 {
 pub struct World {
     w: PhysicsWorld,
     bodies: Vec<RigidBodyHandle>,
+    /// Each body's linear velocity before the last step, for its acceleration.
+    before: Vec<Vector>,
     /// Handle, axis (world), bodies a and b, b's inertia about the axis.
     joints: Vec<(
         ImpulseJointHandle,
@@ -130,6 +145,7 @@ impl Clone for World {
                 ..PhysicsWorld::default()
             },
             bodies: self.bodies.clone(),
+            before: self.before.clone(),
             joints: self.joints.clone(),
         }
     }
@@ -266,7 +282,12 @@ impl World {
             let h = w.insert_impulse_joint(bodies[a], bodies[b], jb);
             joints.push((h, axis, bodies[a], bodies[b], inertia));
         }
-        Ok(Self { w, bodies, joints })
+        Ok(Self {
+            w,
+            before: vec![Vector::ZERO; bodies.len()],
+            bodies,
+            joints,
+        })
     }
 
     /// Drives joint `j` to `target` rad with at most `max_torque` N·m (0 = limp). The loop is
@@ -307,6 +328,17 @@ impl World {
         (rb.angvel() - ra.angvel()).dot(*ra.rotation() * axis)
     }
 
+    /// What an IMU fixed to body `b` senses, in the body's axes (its start axes are the world's):
+    /// specific force (m/s², acceleration minus gravity: +9.81 up at rest) over the last step,
+    /// and angular velocity (rad/s).
+    pub fn imu(&self, b: usize) -> ([f32; 3], [f32; 3]) {
+        let rb = &self.w.bodies[self.bodies[b]];
+        let to_body = rb.rotation().inverse();
+        let f = to_body * ((rb.linvel() - self.before[b]) / DT - self.w.gravity);
+        let w = to_body * rb.angvel();
+        ([f.x, f.y, f.z], [w.x, w.y, w.z])
+    }
+
     /// Number of bodies.
     pub fn len(&self) -> usize {
         self.bodies.len()
@@ -318,6 +350,9 @@ impl World {
 
     /// Advances one `DT`; torques added with `drive_torque` last for this step only.
     pub fn step(&mut self) {
+        for (v, &h) in self.before.iter_mut().zip(&self.bodies) {
+            *v = self.w.bodies[h].linvel();
+        }
         self.w.step();
         for &h in &self.bodies {
             self.w.bodies[h].reset_torques(false);
@@ -369,6 +404,7 @@ mod tests {
                     friction: 0.5,
                 },
             ],
+            mounts: vec![],
             joints: vec![JointDef {
                 id: "j".into(),
                 a: "base".into(),
@@ -396,6 +432,9 @@ mod tests {
         let mut w = arm(0.02);
         run(&mut w, 0.0, 0.176, 500);
         assert!(w.angle(0).abs() < 0.02, "holds level: {}", w.angle(0));
+        // Held still, an IMU on the arm feels 1 g upwards.
+        let (f, _) = w.imu(1);
+        assert!((f[1] - 9.81).abs() < 0.05 && f[0].abs() < 0.05, "{f:?}");
         // Holding 20 g level at 5 cm takes m·g·r ≈ 9.8 mN·m.
         let t = w.torque(0);
         assert!((t - 0.02 * 9.81 * 0.05).abs() < 5e-4, "torque: {t}");
@@ -462,6 +501,7 @@ mod tests {
                     friction: 1.0,
                 },
             ],
+            mounts: vec![],
             joints: vec![JointDef {
                 id: "axle".into(),
                 a: "frame".into(),
@@ -482,6 +522,13 @@ mod tests {
         // ω = τ·t / I = 0.001 · 0.1 / 4.5e-5 ≈ 2.22 rad/s, angle = ω·t/2 ≈ 0.111 rad.
         assert!((w.speed(0) - 2.222).abs() < 0.03, "speed {}", w.speed(0));
         assert!((w.angle(0) - 0.111).abs() < 0.003, "angle {}", w.angle(0));
+        // An IMU on the wheel: no linear motion, spin about the axle (body z).
+        let (f, g) = w.imu(1);
+        assert!(f.iter().all(|x| x.abs() < 1e-3), "{f:?}");
+        assert!(
+            (g[2] - w.speed(0)).abs() < 1e-3 && g[0].abs() < 1e-3,
+            "{g:?}"
+        );
         // Without torque it coasts (torques last one step).
         w.step();
         assert!((w.speed(0) - 2.222).abs() < 0.03, "coasts {}", w.speed(0));

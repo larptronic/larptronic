@@ -36,6 +36,8 @@ export interface Mech {
   gravity?: [number, number, number];
   bodies: { id: string; shape: Shape; pos: [number, number, number]; mass_kg?: number; fixed?: boolean; friction?: number }[];
   joints?: { id: string; a: string; b: string; anchor: [number, number, number]; axis: [number, number, number]; limits_deg?: [number, number]; servo?: string; motor?: string; zero_deg?: number }[];
+  /** Circuit sensors on the bench: an MPU-6050 on a body, an encoder on a joint. */
+  mounts?: { part: string; body?: string; joint?: string }[];
 }
 
 /** Body poses (position, quaternion x y z w) and joint angles at the end of the run. */
