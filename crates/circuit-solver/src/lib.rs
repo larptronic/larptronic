@@ -101,9 +101,11 @@ impl Circuit {
         for it in 1..=200 {
             iterations = it;
             let x = self.newton_step(&vd);
-            let mut max_dv: f64 = 0.0;
+            // Settled when every node moves less than 1 nV plus 0.1 ppm of its voltage: nodes
+            // held only by GΩ leakage carry ~1e-8 V of rounding noise at a few volts.
+            let mut settled = true;
             for i in 1..n {
-                max_dv = max_dv.max((x[i - 1] - v[i]).abs());
+                settled &= (x[i - 1] - v[i]).abs() < 1e-9 + 1e-7 * x[i - 1].abs();
                 v[i] = x[i - 1];
             }
             let mut junction_moved = false;
@@ -134,7 +136,7 @@ impl Circuit {
                     (limited[0] - d[0]).abs() > 1e-9 || (limited[1] - d[1]).abs() > 1e-9;
                 *d = limited;
             }
-            if !junction_moved && max_dv < 1e-9 && it > 1 {
+            if !junction_moved && settled && it > 1 {
                 converged = true;
                 break;
             }
@@ -751,6 +753,53 @@ mod tests {
             "collector current flows out"
         );
         assert_kcl(&c, &s);
+    }
+
+    #[test]
+    fn idle_h_bridge_outputs_held_by_leakage_converge() {
+        // An L298N with every output open: each output hangs between VS and GND on a junction
+        // plus 1 GΩ, two motors across the output pairs. Those nodes carry rounding noise well
+        // above 1 nV, so only a relative tolerance lets Newton stop.
+        let mut c = Circuit {
+            nodes: 2,
+            elements: vec![Element::Source {
+                pos: 1,
+                neg: 0,
+                v: 6.0,
+                r: 0.6,
+            }],
+        };
+        let is = led_is(0.9, 1.0, 2.0);
+        let outs: Vec<Node> = (0..4).map(|_| c.add_node()).collect();
+        for &out in &outs {
+            for (top, bottom) in [(1, out), (out, 0)] {
+                let mid = c.add_node();
+                c.elements.push(Element::Diode {
+                    a: top,
+                    k: mid,
+                    is,
+                    n: 2.0,
+                });
+                c.elements.push(Element::Resistor {
+                    a: mid,
+                    b: bottom,
+                    r: 1e9,
+                });
+            }
+        }
+        for pair in outs.chunks(2) {
+            c.elements.push(Element::Motor {
+                a: pair[0],
+                b: pair[1],
+                r: 4.0,
+                k: 0.00537,
+                friction: 8e-7,
+                tau: 0.0,
+            });
+        }
+        let s = c.solve();
+        assert!(s.converged, "{} iterations", s.iterations);
+        assert!((s.v[outs[0]] - 3.0).abs() < 0.1, "{:?}", s.v);
     }
 
     #[test]

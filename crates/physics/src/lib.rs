@@ -27,14 +27,25 @@ fn default_gravity() -> [f32; 3] {
 pub enum Shape {
     /// Full size along x, y, z.
     Box([f32; 3]),
-    /// Radius and full height, along y.
+    /// Radius and full height, along `axis` (a wheel: `x` or `z`).
     Cylinder {
         radius: f32,
         height: f32,
+        #[serde(default)]
+        axis: Axis,
     },
     Ball {
         radius: f32,
     },
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Axis {
+    X,
+    #[default]
+    Y,
+    Z,
 }
 
 /// shortcut: bodies start unrotated (position only); add an initial rotation with the CAD bench.
@@ -49,10 +60,17 @@ pub struct BodyDef {
     /// Anchored to the world (the bench).
     #[serde(default)]
     pub fixed: bool,
+    /// Coulomb friction coefficient of its surface (rubber tyre ~1, caster ball low).
+    #[serde(default = "default_friction")]
+    pub friction: f32,
 }
 
 fn default_mass() -> f32 {
     0.05
+}
+
+fn default_friction() -> f32 {
+    0.5
 }
 
 /// A revolute (hinge) joint between bodies `a` and `b`, at a world point about a world axis.
@@ -68,6 +86,9 @@ pub struct JointDef {
     /// Servo part (circuit id) driving the joint, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub servo: Option<String>,
+    /// DC motor part (circuit id) turning the joint freely, if any: a wheel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motor: Option<String>,
     /// Servo angle at which the joint is at 0 (its start pose).
     #[serde(default = "default_zero")]
     pub zero_deg: f32,
@@ -139,9 +160,14 @@ fn inertia_about(b: &BodyDef, anchor: Vector, axis: Vector) -> f32 {
         Shape::Cylinder {
             radius: r,
             height: h,
+            axis,
         } => {
-            let side = m * (3.0 * r * r + h * h) / 12.0;
-            [side, m * r * r / 2.0, side]
+            let (side, along) = (m * (3.0 * r * r + h * h) / 12.0, m * r * r / 2.0);
+            match axis {
+                Axis::X => [along, side, side],
+                Axis::Y => [side, along, side],
+                Axis::Z => [side, side, along],
+            }
         }
         Shape::Ball { radius: r } => [0.4 * m * r * r; 3],
     };
@@ -164,21 +190,35 @@ impl World {
             };
             let col = match b.shape {
                 Shape::Box([x, y, z]) => ColliderBuilder::cuboid(x / 2.0, y / 2.0, z / 2.0),
-                Shape::Cylinder { radius, height } => {
-                    ColliderBuilder::cylinder(height / 2.0, radius)
+                Shape::Cylinder {
+                    radius,
+                    height,
+                    axis,
+                } => {
+                    // Rapier's cylinder runs along y: turn the collider within the body.
+                    let turn = match axis {
+                        Axis::X => Vector::new(0.0, 0.0, core::f32::consts::FRAC_PI_2),
+                        Axis::Y => Vector::ZERO,
+                        Axis::Z => Vector::new(core::f32::consts::FRAC_PI_2, 0.0, 0.0),
+                    };
+                    ColliderBuilder::cylinder(height / 2.0, radius).rotation(turn)
                 }
                 Shape::Ball { radius } => ColliderBuilder::ball(radius),
             };
             let dims = match b.shape {
                 Shape::Box(d) => d.to_vec(),
-                Shape::Cylinder { radius, height } => vec![radius, height],
+                Shape::Cylinder { radius, height, .. } => vec![radius, height],
                 Shape::Ball { radius } => vec![radius],
             };
             let positive = |x: f32| x.is_finite() && x > 0.0;
             if !positive(b.mass_kg) || !dims.into_iter().all(positive) {
                 return Err(format!("body `{}`: mass and sizes must be > 0", b.id));
             }
-            let (h, _) = w.insert(rb.translation(v(b.pos)), col.mass(b.mass_kg));
+            if !(b.friction.is_finite() && b.friction >= 0.0) {
+                return Err(format!("body `{}`: friction must be ≥ 0", b.id));
+            }
+            let col = col.mass(b.mass_kg).friction(b.friction);
+            let (h, _) = w.insert(rb.translation(v(b.pos)), col);
             bodies.push(h);
         }
         let find = |id: &str| {
@@ -250,6 +290,23 @@ impl World {
         (joint.data.motors[JointAxis::AngX as usize].impulse * substeps / DT).abs()
     }
 
+    /// Adds a torque `tau` (N·m) about joint `j`'s axis for the next step: on `b`, and its
+    /// reaction on `a`. Torques from several joints on one body add up.
+    pub fn drive_torque(&mut self, j: usize, tau: f32) {
+        let (_, axis, a, b, _) = self.joints[j];
+        // Bodies start unrotated, so the axis given in the world is the axis in a's frame.
+        let t = *self.w.bodies[a].rotation() * axis * tau;
+        self.w.bodies[b].add_torque(t, true);
+        self.w.bodies[a].add_torque(-t, true);
+    }
+
+    /// Angular speed (rad/s) of `b` relative to `a` about joint `j`'s axis.
+    pub fn speed(&self, j: usize) -> f32 {
+        let (_, axis, a, b, _) = self.joints[j];
+        let (ra, rb) = (&self.w.bodies[a], &self.w.bodies[b]);
+        (rb.angvel() - ra.angvel()).dot(*ra.rotation() * axis)
+    }
+
     /// Number of bodies.
     pub fn len(&self) -> usize {
         self.bodies.len()
@@ -259,8 +316,12 @@ impl World {
         self.bodies.is_empty()
     }
 
+    /// Advances one `DT`; torques added with `drive_torque` last for this step only.
     pub fn step(&mut self) {
         self.w.step();
+        for &h in &self.bodies {
+            self.w.bodies[h].reset_torques(false);
+        }
     }
 
     pub fn pose(&self, b: usize) -> Pose {
@@ -297,6 +358,7 @@ mod tests {
                     pos: [0.0, -0.03, 0.0],
                     mass_kg: 0.1,
                     fixed: true,
+                    friction: 0.5,
                 },
                 BodyDef {
                     id: "arm".into(),
@@ -304,6 +366,7 @@ mod tests {
                     pos: [0.05, 0.0, 0.0],
                     mass_kg: mass,
                     fixed: false,
+                    friction: 0.5,
                 },
             ],
             joints: vec![JointDef {
@@ -314,6 +377,7 @@ mod tests {
                 axis: [0.0, 0.0, 1.0],
                 limits_deg: None,
                 servo: None,
+                motor: None,
                 zero_deg: 90.0,
             }],
         })
@@ -369,5 +433,57 @@ mod tests {
         run(&mut w, -0.5, 0.176, 300);
         run(&mut c, -0.5, 0.176, 300);
         assert_eq!(w.pose(1), c.pose(1));
+    }
+
+    #[test]
+    fn a_torque_spins_a_wheel_about_its_axle() {
+        // 100 g disc, r = 3 cm, on an axle along z: I = m·r²/2 = 4.5e-5 kg·m².
+        let mut w = World::new(&Mech {
+            gravity: [0.0; 3],
+            bodies: vec![
+                BodyDef {
+                    id: "frame".into(),
+                    shape: Shape::Box([0.02; 3]),
+                    pos: [0.0; 3],
+                    mass_kg: 1.0,
+                    fixed: true,
+                    friction: 0.5,
+                },
+                BodyDef {
+                    id: "wheel".into(),
+                    shape: Shape::Cylinder {
+                        radius: 0.03,
+                        height: 0.01,
+                        axis: Axis::Z,
+                    },
+                    pos: [0.0, 0.0, 0.03],
+                    mass_kg: 0.1,
+                    fixed: false,
+                    friction: 1.0,
+                },
+            ],
+            joints: vec![JointDef {
+                id: "axle".into(),
+                a: "frame".into(),
+                b: "wheel".into(),
+                anchor: [0.0, 0.0, 0.03],
+                axis: [0.0, 0.0, 1.0],
+                limits_deg: None,
+                servo: None,
+                motor: Some("m".into()),
+                zero_deg: 90.0,
+            }],
+        })
+        .unwrap();
+        for _ in 0..100 {
+            w.drive_torque(0, 0.001);
+            w.step();
+        }
+        // ω = τ·t / I = 0.001 · 0.1 / 4.5e-5 ≈ 2.22 rad/s, angle = ω·t/2 ≈ 0.111 rad.
+        assert!((w.speed(0) - 2.222).abs() < 0.03, "speed {}", w.speed(0));
+        assert!((w.angle(0) - 0.111).abs() < 0.003, "angle {}", w.angle(0));
+        // Without torque it coasts (torques last one step).
+        w.step();
+        assert!((w.speed(0) - 2.222).abs() < 0.03, "coasts {}", w.speed(0));
     }
 }

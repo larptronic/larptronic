@@ -26,16 +26,16 @@ export interface Project {
   components?: PartDef[];
   /** Ambient temperature for the thermal rules (°C); 25 when absent. */
   ambient_c?: number;
-  /** The 3D bench: rigid bodies (m, kg; y up) and joints, some driven by servos. */
+  /** The 3D bench: rigid bodies (m, kg; y up) and joints, some driven by servos or DC motors. */
   mech?: Mech;
 }
 
-export type Shape = { box: [number, number, number] } | { cylinder: { radius: number; height: number } } | { ball: { radius: number } };
+export type Shape = { box: [number, number, number] } | { cylinder: { radius: number; height: number; axis?: 'x' | 'y' | 'z' } } | { ball: { radius: number } };
 
 export interface Mech {
   gravity?: [number, number, number];
-  bodies: { id: string; shape: Shape; pos: [number, number, number]; mass_kg?: number; fixed?: boolean }[];
-  joints?: { id: string; a: string; b: string; anchor: [number, number, number]; axis: [number, number, number]; limits_deg?: [number, number]; servo?: string; zero_deg?: number }[];
+  bodies: { id: string; shape: Shape; pos: [number, number, number]; mass_kg?: number; fixed?: boolean; friction?: number }[];
+  joints?: { id: string; a: string; b: string; anchor: [number, number, number]; axis: [number, number, number]; limits_deg?: [number, number]; servo?: string; motor?: string; zero_deg?: number }[];
 }
 
 /** Body poses (position, quaternion x y z w) and joint angles at the end of the run. */

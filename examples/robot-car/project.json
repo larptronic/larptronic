@@ -1,0 +1,239 @@
+{
+  "format": 1,
+  "name": "robot-car",
+  "parts": [
+    {
+      "id": "uno",
+      "kind": "uno",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "drv",
+      "kind": "core/l298n-module",
+      "x": 420,
+      "y": -40
+    },
+    {
+      "id": "ml",
+      "kind": "core/dc-gear-motor-tt",
+      "x": 640,
+      "y": -140
+    },
+    {
+      "id": "mr",
+      "kind": "core/dc-gear-motor-tt",
+      "x": 640,
+      "y": 60
+    },
+    {
+      "id": "bat",
+      "kind": "core/battery-4xaa",
+      "x": 420,
+      "y": 180
+    }
+  ],
+  "wires": [
+    {
+      "id": "w1",
+      "a": "drv.ENA",
+      "b": "uno.D5"
+    },
+    {
+      "id": "w2",
+      "a": "drv.IN1",
+      "b": "uno.D7"
+    },
+    {
+      "id": "w3",
+      "a": "drv.IN2",
+      "b": "uno.D8"
+    },
+    {
+      "id": "w4",
+      "a": "drv.ENB",
+      "b": "uno.D6"
+    },
+    {
+      "id": "w5",
+      "a": "drv.IN3",
+      "b": "uno.D9"
+    },
+    {
+      "id": "w6",
+      "a": "drv.IN4",
+      "b": "uno.D10"
+    },
+    {
+      "id": "w7",
+      "a": "drv.GND",
+      "b": "uno.GND"
+    },
+    {
+      "id": "w8",
+      "a": "drv.VS",
+      "b": "bat.+"
+    },
+    {
+      "id": "w9",
+      "a": "drv.GND",
+      "b": "bat.-"
+    },
+    {
+      "id": "w10",
+      "a": "drv.OUT1",
+      "b": "ml.1"
+    },
+    {
+      "id": "w11",
+      "a": "drv.OUT2",
+      "b": "ml.2"
+    },
+    {
+      "id": "w12",
+      "a": "drv.OUT3",
+      "b": "mr.1"
+    },
+    {
+      "id": "w13",
+      "a": "drv.OUT4",
+      "b": "mr.2"
+    }
+  ],
+  "mech": {
+    "bodies": [
+      {
+        "id": "ground",
+        "shape": {
+          "box": [
+            1.2,
+            0.02,
+            0.6
+          ]
+        },
+        "pos": [
+          0.25,
+          -0.01,
+          0
+        ],
+        "mass_kg": 1.0,
+        "fixed": true,
+        "friction": 1.0
+      },
+      {
+        "id": "chassis",
+        "shape": {
+          "box": [
+            0.16,
+            0.03,
+            0.1
+          ]
+        },
+        "pos": [
+          0,
+          0.045,
+          0
+        ],
+        "mass_kg": 0.35
+      },
+      {
+        "id": "wheel_l",
+        "shape": {
+          "cylinder": {
+            "radius": 0.033,
+            "height": 0.026,
+            "axis": "z"
+          }
+        },
+        "pos": [
+          0.03,
+          0.033,
+          0.07
+        ],
+        "mass_kg": 0.03,
+        "friction": 1.0
+      },
+      {
+        "id": "wheel_r",
+        "shape": {
+          "cylinder": {
+            "radius": 0.033,
+            "height": 0.026,
+            "axis": "z"
+          }
+        },
+        "pos": [
+          0.03,
+          0.033,
+          -0.07
+        ],
+        "mass_kg": 0.03,
+        "friction": 1.0
+      },
+      {
+        "id": "caster",
+        "shape": {
+          "ball": {
+            "radius": 0.015
+          }
+        },
+        "pos": [
+          -0.06,
+          0.015,
+          0
+        ],
+        "mass_kg": 0.01,
+        "friction": 0.05
+      }
+    ],
+    "joints": [
+      {
+        "id": "left",
+        "a": "chassis",
+        "b": "wheel_l",
+        "anchor": [
+          0.03,
+          0.033,
+          0.07
+        ],
+        "axis": [
+          0,
+          0,
+          -1
+        ],
+        "motor": "ml"
+      },
+      {
+        "id": "right",
+        "a": "chassis",
+        "b": "wheel_r",
+        "anchor": [
+          0.03,
+          0.033,
+          -0.07
+        ],
+        "axis": [
+          0,
+          0,
+          -1
+        ],
+        "motor": "mr"
+      },
+      {
+        "id": "caster",
+        "a": "chassis",
+        "b": "caster",
+        "anchor": [
+          -0.06,
+          0.015,
+          0
+        ],
+        "axis": [
+          0,
+          0,
+          1
+        ]
+      }
+    ]
+  }
+}
