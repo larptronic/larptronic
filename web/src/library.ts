@@ -27,5 +27,7 @@ export const setProjectComponents = (defs: PartDef[] = []) => (userDefs = new Ma
 export const partDef = (kind: string) => userDefs.get(kind) ?? byKind.get(kind);
 export const modelOf = (kind: string) => partDef(kind)?.model.id ?? '';
 export const isBoard = (kind: string) => !!partDef(kind)?.board;
-export const isPython = (kind: string) => partDef(kind)?.board?.firmware === 'micropython';
-export const sketchFile = (kind: string) => (isPython(kind) ? 'main.py' : 'sketch.ino');
+type BoardPart = { kind: string; params?: Record<string, number> };
+/** A MicroPython board runs main.py unless its `sketch` flag picks an Arduino C++ sketch. */
+export const isPython = (p: BoardPart) => partDef(p.kind)?.board?.firmware === 'micropython' && (p.params?.sketch ?? partDef(p.kind)?.model.params.sketch ?? 0) < 0.5;
+export const sketchFile = (p: BoardPart) => (isPython(p) ? 'main.py' : 'sketch.ino');

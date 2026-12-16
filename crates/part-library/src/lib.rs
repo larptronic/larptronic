@@ -155,6 +155,10 @@ pub struct Board {
     pub firmware: FirmwareKind,
     /// Virtual picoseconds per unit of interpreter fuel (fast-mode speed calibration).
     pub ps_per_fuel: u64,
+    /// The same for a compiled sketch on a board whose default firmware is an interpreter
+    /// (fewer, cheaper instructions per unit of work); `ps_per_fuel` when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sketch_ps_per_fuel: Option<u64>,
     /// Firmware pin number → header pin id (`""` where the GPIO is not broken out).
     pub gpio: Vec<String>,
     /// Logic supply: output high level and pull-up target (V).
@@ -230,8 +234,9 @@ pub const BUILTINS: &[Builtin] = &[
     Builtin {
         id: "mcu",
         pins: None,
-        // 1 = run the sketch in accurate mode (ATmega328P boards only).
-        params: &["accurate"],
+        // accurate: 1 = run the sketch in accurate mode (ATmega328P boards only).
+        // sketch: 1 = an Arduino C++ sketch instead of the board's interpreter (ESP32).
+        params: &["accurate", "sketch"],
     },
     Builtin {
         id: "resistor",
@@ -663,7 +668,10 @@ fn validate_board(d: &PartDef, b: &Board, err: &mut impl FnMut(String)) {
         b.i_pin_max,
         b.i_rail_short,
     ];
-    if b.ps_per_fuel == 0 || b.adc_max <= 0 || positive.iter().any(|v| !(*v > 0.0 && v.is_finite()))
+    if b.ps_per_fuel == 0
+        || b.sketch_ps_per_fuel == Some(0)
+        || b.adc_max <= 0
+        || positive.iter().any(|v| !(*v > 0.0 && v.is_finite()))
     {
         err("ps_per_fuel, adc_max, vcc, resistances and current limits must be > 0".into());
     }

@@ -18,8 +18,8 @@ export function toFiles(project: Project, sketches: Record<string, string>, firm
   // shortcut: plain JSON.stringify, not the canonical sorted writer of §8.1; switch when project-format lands.
   const files: Files = { 'project.json': enc.encode(JSON.stringify(project, null, 2) + '\n') };
   for (const [board, src] of Object.entries(sketches)) {
-    const kind = project.parts.find((p) => p.id === board)?.kind ?? '';
-    files[`firmware/${board}/${sketchFile(kind)}`] = enc.encode(src);
+    const part = project.parts.find((p) => p.id === board) ?? { kind: '' };
+    files[`firmware/${board}/${sketchFile(part)}`] = enc.encode(src);
   }
   // HEX built from a sketch is a cache like wasm; HEX without a sketch is the firmware itself.
   for (const [board, fw] of Object.entries(firmware)) {

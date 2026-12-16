@@ -110,6 +110,15 @@
             "$ref": "#/$defs/Rail"
           }
         },
+        "sketch_ps_per_fuel": {
+          "description": "The same for a compiled sketch on a board whose default firmware is an interpreter\n(fewer, cheaper instructions per unit of work); `ps_per_fuel` when absent.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
         "uarts": {
           "description": "Hardware UARTs broken out to header pins; port 0 is also the serial monitor.",
           "type": "array",

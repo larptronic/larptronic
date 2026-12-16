@@ -394,7 +394,10 @@ impl Simulator {
                         FastBoard::with_script(
                             &f.wasm,
                             mcu_fast::BoardProfile {
-                                ps_per_fuel: model.ps_per_fuel,
+                                ps_per_fuel: match &f.script {
+                                    None => model.sketch_ps_per_fuel.unwrap_or(model.ps_per_fuel),
+                                    Some(_) => model.ps_per_fuel,
+                                },
                             },
                             f.script.as_deref().map(str::as_bytes),
                         )

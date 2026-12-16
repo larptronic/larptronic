@@ -969,6 +969,17 @@ Deviations:
 - MicroPython callbacks are soft IRQs only (`hard=True` is ignored): they wait for the next bytecode check, never run inside a C call such as `espnow.recv`'s polling, and at most 4 can be pending. `Pin.irq` returns None (no irq object).
 - MCP3008: DOUT is read by the board, not solved as a circuit element; analog inputs load nothing and are sampled at once; after B0 DOUT drives nothing (no LSB-first repeat); CS thresholds fixed (VIH 2.0 V).
 
+**ESP32 Arduino C++ + FreeRTOS** done:
+- An ESP32 runs an Arduino C++ sketch when its `sketch` flag is set (inspector checkbox; MicroPython stays the default; the CLI picks by file, `sketch.ino` or `main.py`). Builds define `ESP32` and `ARDUINO_ARCH_ESP32` (GPIO numbering, every GPIO interrupts, Arduino-ESP32 A0–A19 aliases, LED_BUILTIN 2). Board field `sketch_ps_per_fuel` (3000 ps, against 500 for the interpreter) times compiled sketches. Core pack 1.11.0.
+- FreeRTOS in fast mode (`toolchain/libraries/FreeRTOS.h`, included by Arduino.h on ESP32): `xTaskCreate`/`xTaskCreatePinnedToCore`, `vTaskDelete`, `vTaskDelay`, `vTaskDelayUntil`, `xTaskGetTickCount`, `taskYIELD`, critical sections; queues (`xQueueCreate`, send to back/front, receive, peek, FromISR variants, counts, reset); binary and counting semaphores and mutexes (`xSemaphore*`, FromISR variants). 1 tick = 1 ms.
+- Scheduler in `FastBoard`: each task is its own resumable call (exported `lt_task(fn, arg)`) on its own shadow stack, swapped through the exported `__stack_pointer`; task 0 is Arduino's loopTask (setup, then loop, priority 1). The highest ready priority runs; equal priorities take turns at each 1 ms tick; switches happen at slice (60 µs on the ESP32) and host-call boundaries, never inside a critical section or between a request and its answer. Kernel calls `task_create`, `task_delete`, `task_yield`, `rtos_wait(addr, timeout)` and `rtos_signal(addr)`; queues and semaphores are firmware code on top of wait/signal. Interrupt handlers may signal (FromISR calls) but not block.
+- Example `esp32-freertos` (button ISR → semaphore → priority-3 task → queue → logger task; periodic sampler with `vTaskDelayUntil`; loop() blinks): acceptance (exact serial order), determinism and e2e; a test checks round-robin between two busy equal-priority tasks and preemption by a higher one.
+
+Deviations:
+- One core: `xTaskCreatePinnedToCore` ignores the core and tasks never run in parallel; no priority inheritance; no task notifications, suspend/resume, software timers, event groups or recursive mutexes; task stacks and queues come from a 96 KB arena that is never freed. Critical sections do not nest.
+- `sketch_ps_per_fuel` is estimated (≈ 7 Xtensa cycles at 240 MHz for a 9-instruction wasm loop body), not measured on hardware.
+- Switching a board's `sketch` flag in the web keeps code already edited for the other language.
+
 Not started in M0: toolchain download on demand (desktop uses the system clang).
 
 Performance budgets measurable in M0 are gated in CI (`scripts/perf.mjs`): Uno fast-mode RTF on a CPU-bound sketch (`bench/uno-busy`: ~46× native, ~15× wasm under Node), edit → diagnostics on a 200-part circuit (~24 ms p95), LED fault reported at once, core wasm 0.3 MB brotli. Reaching the RTF budget needed a cache of solved circuits per pin-drive state (re-solving on every `digitalWrite` gave 3.5×). Sketch builds compile and link in separate clang calls, so a `wasm-opt` in PATH no longer changes the firmware.
