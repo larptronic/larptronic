@@ -59,6 +59,7 @@ version = "0.1.0"
 dependencies = [
  "circuit-solver",
  "libm",
+ "mcu-accurate",
  "mcu-fast",
  "part-library",
  "script-host",
@@ -1729,6 +1730,13 @@ dependencies = [
  "log",
  "tendril",
  "web_atoms",
+]
+
+[[package]]
+name = "mcu-accurate"
+version = "0.1.0"
+dependencies = [
+ "sim-core",
 ]
 
 [[package]]

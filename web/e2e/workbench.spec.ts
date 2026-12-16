@@ -206,3 +206,20 @@ test('a project component runs its Rhai behavior and is edited in the app', asyn
   await page.getByLabel('Add part').selectOption('user/inverter');
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
+
+test('an Uno runs HEX firmware in accurate mode, from an example or a loaded file', async ({ page }) => {
+  await open(page, 'uno-accurate');
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByTestId('serial')).toContainText('accurate mode, ATmega328P');
+  await expect(page.getByTestId('serial')).toContainText('t=250 a0=256');
+  await page.mouse.click(...(await toScreen(page, 100, 100))); // the Uno
+  await expect(page.getByTestId('mode')).toBeVisible();
+
+  await open(page, 'blink');
+  await page.mouse.click(...(await toScreen(page, 100, 100)));
+  await expect(page.getByTestId('mode')).toHaveCount(0);
+  await page.getByLabel('Load HEX firmware').setInputFiles(new URL('../../examples/uno-accurate/firmware/uno/firmware.hex', import.meta.url).pathname);
+  await expect(page.getByTestId('mode')).toBeVisible();
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByTestId('serial')).toContainText('accurate mode, ATmega328P');
+});

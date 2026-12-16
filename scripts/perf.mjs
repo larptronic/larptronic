@@ -27,6 +27,19 @@ for (const dir of ['bench/uno-busy', 'examples/blink', 'examples/button']) {
   check(`Uno RTF wasm (${ex})`, rtf, '×', rtf >= 3, '≥ 3×');
 }
 
+// Uno accurate mode (instruction by instruction): the example polls in its main loop, never sleeps.
+{
+  const dir = 'examples/uno-accurate';
+  const native = +execFileSync(lt, ['run', dir, '--for', '10s'], { encoding: 'utf8' }).match(/RTF ([\d.]+)x/)[1];
+  check('Uno accurate RTF native', native, '×', native >= 5, '≥ 5×');
+  const sim = new Sim(readFileSync(join(dir, 'project.json'), 'utf8'), readFileSync(join(dir, 'stimuli/default.json'), 'utf8'));
+  sim.addFirmware('uno', readFileSync(join(dir, 'firmware/uno/firmware.hex')));
+  const t0 = performance.now();
+  sim.runUntil(10_000);
+  const rtf = 10_000 / (performance.now() - t0);
+  check('Uno accurate RTF wasm', rtf, '×', rtf >= 2, '≥ 2×');
+}
+
 // Edit → diagnostics: rebuild + solve + checks of a 200-part circuit (what an edit costs).
 const parts = [{ id: 'uno', kind: 'uno', x: 0, y: 0 }];
 const wires = [];

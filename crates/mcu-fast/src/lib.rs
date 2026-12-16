@@ -7,93 +7,12 @@
 //! shortcut: no interrupts (attachInterrupt) yet; ISRs need re-entrant dispatch (M1a).
 
 use sim_core::{PS_PER_US, SimTime};
+pub use sim_core::{Request, Step};
 use std::fmt;
 use wasmi::{
     Caller, Config, Engine, Error, Extern, Linker, Memory, Module, Store, TypedFunc,
     TypedResumableCall, TypedResumableCallHostTrap, TypedResumableCallOutOfFuel, Val,
 };
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum Request {
-    PinMode {
-        pin: u8,
-        mode: u8,
-    },
-    DigitalWrite {
-        pin: u8,
-        high: bool,
-    },
-    DigitalRead {
-        pin: u8,
-    },
-    AnalogRead {
-        pin: u8,
-    },
-    AnalogWrite {
-        pin: u8,
-        value: i32,
-    },
-    /// `Serial.begin` / `machine.UART(...)`: the UART's baud rate.
-    UartBegin {
-        port: u8,
-        baud: u32,
-    },
-    UartWrite {
-        port: u8,
-        bytes: Vec<u8>,
-    },
-    UartAvailable {
-        port: u8,
-    },
-    UartRead {
-        port: u8,
-    },
-    /// Write the board's 6-byte MAC at `ptr` ([`FastBoard::write_memory`]).
-    RadioMac {
-        ptr: u32,
-    },
-    /// ESP-NOW on or off: frames reach the board only while on.
-    RadioActive {
-        on: bool,
-    },
-    /// Send one frame; answer 1 if broadcast or acknowledged, else 0.
-    RadioSend {
-        peer: [u8; 6],
-        data: Vec<u8>,
-    },
-    /// Payload length of the next received frame, or -1.
-    RadioAvailable,
-    /// Write sender MAC + payload (at most `cap` bytes) at `ptr`; answer the payload length or -1.
-    RadioRecv {
-        ptr: u32,
-        cap: u32,
-    },
-}
-
-impl Request {
-    /// Whether the sketch expects an `i32` answer via [`FastBoard::respond`].
-    pub fn returns_value(&self) -> bool {
-        matches!(
-            self,
-            Request::DigitalRead { .. }
-                | Request::AnalogRead { .. }
-                | Request::UartAvailable { .. }
-                | Request::UartRead { .. }
-                | Request::RadioSend { .. }
-                | Request::RadioAvailable
-                | Request::RadioRecv { .. }
-        )
-    }
-}
-
-#[derive(Debug)]
-pub enum Step {
-    /// The sketch needs the outside world at this virtual time.
-    Request(SimTime, Request),
-    /// Nothing to service: call [`FastBoard::run`] again once global time reaches this.
-    Wait(SimTime),
-    Halted(String),
-}
 
 #[derive(Debug, Clone, Copy)]
 pub struct BoardProfile {

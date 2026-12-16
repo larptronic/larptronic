@@ -1,13 +1,17 @@
-//! Simulator: fast-mode boards + DC circuit + rule checks, in deterministic virtual time.
+//! Simulator: fast- and accurate-mode boards + DC circuit + rule checks, in deterministic
+//! virtual time.
 //!
 //! Scheduling is conservative and exact: every board reports its next event time (an I/O
 //! request or a wake-up), and the earliest one is serviced first; stimuli are applied when
 //! no board event precedes them. Ties break by board order, so runs are reproducible.
+//! Accurate-mode cores observe their inputs continuously, so they run in batches that stop
+//! at the next event of anything else (§4.6); two accurate cores leapfrog in 10 µs quanta.
 
 use crate::parts::{self, BoardModel};
 use crate::project::Project;
 use circuit_solver::{Circuit, Element, Node, Solution, VT};
 use libm::{exp, log, pow};
+use mcu_accurate::Avr;
 use mcu_fast::{FastBoard, Request, Step};
 use part_library::{ModelKind, PinKind};
 use script_host::{AST, Dynamic, Hook, Io, ScriptHost};
@@ -129,10 +133,11 @@ pub struct Supply {
     pub life_h: Option<f64>,
 }
 
-/// Fast-mode firmware for one board: a compiled sketch, or an interpreter (MicroPython)
-/// plus the script it runs.
+/// Firmware for one board: a fast-mode module (compiled sketch, or an interpreter such as
+/// MicroPython plus the script it runs), or Intel HEX text for accurate mode (AVR boards).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Firmware {
+    /// Wasm module, or Intel HEX (recognised by its leading `:`).
     pub wasm: Vec<u8>,
     #[serde(default)]
     pub script: Option<String>,
@@ -158,10 +163,22 @@ struct Tagged {
     role: Role,
 }
 
+enum Mcu {
+    Fast(Box<FastBoard>),
+    Avr(Box<Avr>),
+}
+
+/// Two accurate cores never run more than this apart (§4.6).
+const QUANTUM: SimTime = 10 * PS_PER_US;
+
 struct Board {
     part: usize,
     model: &'static BoardModel,
-    fw: Option<FastBoard>,
+    fw: Option<Mcu>,
+    /// Circuit node of each firmware pin (accurate mode reads them all).
+    nodes: Vec<Node>,
+    /// Input levels last given to an accurate core (bit per pin; kept between VIL and VIH).
+    levels: u32,
     drives: Vec<Drive>,
     next: Option<Step>,
     uarts: Vec<Uart>,
@@ -279,7 +296,21 @@ impl Simulator {
         for (i, part) in project.parts.iter().enumerate() {
             if let Some(model) = parts::board(&part.kind) {
                 let fw = match firmware.get(&part.id) {
-                    Some(f) => Some(
+                    Some(f) if f.wasm.first() == Some(&b':') => {
+                        if model.mcu != "ATmega328P" {
+                            return Err(format!(
+                                "{}: accurate mode (HEX firmware) supports ATmega328P boards only",
+                                part.id
+                            ));
+                        }
+                        let hex = std::str::from_utf8(&f.wasm).map_err(|e| e.to_string());
+                        let avr = hex
+                            .and_then(mcu_accurate::parse_hex)
+                            .and_then(|img| Avr::new(&img))
+                            .map_err(|e| format!("{}: {e}", part.id))?;
+                        Some(Mcu::Avr(Box::new(avr)))
+                    }
+                    Some(f) => Some(Mcu::Fast(Box::new(
                         FastBoard::with_script(
                             &f.wasm,
                             mcu_fast::BoardProfile {
@@ -288,13 +319,21 @@ impl Simulator {
                             f.script.as_deref().map(str::as_bytes),
                         )
                         .map_err(|e| format!("{}: {e}", part.id))?,
-                    ),
+                    ))),
                     None => None,
                 };
+                let nodes = (model.gpio.iter())
+                    .map(|g| match g.as_str() {
+                        "" => 0,
+                        g => pin_node[&format!("{}.{g}", part.id)],
+                    })
+                    .collect();
                 boards.push(Board {
                     part: i,
                     model,
                     fw,
+                    nodes,
+                    levels: 0,
                     drives: vec![Drive::Input; model.gpio.len()],
                     next: None,
                     uarts: model
@@ -407,31 +446,41 @@ impl Simulator {
         self.react(); // a stimulus injected since the last run may have moved a script input
         loop {
             for b in &mut self.boards {
-                if let (None, Some(fw)) = (&b.next, &mut b.fw) {
+                if let (None, Some(Mcu::Fast(fw))) = (&b.next, &mut b.fw) {
                     b.next = Some(fw.run());
                 }
             }
-            let board_next = self
-                .boards
-                .iter()
-                .enumerate()
-                .filter_map(|(i, b)| match &b.next {
-                    Some(Step::Request(t, _)) | Some(Step::Wait(t)) => Some((*t, i)),
-                    _ => None,
-                })
-                .min();
-            // Equal times: stimuli, then boards (by index), then script timers (by part order).
             let stim = self.stimuli.get(self.next_stim).map(|(t, _)| (*t, 0, 0));
-            let board = board_next.map(|(t, i)| (t, 1, i));
             let script = (self.scripts.iter().enumerate())
                 .filter_map(|(k, s)| s.timer.map(|t| (t, 2, k)))
                 .min();
+            for i in 0..self.boards.len() {
+                if self.boards[i].next.is_none() && matches!(self.boards[i].fw, Some(Mcu::Avr(_))) {
+                    let limit = [stim, script]
+                        .into_iter()
+                        .flatten()
+                        .map(|e| e.0)
+                        .chain(self.other_boards_horizon(i))
+                        .fold(t_end, SimTime::min);
+                    self.run_avr(i, limit);
+                }
+            }
+            // Equal times: stimuli, then boards (by index), then script timers (by part order),
+            // then accurate cores that only reached their batch limit (class 3).
+            let board = (self.boards.iter().enumerate())
+                .filter_map(|(i, b)| match (&b.next, &b.fw) {
+                    (Some(Step::Wait(t)), Some(Mcu::Avr(_))) => Some((*t, 3, i)),
+                    (Some(Step::Request(t, _)) | Some(Step::Wait(t)), _) => Some((*t, 1, i)),
+                    _ => None,
+                })
+                .min();
             match [stim, board, script].into_iter().flatten().min() {
-                Some((t, class, i)) if t <= t_end => {
+                // An accurate core waiting at `t_end` has nothing left to do before it.
+                Some((t, class, i)) if t <= t_end && !(class == 3 && t >= t_end) => {
                     self.advance(t);
                     match class {
                         0 => self.apply_stimulus(),
-                        1 => self.service(i),
+                        1 | 3 => self.service(i),
                         _ => {
                             self.scripts[i].timer = None;
                             self.run_hook(i, Hook::Timer);
@@ -1331,18 +1380,64 @@ impl Simulator {
                 value
             }
         };
-        if let (Some(v), Some(fw)) = (answer, self.boards[i].fw.as_mut()) {
-            fw.respond(v);
+        match (answer, self.boards[i].fw.as_mut()) {
+            (Some(v), Some(Mcu::Fast(fw))) => fw.respond(v),
+            (Some(v), Some(Mcu::Avr(avr))) => avr.respond(v),
+            _ => {}
         }
+    }
+
+    /// Times board `i`'s accurate core must not run past: the other boards' next events, and
+    /// one quantum past where other accurate cores have got to.
+    fn other_boards_horizon(&self, i: usize) -> Vec<SimTime> {
+        (self.boards.iter().enumerate())
+            .filter(|&(j, _)| j != i)
+            .filter_map(|(_, b)| match (&b.next, &b.fw) {
+                (Some(Step::Request(t, _)), _) => Some(*t),
+                (Some(Step::Wait(t)), Some(Mcu::Avr(_))) => Some(t + QUANTUM),
+                (None, Some(Mcu::Avr(avr))) => Some(avr.time() + QUANTUM),
+                (Some(Step::Wait(t)), _) => Some(*t),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Gives board `i`'s accurate core its pin levels and received bytes, then runs it.
+    fn run_avr(&mut self, i: usize, limit: SimTime) {
+        self.ensure_solved();
+        let v = &self.solved.as_ref().expect("solved").on.v;
+        let b = &self.boards[i];
+        let mut levels = 0u32;
+        for (p, &node) in b.nodes.iter().enumerate().take(mcu_accurate::PINS) {
+            let (volts, was) = (v[node], b.levels >> p & 1);
+            let high = if volts >= b.model.vih {
+                1
+            } else if volts <= b.model.vil {
+                0
+            } else {
+                was // Schmitt-trigger input: no change between the thresholds
+            };
+            levels |= high << p;
+        }
+        let b = &mut self.boards[i];
+        b.levels = levels;
+        let Some(Mcu::Avr(avr)) = b.fw.as_mut() else {
+            return;
+        };
+        avr.set_inputs(levels);
+        for u in &mut b.uarts {
+            for (at, byte) in u.inbox.drain(..) {
+                avr.rx(u.port, at, byte);
+            }
+        }
+        b.next = Some(avr.run(limit));
     }
 
     /// Copies host data into board `b`'s firmware memory (radio frames, MAC).
     fn write_firmware(&mut self, b: usize, ptr: u32, bytes: &[u8]) {
         let id = self.project.parts[self.boards[b].part].id.clone();
-        if let Some(Err(e)) = self.boards[b]
-            .fw
-            .as_mut()
-            .map(|fw| fw.write_memory(ptr, bytes))
+        if let Some(Mcu::Fast(fw)) = self.boards[b].fw.as_mut()
+            && let Err(e) = fw.write_memory(ptr, bytes)
         {
             self.diag(
                 "FIRMWARE_HALTED",

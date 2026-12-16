@@ -109,7 +109,11 @@ fn run_cmd(args: &[String]) -> Result<(), String> {
     for part in &project.parts {
         let fw_dir = dir.join("firmware").join(&part.id);
         let (sketch, script) = (fw_dir.join("sketch.ino"), fw_dir.join("main.py"));
-        if script.exists() {
+        let hex = fw_dir.join("firmware.hex");
+        if hex.exists() {
+            // Accurate mode: prebuilt Intel HEX (scripts/build-avr.sh), run instruction by instruction.
+            firmware.insert(part.id.clone(), read(&hex)?.into_bytes().into());
+        } else if script.exists() {
             let fw = Firmware {
                 wasm: lt_cli::micropython(&tc)?,
                 script: Some(read(&script)?),

@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "name": "uno-accurate",
+  "parts": [
+    { "id": "uno", "kind": "uno", "x": 0.0, "y": 0.0 },
+    { "id": "pot", "kind": "pot", "params": { "pos": 0.25 }, "x": 400.0, "y": 150.0 },
+    { "id": "btn", "kind": "button", "x": 380.0, "y": 40.0 },
+    { "id": "r1", "kind": "resistor", "params": { "ohms": 220.0 }, "x": 500.0, "y": 40.0 },
+    { "id": "led1", "kind": "led", "x": 600.0, "y": 20.0 }
+  ],
+  "wires": [
+    { "id": "w1", "a": "uno.D2", "b": "btn.1" },
+    { "id": "w2", "a": "btn.2", "b": "uno.GND" },
+    { "id": "w3", "a": "uno.D9", "b": "r1.1" },
+    { "id": "w4", "a": "r1.2", "b": "led1.A" },
+    { "id": "w5", "a": "led1.K", "b": "uno.GND" },
+    { "id": "w6", "a": "pot.1", "b": "uno.GND" },
+    { "id": "w7", "a": "pot.2", "b": "uno.5V" },
+    { "id": "w8", "a": "pot.W", "b": "uno.A0" }
+  ]
+}
