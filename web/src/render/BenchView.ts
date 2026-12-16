@@ -48,7 +48,7 @@ export class BenchView {
         'box' in s
           ? new THREE.BoxGeometry(...s.box)
           : 'cylinder' in s
-            ? new THREE.CylinderGeometry(s.cylinder.radius, s.cylinder.radius, s.cylinder.height, 32)
+            ? cylinder(s.cylinder.radius, s.cylinder.height, s.cylinder.axis ?? 'y')
             : new THREE.SphereGeometry(s.ball.radius, 24, 16);
       const mat = new THREE.MeshStandardMaterial({ color: b.fixed ? 0x6b7280 : COLORS[i % COLORS.length], roughness: 0.6 });
       const mesh = new THREE.Mesh(geo, mat);
@@ -56,6 +56,16 @@ export class BenchView {
       this.scene.add(mesh);
       this.bodies.set(b.id, mesh);
     });
+    // Frame the start poses, looking from the same side as before.
+    const box = new THREE.Box3();
+    this.bodies.forEach((m) => box.expandByObject(m));
+    if (!box.isEmpty()) {
+      const c = box.getCenter(new THREE.Vector3());
+      const r = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 0.1);
+      this.controls.target.copy(c);
+      this.camera.position.copy(c).add(new THREE.Vector3(0.16, 0.13, 0.38).setLength(r * 3.5));
+      this.controls.update();
+    }
     this.invalidate();
   }
 
@@ -89,4 +99,12 @@ export class BenchView {
     this.setMech(undefined);
     this.renderer.dispose();
   }
+}
+
+/** A cylinder along `axis` (three.js builds them along y). */
+function cylinder(radius: number, height: number, axis: 'x' | 'y' | 'z') {
+  const g = new THREE.CylinderGeometry(radius, radius, height, 32);
+  if (axis === 'x') g.rotateZ(Math.PI / 2);
+  if (axis === 'z') g.rotateX(Math.PI / 2);
+  return g;
 }

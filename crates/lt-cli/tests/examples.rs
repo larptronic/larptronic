@@ -1168,3 +1168,48 @@ fn servo_arm_follows_the_pots_in_both_modes() {
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("`pot2` is not a servo"));
 }
+
+#[test]
+fn robot_car_drives_and_spins_in_both_modes() {
+    let fast = run("robot-car", "1s");
+    // The start draws both motors' stall current at once (~1.3 A, an inrush the pack's
+    // continuous rating flags); nothing else.
+    assert_eq!(codes(&fast), ["BATTERY_OVERCURRENT"]);
+    let dir = variant("robot-car", "accurate", |d| {
+        edit_file(
+            &d.join("project.json"),
+            "\"kind\": \"uno\",",
+            "\"kind\": \"uno\", \"params\": { \"accurate\": 1 },",
+        );
+    });
+    let accurate = run_dir(&dir, "1s");
+    for r in [&fast, &accurate] {
+        // TT motors on ~5 V: ~139 rpm, so 33 mm wheels roll at ~0.48 m/s, straight along +x.
+        for m in ["ml", "mr"] {
+            let rpm = r["actuators"][m]["rpm"].as_f64().unwrap();
+            assert!((rpm - 139.0).abs() < 10.0, "{m}: {rpm} rpm");
+        }
+        let p = &r["mech"]["bodies"]["chassis"]["pos"];
+        let (x, z) = (p[0].as_f64().unwrap(), p[2].as_f64().unwrap());
+        assert!((x - 0.45).abs() < 0.03 && z.abs() < 5e-3, "{p}");
+    }
+    // Then half a second of spinning in place turns it by more than 90°.
+    let spun = run("robot-car", "1500ms");
+    let q = &spun["mech"]["bodies"]["chassis"]["quat"];
+    let yaw = 2.0 * q[1].as_f64().unwrap().abs().asin().to_degrees();
+    assert!(yaw > 90.0, "{yaw}° from {q}");
+    // A wheel joint bound to a part that is not a DC motor is refused.
+    let dir = variant("robot-car", "badmotor", |d| {
+        edit_file(
+            &d.join("project.json"),
+            "\"motor\": \"ml\"",
+            "\"motor\": \"drv\"",
+        );
+    });
+    let out = Command::new(env!("CARGO_BIN_EXE_lt"))
+        .args(["run", dir.to_str().unwrap(), "--for", "0.1s"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("`drv` is not a DC motor"));
+}

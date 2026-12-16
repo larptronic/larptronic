@@ -362,3 +362,11 @@ test('3D bench: two servos move a two-joint arm', async ({ page }) => {
   await page.getByRole('button', { name: 'Circuit' }).click();
   await expect(page.getByTestId('bench')).toHaveCount(0);
 });
+
+test('3D bench: an L298N drives a two-wheel car', async ({ page }) => {
+  await open(page, 'robot-car');
+  await page.getByRole('button', { name: '3D bench' }).click();
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByTestId('serial')).toContainText('stop');
+  await expect(page.getByTestId('bench-joints')).toContainText('left');
+});

@@ -309,7 +309,18 @@ struct MechSim {
     load: Vec<u8>,
     /// Per servo: milliseconds it has pushed at full torque after its own slew ended.
     held_ms: Vec<u32>,
+    /// Per joint: the DC motor part turning it, if any.
+    motors: Vec<Option<usize>>,
+    /// Per joint: its motor's back-EMF in `EMF_STEP`s (0 without a motor).
+    emf: Vec<i32>,
 }
+
+/// What a solved circuit depends on besides the project: pin drives, servo loads, back-EMFs.
+type StateKey = (Vec<Drive>, Vec<u8>, Vec<i32>);
+
+/// Back-EMF resolution seen by the circuit (V); the bench computes the exact current itself.
+/// shortcut: each step re-solves the circuit while a wheel speeds up; coarser if that is slow.
+const EMF_STEP: f64 = 0.05;
 
 /// Servo load resolution: each step re-solves the circuit once (cached by state).
 /// shortcut: 1/8 of the stall current per step (~80 mA for an SG90); finer if a rail check needs it.
@@ -411,7 +422,7 @@ pub struct Simulator {
     serial: BTreeMap<String, Vec<u8>>,
     solved: Option<Solved>,
     /// Solved circuits by pin-drive state: firmware toggling pins revisits a few states.
-    cache: BTreeMap<(Vec<Drive>, Vec<u8>), Solved>,
+    cache: BTreeMap<StateKey, Solved>,
     /// Battery part index → (charge in A·s, energy in J) drawn so far.
     drawn: BTreeMap<usize, (f64, f64)>,
     diagnostics: Vec<Diagnostic>,
@@ -609,7 +620,27 @@ impl Simulator {
                             .ok_or_else(|| format!("mech joint `{}`: `{id}` is not a servo", j.id)),
                     })
                     .collect::<Result<_, String>>()?;
+                let motors = (m.joints.iter())
+                    .map(|j| match (&j.motor, &j.servo) {
+                        (None, _) => Ok(None),
+                        (Some(_), Some(_)) => Err(format!(
+                            "mech joint `{}`: driven by a servo or a motor, not both",
+                            j.id
+                        )),
+                        (Some(id), None) => (0..project.parts.len())
+                            .find(|&i| {
+                                project.parts[i].id == *id
+                                    && parts::model(&project.parts[i].kind) == "dc_motor"
+                            })
+                            .map(Some)
+                            .ok_or_else(|| {
+                                format!("mech joint `{}`: `{id}` is not a DC motor", j.id)
+                            }),
+                    })
+                    .collect::<Result<Vec<_>, String>>()?;
                 Some(MechSim {
+                    emf: vec![0; motors.len()],
+                    motors,
                     world,
                     drives,
                     next: 0,
@@ -934,6 +965,19 @@ impl Simulator {
                 );
             }
         }
+        if let Some(m) = &self.mech {
+            for (j, p) in m.motors.iter().enumerate() {
+                if let Some(p) = *p {
+                    let rpm = f64::from(m.world.speed(j)) * 60.0 / core::f64::consts::TAU;
+                    out.insert(
+                        id(p),
+                        Actuator::Motor {
+                            rpm: round_to(rpm, 0),
+                        },
+                    );
+                }
+            }
+        }
         for st in &self.steppers {
             let part = self.bridges[st.k];
             let deg = st.half_steps as f64 * 180.0 / self.param(part, "steps_per_rev").max(1.0);
@@ -1035,8 +1079,29 @@ impl Simulator {
                 (torque, self.param(sv.part, "deg_per_s"))
             })
             .collect();
+        // Each wheel's torque from its terminal voltage (PWM-averaged) and its speed now.
+        let m = self.mech.as_ref().expect("mech");
+        let wheels: Vec<(usize, f64, f64)> = (m.motors.iter().enumerate())
+            .filter_map(|(j, p)| {
+                let p = (*p)?;
+                let Some((Element::Source { pos, neg, .. }, _)) =
+                    self.elements_of(p).into_iter().next()
+                else {
+                    return None;
+                };
+                let v = self.avg(|s| s.v[pos] - s.v[neg]);
+                let (r, k) = (self.param(p, "r").max(1e-3), self.param(p, "k"));
+                let gear = self.param(p, "gear").max(1e-6);
+                let w = gear * f64::from(m.world.speed(j));
+                let i = (v - k * w) / r;
+                Some((j, gear * (k * i - self.param(p, "friction") * w), k * gear))
+            })
+            .collect();
         let (m, trace) = (self.mech.as_mut().expect("mech"), &mut self.trace);
         let now = m.next;
+        for &(j, tau, _) in &wheels {
+            m.world.drive_torque(j, tau as f32);
+        }
         for (j, d) in m.drives.iter().enumerate() {
             if let Some((k, zero)) = *d {
                 let a = self.servos[k].motion.angle(now, servos[k].1);
@@ -1098,9 +1163,15 @@ impl Simulator {
                 ),
             );
         }
-        if self.mech.as_ref().is_some_and(|m| m.load != load) {
+        let m = self.mech.as_ref().expect("mech");
+        let mut emf = m.emf.clone();
+        for &(j, _, ke) in &wheels {
+            emf[j] = (ke * f64::from(m.world.speed(j)) / EMF_STEP).round() as i32;
+        }
+        if m.load != load || m.emf != emf {
             self.stash_solved();
-            self.mech.as_mut().expect("mech").load = load;
+            let m = self.mech.as_mut().expect("mech");
+            (m.load, m.emf) = (load, emf);
             self.solved = self.cache.remove(&self.drive_key());
         }
     }
@@ -2315,14 +2386,14 @@ impl Simulator {
         }
     }
 
-    fn drive_key(&self) -> (Vec<Drive>, Vec<u8>) {
+    fn drive_key(&self) -> StateKey {
         let drives = (self.boards.iter())
             .flat_map(|b| b.drives.iter().copied())
             .collect();
-        (
-            drives,
-            self.mech.as_ref().map_or(vec![], |m| m.load.clone()),
-        )
+        match &self.mech {
+            Some(m) => (drives, m.load.clone(), m.emf.clone()),
+            None => (drives, vec![], vec![]),
+        }
     }
 
     fn pin_name(&self, board: usize, pin: usize) -> String {
@@ -2538,14 +2609,29 @@ impl Simulator {
                     push(&mut c, el, idx, Role::Body);
                 }
                 "dc_motor" => {
-                    let el = Element::Motor {
-                        a: node(id, "1"),
-                        b: node(id, "2"),
-                        r: self.param(idx, "r").max(1e-3),
-                        k: self.param(idx, "k").max(1e-9),
-                        friction: self.param(idx, "friction").max(0.0),
-                        tau: self.param(idx, "load_nm").max(0.0)
-                            / self.param(idx, "gear").max(1e-6),
+                    let r = self.param(idx, "r").max(1e-3);
+                    let bench = (self.mech.as_ref()).and_then(|m| {
+                        let j = m.motors.iter().position(|&p| p == Some(idx))?;
+                        Some(m.emf[j])
+                    });
+                    // On the bench the shaft turns at the joint's speed: its back-EMF in series
+                    // with the armature (the current 1 → 2 is minus the source's).
+                    let el = match bench {
+                        Some(q) => Element::Source {
+                            pos: node(id, "1"),
+                            neg: node(id, "2"),
+                            v: f64::from(q) * EMF_STEP,
+                            r,
+                        },
+                        None => Element::Motor {
+                            a: node(id, "1"),
+                            b: node(id, "2"),
+                            r,
+                            k: self.param(idx, "k").max(1e-9),
+                            friction: self.param(idx, "friction").max(0.0),
+                            tau: self.param(idx, "load_nm").max(0.0)
+                                / self.param(idx, "gear").max(1e-6),
+                        },
                     };
                     push(&mut c, el, idx, Role::Body);
                 }
