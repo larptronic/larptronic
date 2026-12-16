@@ -41,10 +41,18 @@ pub fn load_project(dir: &Path) -> Result<(Project, BTreeMap<String, Firmware>),
             let accurate = project.param(part, "accurate") >= 0.5;
             let ext = if accurate { "hex" } else { "wasm" };
             let out = dir.join(".build").join(format!("{}.{ext}", part.id));
+            let board = project.def(&part.kind).and_then(|d| d.board.as_ref());
+            if accurate && board.is_some_and(|b| b.mcu != "ATmega328P") {
+                // Checked before building: the 328P core would fail on the board's own pins first.
+                return Err(format!(
+                    "{}: accurate mode supports ATmega328P boards only",
+                    part.id
+                ));
+            }
             if accurate {
                 build_avr_sketch(&tc, &sketch, &out)?;
             } else {
-                build_sketch(&tc, &sketch, &out)?;
+                build_sketch(&tc, &sketch, &out, board.map_or(&[], |b| &b.defines))?;
             }
             let fw = std::fs::read(&out).map_err(|e| e.to_string())?;
             firmware.insert(part.id.clone(), fw.into());
@@ -68,8 +76,8 @@ pub fn micropython(tc: &Path) -> Result<Vec<u8>, String> {
 }
 
 /// Compiles `src` (an .ino/.cpp sketch) against the HAL in `toolchain` into fast-mode wasm at `out`.
-/// Returns clang's diagnostics on failure.
-pub fn build_sketch(tc: &Path, src: &Path, out: &Path) -> Result<(), String> {
+/// `defines` are the board variant's symbols (`Board::defines`). Returns clang's diagnostics on failure.
+pub fn build_sketch(tc: &Path, src: &Path, out: &Path, defines: &[String]) -> Result<(), String> {
     let flags_path = tc.join("flags.json");
     let flags: Flags = serde_json::from_str(
         &std::fs::read_to_string(&flags_path)
@@ -109,6 +117,7 @@ pub fn build_sketch(tc: &Path, src: &Path, out: &Path) -> Result<(), String> {
         cmd.args(&flags.compile)
             .arg("-I")
             .arg(tc.join("include"))
+            .args(defines.iter().map(|d| format!("-D{d}")))
             .args(["-x", "c++", "-c"])
             .arg(src)
             .arg("-o")

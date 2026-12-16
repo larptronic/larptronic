@@ -61,9 +61,9 @@ export class TauriBackend implements SimBackend {
   setFirmware(board: string, firmware: Firmware) {
     this.fire(invoke('set_firmware', { board, firmware: wire(firmware) }));
   }
-  async compile(source: string, accurate = false) {
+  async compile(source: string, accurate = false, defines: string[] = []) {
     try {
-      return new Uint8Array(await invoke<number[]>('compile', { source, accurate }));
+      return new Uint8Array(await invoke<number[]>('compile', { source, accurate, defines }));
     } catch (e) {
       throw new Error(String(e));
     }

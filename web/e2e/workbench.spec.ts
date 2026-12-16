@@ -56,16 +56,19 @@ test('edits go through commands and undo restores the circuit', async ({ page })
 
 test('a sketch edited in the browser is compiled in-browser and runs', async ({ page }) => {
   test.setTimeout(180_000);
-  await open(page, 'blink');
+  // A Mega sketch: Serial1 and A8 exist only with the board's defines.
+  await open(page, 'nano-mega-uart');
   await page.getByRole('button', { name: 'Sketch', exact: true }).click();
+  await page.getByLabel('Sketch board').selectOption('mega');
   const editor = page.getByLabel('Sketch source');
-  await editor.fill((await editor.inputValue()).replace('blink start', 'hello from the browser compiler'));
+  await editor.fill((await editor.inputValue()).replace('"nano "', '"hello from the browser compiler "'));
   await page.getByRole('button', { name: 'Build & run' }).click();
   // On success the UI switches back to the serial monitor.
   await expect(page.getByTestId('serial')).toBeVisible({ timeout: 150_000 });
   await expect(page.getByRole('alert')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Run' }).click();
-  await expect(page.getByTestId('serial')).toContainText('hello from the browser compiler');
+  await page.getByRole('button', { name: 'Run', exact: true }).click();
+  await page.getByLabel('Serial monitor board').selectOption('mega');
+  await expect(page.getByTestId('serial')).toContainText('hello from the browser compiler 256 A8 511');
 });
 
 test('compile errors are shown to the user', async ({ page }) => {
@@ -145,6 +148,12 @@ test('analysis shows supplies and the operating point, and probes are undoable',
   expect((await download).suggestedFilename()).toBe('night-light-operating-point.csv');
   await page.getByTitle('Undo (Ctrl+Z)').click();
   await expect(panel.getByRole('row', { name: /^v1 / })).toHaveCount(0);
+  // Junction temperatures follow the project's ambient.
+  await panel.getByLabel('Ambient °C').fill('100');
+  await panel.getByLabel('Ambient °C').blur();
+  await expect(panel.getByRole('row', { name: /^q1 / }).getByRole('cell').last()).toHaveText('100');
+  await page.getByTitle('Undo (Ctrl+Z)').click();
+  await expect(panel.getByRole('row', { name: /^q1 / }).getByRole('cell').last()).toHaveText('25');
 });
 
 test('clicking a switch on the canvas while running toggles it', async ({ page }) => {

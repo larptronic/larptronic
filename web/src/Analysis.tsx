@@ -15,6 +15,7 @@ export function Analysis({ project, report, exec }: { project: Project; report: 
   if (!report?.op) return <p className="muted">Run or edit the circuit to see its operating point.</p>;
   const probes = project.probes ?? [];
   const probed = new Set(probes.map((p) => p.a));
+  const ambient = project.ambient_c ?? 25;
   const addProbe = (a: string) => {
     let n = 1;
     while (probes.some((p) => p.id === `v${n}`)) n++;
@@ -74,6 +75,16 @@ export function Analysis({ project, report, exec }: { project: Project; report: 
           ))}
         </tbody>
       </table>
+      <label className="field">
+        Ambient °C
+        <input
+          type="number"
+          step="any"
+          defaultValue={ambient}
+          key={ambient}
+          onBlur={(e) => +e.target.value !== ambient && exec({ cmd: 'setAmbient', value: +e.target.value })}
+        />
+      </label>
       <table>
         <thead><tr><th>Part</th><th>mA</th><th>mW</th><th>Tj °C</th></tr></thead>
         <tbody>

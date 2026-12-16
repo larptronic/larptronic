@@ -4,19 +4,19 @@ import flags from '../../../toolchain/flags.json';
 import arduinoH from '../../../toolchain/include/Arduino.h?raw';
 import runtimeCpp from '../../../toolchain/runtime/arduino.cpp?raw';
 
-export type ToToolchain = { id: number; source: string };
+export type ToToolchain = { id: number; source: string; defines: string[] };
 export type FromToolchain =
   | { id: number; wasm: Uint8Array }
   | { id: number; error: string }
   | { progress: number };
 
 onmessage = async (ev: MessageEvent<ToToolchain>) => {
-  const { id, source } = ev.data;
+  const { id, source, defines } = ev.data;
   let stderr = '';
   try {
     const { commands } = await import('@yowasp/clang');
     const files = { 'sketch.ino': source, include: { 'Arduino.h': arduinoH }, runtime: { 'arduino.cpp': runtimeCpp } };
-    const args = [...flags.compile, '-Iinclude', '-x', 'c++', 'sketch.ino', '-x', 'none', 'runtime/arduino.cpp', ...flags.link, '-o', 'sketch.wasm'];
+    const args = [...flags.compile, '-Iinclude', ...defines.map((d) => `-D${d}`), '-x', 'c++', 'sketch.ino', '-x', 'none', 'runtime/arduino.cpp', ...flags.link, '-o', 'sketch.wasm'];
     const out = await commands['clang++'](args, files, {
       stderr: (bytes: Uint8Array | null) => bytes && (stderr += new TextDecoder().decode(bytes)),
       fetchProgress: ({ totalLength, doneLength }: { totalLength: number; doneLength: number }) => postMessage({ progress: totalLength ? doneLength / totalLength : 0 } satisfies FromToolchain),

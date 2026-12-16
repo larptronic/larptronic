@@ -704,6 +704,10 @@ impl Simulator {
         out
     }
 
+    fn ambient(&self) -> f64 {
+        self.project.ambient_c.unwrap_or(AMBIENT_C)
+    }
+
     fn operating_point(&mut self) -> OpPoint {
         self.ensure_solved();
         let mut by_node: BTreeMap<Node, Vec<String>> = BTreeMap::new();
@@ -729,7 +733,7 @@ impl Simulator {
             let p: f64 = els.iter().map(|(e, _)| self.avg(|s| s.power(e))).sum();
             let tj = parts::def(&part.kind)
                 .and_then(|d| d.thermal.as_ref())
-                .map(|t| round_to(AMBIENT_C + p * t.rth_ja, 1));
+                .map(|t| round_to(self.ambient() + p * t.rth_ja, 1));
             parts_op.push(PartOp {
                 id: part.id.clone(),
                 i_ma: round_to(i.abs() * 1e3, 3),
@@ -1822,6 +1826,8 @@ impl Simulator {
     fn check(&mut self, c: &Circuit, tags: &[Tagged], s: &Solution) {
         // Dissipation summed per part: some parts are built from several elements.
         let mut power: BTreeMap<usize, f64> = BTreeMap::new();
+        // GPIO current per board through its VCC (sourced) and GND (sunk) pins.
+        let mut mcu = vec![(0.0, 0.0); self.boards.len()];
         for (e, tag) in c.elements.iter().zip(tags) {
             let part = &self.project.parts[tag.part];
             let i = s.current(e);
@@ -1939,6 +1945,8 @@ impl Simulator {
                 (Role::Pin(b, pin), _) => {
                     let name = self.pin_name(b, pin);
                     let model = self.boards[b].model;
+                    mcu[b].0 += i.max(0.0);
+                    mcu[b].1 += (-i).max(0.0);
                     if i.abs() > model.i_pin_max {
                         self.diag(
                             "PIN_OVERCURRENT",
@@ -1990,6 +1998,25 @@ impl Simulator {
                 _ => {}
             }
         }
+        for (b, (src, sink)) in mcu.into_iter().enumerate() {
+            let Some(max) = self.boards[b].model.i_vcc_max else {
+                continue;
+            };
+            if src.max(sink) > max {
+                let id = self.project.parts[self.boards[b].part].id.clone();
+                let what = if src > sink { "sources" } else { "sinks" };
+                self.diag(
+                    "MCU_OVERCURRENT",
+                    Severity::Error,
+                    &id,
+                    format!(
+                        "GPIO pins together {what} {:.0} mA, MCU max {:.0} mA",
+                        src.max(sink) * 1e3,
+                        max * 1e3
+                    ),
+                );
+            }
+        }
         for (idx, p) in power {
             let part = self.project.parts[idx].clone();
             let has_rating =
@@ -2004,14 +2031,15 @@ impl Simulator {
                 );
             }
             if let Some(t) = parts::def(&part.kind).and_then(|d| d.thermal.as_ref()) {
-                let tj = AMBIENT_C + p * t.rth_ja;
+                let ta = self.ambient();
+                let tj = ta + p * t.rth_ja;
                 if tj > 0.8 * t.tj_max {
                     self.diag(
                         "TEMPERATURE_HIGH",
                         Severity::Warning,
                         &part.id,
                         format!(
-                            "junction at {tj:.0} °C, max {:.0} °C (25 °C ambient, free air)",
+                            "junction at {tj:.0} °C, max {:.0} °C ({ta:.0} °C ambient, free air)",
                             t.tj_max
                         ),
                     );
@@ -2090,7 +2118,7 @@ fn check_target(project: &Project, part: &str, action: &Action) -> Result<(), St
 /// Below 1 µA the average is solver leakage (GMIN), not a load: no life estimate.
 const MIN_LIFE_MA: f64 = 1e-3;
 
-/// shortcut: fixed ambient; becomes a project setting with the thermal panel.
+/// Ambient temperature when the project sets none (°C).
 const AMBIENT_C: f64 = 25.0;
 
 /// `x` rounded to `decimals` places (dividing by an exact power of ten keeps 3.3 as 3.3).
@@ -2528,6 +2556,73 @@ mod tests {
         let mut sim = bench(&[("bat", "core/battery-aa")], &[]);
         sim.run_until(1000 * PS_PER_MS);
         assert_eq!(supply(&mut sim, "bat").life_h, None);
+    }
+
+    #[test]
+    fn gpio_currents_add_up_against_the_mcu_limit() {
+        // 5 V through 25 Ω + 220 Ω: ~20 mA per pin; twelve pins exceed the 200 mA VCC pin.
+        for (n, over) in [(6, false), (12, true)] {
+            let ids: Vec<String> = (0..n).map(|k| format!("r{k}")).collect();
+            let pins: Vec<String> = (0..n).map(|k| format!("uno.D{}", k + 2)).collect();
+            let ends: Vec<String> = ids.iter().map(|r| format!("{r}.1")).collect();
+            let gnds: Vec<String> = ids.iter().map(|r| format!("{r}.2")).collect();
+            let parts: Vec<(&str, &str)> = std::iter::once(("uno", "uno"))
+                .chain(ids.iter().map(|r| (r.as_str(), "resistor")))
+                .collect();
+            let wires: Vec<(&str, &str)> = (0..n)
+                .flat_map(|k| {
+                    [
+                        (pins[k].as_str(), ends[k].as_str()),
+                        (gnds[k].as_str(), "uno.GND"),
+                    ]
+                })
+                .collect();
+            let mut sim = bench(&parts, &wires);
+            for k in 0..n {
+                sim.set_drive(0, k as u8 + 2, Drive::Out(true));
+            }
+            let c = codes(&mut sim);
+            assert_eq!(
+                c.contains(&"MCU_OVERCURRENT".to_string()),
+                over,
+                "{n}: {c:?}"
+            );
+            assert!(!c.contains(&"PIN_OVERCURRENT".to_string()), "{c:?}");
+        }
+    }
+
+    #[test]
+    fn junction_temperature_follows_the_project_ambient() {
+        let tj = |ambient: Option<f64>| {
+            let mut p = bench(
+                &[
+                    ("uno", "uno"),
+                    ("r", "resistor"),
+                    ("d", "core/diode-1n5819"),
+                ],
+                &[("uno.5V", "r.1"), ("r.2", "d.A"), ("d.K", "uno.GND")],
+            )
+            .project;
+            p.ambient_c = ambient;
+            let mut sim = Simulator::new(p, &BTreeMap::new(), vec![]).unwrap();
+            let r = sim.report();
+            let tj =
+                r.op.parts
+                    .iter()
+                    .find(|p| p.id == "d")
+                    .unwrap()
+                    .tj_c
+                    .unwrap();
+            let hot = r.diagnostics.iter().find(|d| d.code == "TEMPERATURE_HIGH");
+            (tj, hot.map(|d| d.message.clone()))
+        };
+        let (cool, none) = tj(None);
+        let (hot, warn) = tj(Some(105.0));
+        assert!(
+            (hot - cool - 80.0).abs() < 0.11 && none.is_none(),
+            "{cool} {hot}"
+        );
+        assert!(warn.unwrap().contains("105 °C ambient"));
     }
 
     #[test]

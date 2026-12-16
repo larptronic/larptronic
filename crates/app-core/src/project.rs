@@ -20,6 +20,9 @@ pub struct Project {
     /// The project's own components (`user/<name>`, Rhai behavior), so the file is self-contained.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub components: Vec<PartDef>,
+    /// Ambient temperature for the thermal rules (°C); 25 °C when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ambient_c: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -89,6 +92,10 @@ pub enum Command {
     RemoveComponent {
         kind: String,
     },
+    /// Ambient temperature (°C); `None` restores the 25 °C default.
+    SetAmbient {
+        value: Option<f64>,
+    },
     Batch {
         cmds: Vec<Command>,
     },
@@ -103,6 +110,7 @@ impl Project {
             wires: vec![],
             probes: vec![],
             components: vec![],
+            ambient_c: None,
         }
     }
 
@@ -180,6 +188,9 @@ impl Project {
                 probe: probe.clone(),
             })?;
         }
+        scratch.apply(Command::SetAmbient {
+            value: self.ambient_c,
+        })?;
         Ok(())
     }
 
@@ -365,6 +376,14 @@ impl Project {
                     .ok_or_else(|| format!("unknown component `{kind}`"))?;
                 Command::DefineComponent {
                     def: Box::new(self.components.remove(idx)),
+                }
+            }
+            Command::SetAmbient { value } => {
+                if value.is_some_and(|v| !(-55.0..=150.0).contains(&v)) {
+                    return Err("ambient temperature must be within -55..150 °C".into());
+                }
+                Command::SetAmbient {
+                    value: std::mem::replace(&mut self.ambient_c, value),
                 }
             }
             Command::Batch { cmds } => {
@@ -554,19 +573,26 @@ mod tests {
             },
         })
         .unwrap();
+        assert!(
+            d.execute(Command::SetAmbient { value: Some(300.0) })
+                .is_err()
+        );
+        d.execute(Command::SetAmbient { value: Some(40.0) })
+            .unwrap();
         let full = d.project.clone();
         d.execute(Command::RemovePart { id: "r1".into() }).unwrap();
         assert!(d.project.wires.is_empty() && d.project.probes.is_empty());
         assert!(d.undo());
         assert_eq!(d.project, full);
-        for _ in 0..5 {
+        for _ in 0..6 {
             assert!(d.undo());
         }
         assert!(!d.undo());
         assert_eq!(d.project, Project::new("t"));
-        for _ in 0..6 {
+        for _ in 0..7 {
             assert!(d.redo());
         }
+        assert_eq!(d.project.ambient_c, Some(40.0));
         assert!(d.project.wires.is_empty() && d.project.parts.len() == 1);
         assert!(d.project.probes.is_empty());
     }

@@ -30,6 +30,8 @@ void loop(void);
 #define A3 17
 #define A4 18
 #define A5 19
+#define A6 20 // Nano: ADC6/ADC7, analog input only
+#define A7 21
 #define DEC 10
 #define HEX 16
 #define BIN 2

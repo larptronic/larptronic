@@ -324,7 +324,7 @@ export function App() {
     if (!backend.compile) return;
     setBuilding(true);
     try {
-      const wasm = await backend.compile(sketch, accurateParam(board));
+      const wasm = await backend.compile(sketch, accurateParam(board), partDef(board.kind)?.board?.defines);
       setFirmwareBytes({ ...firmwareRef.current, [board.id]: wasm });
       backend.setFirmware(board.id, { wasm });
       setError('');
