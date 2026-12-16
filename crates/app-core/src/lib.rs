@@ -4,6 +4,8 @@
 pub mod parts;
 pub mod project;
 pub mod sim;
+pub mod timeline;
 
 pub use project::{Command, Document, Part, Project, Wire};
 pub use sim::{Diagnostic, Firmware, RunReport, Severity, Simulator, Stimulus};
+pub use timeline::Timeline;

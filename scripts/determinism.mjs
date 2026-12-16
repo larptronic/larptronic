@@ -26,7 +26,10 @@ for (const name of readdirSync('examples')) {
     else if (existsSync(wasm)) sim.addFirmware(part.id, readFileSync(wasm));
   }
   const web = JSON.parse(sim.runUntil(DURATION_MS));
-  const same = JSON.stringify(native) === JSON.stringify(web);
+  // §4.7: a rewind replays to the same state.
+  sim.seek(DURATION_MS / 3);
+  const replayed = JSON.parse(sim.runUntil(DURATION_MS));
+  const same = JSON.stringify(native) === JSON.stringify(web) && JSON.stringify(web) === JSON.stringify(replayed);
   console.log(`${same ? 'ok  ' : 'FAIL'} ${name} ${native.trace_hash} ${web.trace_hash}`);
   if (!same) {
     failed++;

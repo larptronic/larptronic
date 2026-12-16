@@ -40,6 +40,7 @@ header button.running { background: #6f5a2f; border-color: #8f7440; }
 footer { display: flex; gap: 6px; align-items: center; }
 footer .state.running { color: #6fd38a; }
 footer .hint { margin-left: auto; font-family: system-ui, sans-serif; }
+footer input[type=range] { width: 220px; }
 .serial-input { display: flex; gap: 6px; margin-top: 6px; }
 .serial-input input { flex: 1; }
 .component-editor { display: flex; flex-direction: column; flex: 1; min-height: 0; }

@@ -5,9 +5,8 @@
 //!   lt pack validate <pack-dir>
 //!   lt pack schema
 
-use app_core::{Firmware, Project, Simulator, Stimulus};
+use app_core::{Stimulus, Timeline};
 use sim_core::PS_PER_MS;
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
@@ -93,7 +92,7 @@ fn read(path: &Path) -> Result<String, String> {
 
 fn run_cmd(args: &[String]) -> Result<(), String> {
     let dir = Path::new(args.first().ok_or("missing project directory")?);
-    let project = Project::from_json(&read(&dir.join("project.json"))?)?;
+    let (project, firmware) = lt_cli::load_project(dir)?;
     let ms = parse_duration_ms(flag(args, "--for").unwrap_or("2s"))?;
     let stim_path = flag(args, "--stim")
         .map(PathBuf::from)
@@ -104,29 +103,7 @@ fn run_cmd(args: &[String]) -> Result<(), String> {
     } else {
         vec![]
     };
-    let tc = lt_cli::dev_toolchain_dir();
-    let mut firmware = BTreeMap::new();
-    for part in &project.parts {
-        let fw_dir = dir.join("firmware").join(&part.id);
-        let (sketch, script) = (fw_dir.join("sketch.ino"), fw_dir.join("main.py"));
-        let hex = fw_dir.join("firmware.hex");
-        if hex.exists() {
-            // Accurate mode: prebuilt Intel HEX (scripts/build-avr.sh), run instruction by instruction.
-            firmware.insert(part.id.clone(), read(&hex)?.into_bytes().into());
-        } else if script.exists() {
-            let fw = Firmware {
-                wasm: lt_cli::micropython(&tc)?,
-                script: Some(read(&script)?),
-            };
-            firmware.insert(part.id.clone(), fw);
-        } else if sketch.exists() {
-            let out = dir.join(".build").join(format!("{}.wasm", part.id));
-            lt_cli::build_sketch(&tc, &sketch, &out)?;
-            let wasm = std::fs::read(&out).map_err(|e| e.to_string())?;
-            firmware.insert(part.id.clone(), wasm.into());
-        }
-    }
-    let mut sim = Simulator::new(project, &firmware, stimuli)?;
+    let mut sim = Timeline::new(project, firmware, stimuli)?;
     let start = Instant::now();
     sim.run_until((ms * PS_PER_MS as f64) as u64);
     let wall = start.elapsed().as_secs_f64();

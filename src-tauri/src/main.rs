@@ -2,7 +2,7 @@
 // Tauri `invoke`s; frames stream over a `Channel` from a Rust thread that paces virtual time.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use app_core::{Command, Document, Firmware, Project, Simulator, sim::Action};
+use app_core::{Command, Document, Firmware, Project, Timeline, sim::Action};
 use sim_core::PS_PER_MS;
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
@@ -17,7 +17,7 @@ const FRAME_MS: f64 = 16.0;
 struct Core {
     doc: Option<Document>,
     firmware: BTreeMap<String, Firmware>,
-    sim: Option<Simulator>,
+    sim: Option<Timeline>,
     t_ms: f64,
     running: bool,
     speed: f64,
@@ -50,7 +50,7 @@ impl Core {
             .filter(|(id, _)| doc.project.part(id).is_some())
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
-        match Simulator::new(doc.project.clone(), &fw, vec![]) {
+        match Timeline::new(doc.project.clone(), fw, vec![]) {
             Ok(sim) => self.sim = Some(sim),
             Err(e) => self.send(&serde_json::json!({ "error": e }).to_string()),
         }
@@ -138,6 +138,22 @@ fn inject(core: tauri::State<Shared>, part: String, action: Action) -> Result<()
         .as_mut()
         .ok_or("no simulation")?
         .inject(&part, action)?;
+    c.frame();
+    Ok(())
+}
+
+/// Goes to `t_ms` of virtual time (back by replaying the input log, §4.7).
+#[tauri::command]
+fn seek(core: tauri::State<Shared>, t_ms: f64) -> Result<(), String> {
+    let mut c = core.lock().unwrap();
+    let t_ms = Some(t_ms)
+        .filter(|t| t.is_finite() && *t >= 0.0)
+        .ok_or("bad time")?;
+    c.sim
+        .as_mut()
+        .ok_or("no simulation")?
+        .seek((t_ms * PS_PER_MS as f64) as u64)?;
+    c.t_ms = t_ms;
     c.frame();
     Ok(())
 }
@@ -249,6 +265,7 @@ fn main() {
             control,
             set_firmware,
             inject,
+            seek,
             compile,
             write_project,
             read_project

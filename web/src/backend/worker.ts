@@ -81,6 +81,11 @@ onmessage = async (ev: MessageEvent<ToWorker>) => {
       case 'firmware':
         firmware[m.board] = m.firmware;
         return reset();
+      case 'seek':
+        if (!sim) return;
+        sim.seek(m.t);
+        t = m.t;
+        return frame();
       case 'inject':
         sim?.inject(m.part, JSON.stringify(m.action));
         return frame();

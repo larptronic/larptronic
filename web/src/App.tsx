@@ -500,7 +500,19 @@ export function App() {
         </aside>
       </main>
       <footer>
-        <span className={running ? 'state running' : 'state'}>{running ? '● running' : '❚❚ paused'}</span> t = {((report?.t_ms ?? 0) / 1000).toFixed(3)} s · {report?.events ?? 0} events · trace {report?.trace_hash ?? '-'}
+        <span className={running ? 'state running' : 'state'}>{running ? '● running' : '❚❚ paused'}</span>
+        <input
+          type="range"
+          aria-label="Timeline"
+          title="Drag back to rewind; a click or serial input after that starts a new future"
+          min={0}
+          max={report?.end_ms ?? 0}
+          step={1}
+          value={report?.t_ms ?? 0}
+          disabled={!report?.end_ms}
+          onChange={(e) => backend?.seek(+e.target.value)}
+        />
+        t = {((report?.t_ms ?? 0) / 1000).toFixed(3)} / {((report?.end_ms ?? 0) / 1000).toFixed(3)} s · {report?.events ?? 0} events · trace {report?.trace_hash ?? '-'}
         <span className="hint">
           Drag a pin onto a pin to wire · drag a part to move it · drag empty space to pan · scroll to zoom · Del removes · {running ? 'click buttons and switches to use them' : 'press Run to start'}
         </span>

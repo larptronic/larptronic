@@ -408,3 +408,36 @@ fn bad_hex_firmware_is_refused() {
         "{err}"
     );
 }
+
+/// §4.7 with fast boards: no keyframes, so a rewind replays the input log from t = 0.
+#[test]
+fn fast_board_rewind_replays_the_input_log() {
+    use app_core::{Timeline, sim::Action};
+    use sim_core::PS_PER_MS;
+    let new = || {
+        let (project, fw) = lt_cli::load_project(&examples().join("button")).unwrap();
+        Timeline::new(project, fw, vec![]).unwrap()
+    };
+    let summary = |tl: &mut Timeline| {
+        let r = tl.sim().report();
+        (r.trace_hash, r.serial)
+    };
+    let mut tl = new();
+    tl.run_until(300 * PS_PER_MS);
+    tl.inject("btn", Action::Press).unwrap();
+    tl.run_until(800 * PS_PER_MS);
+    let reference = summary(&mut tl);
+    assert_eq!(reference.1["uno"], "released\r\npressed\r\n");
+    tl.seek(100 * PS_PER_MS).unwrap();
+    tl.run_until(800 * PS_PER_MS);
+    assert_eq!(summary(&mut tl), reference, "the press is replayed");
+    tl.seek(200 * PS_PER_MS).unwrap();
+    tl.inject("btn", Action::Press).unwrap();
+    tl.seek(300 * PS_PER_MS).unwrap();
+    tl.run_until(800 * PS_PER_MS);
+    assert_ne!(
+        summary(&mut tl),
+        reference,
+        "the press at 300 ms was another future"
+    );
+}

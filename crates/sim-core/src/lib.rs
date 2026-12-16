@@ -119,7 +119,7 @@ impl Request {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum Step {
     /// The sketch needs the outside world at this virtual time.
     Request(SimTime, Request),

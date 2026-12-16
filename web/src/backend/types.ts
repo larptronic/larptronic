@@ -60,6 +60,8 @@ export interface RunReport {
   t_ms: number;
   /** Board id → ESP-NOW MAC (boards with a radio). */
   radios?: Record<string, string>;
+  /** Furthest time reached in this run: the timeline can seek anywhere up to it. */
+  end_ms?: number;
   trace_hash: string;
   events: number;
   serial: Record<string, string>;
