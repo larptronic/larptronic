@@ -484,6 +484,8 @@ fn uno_and_nano_sketches_give_the_same_output_in_both_modes() {
         "interrupts",
         "spi-matrix",
         "spi-adc",
+        "shift-7seg",
+        "relay-pir",
     ] {
         let dir = variant(example, "accurate", |d| {
             let p = d.join("project.json");
@@ -829,4 +831,68 @@ fn fast_board_rewind_replays_the_input_log() {
         reference,
         "the press at 300 ms was another future"
     );
+}
+
+/// HC-SR04 echo timed by pulseIn, digit shifted into a 74HC595 that drives a 7-segment display.
+#[test]
+fn shift_7seg_shows_the_sonar_distance() {
+    let r = run("shift-7seg", "1.6s");
+    assert!(codes(&r).is_empty(), "{:?}", codes(&r));
+    let serial = r["serial"]["uno"].as_str().unwrap();
+    let mut digits: Vec<&str> = serial.lines().collect();
+    digits.dedup();
+    // 42 cm, 75 cm from 600 ms, 8 cm from 1200 ms.
+    assert_eq!(digits, ["digit 4", "digit 7", "digit 0"]);
+    let ma = |seg: &str| r["leds_ma"][format!("disp.{seg}")].as_f64().unwrap();
+    for seg in ["A", "B", "C", "D", "E", "F"] {
+        assert!(ma(seg) > 5.0, "segment {seg}: {} mA", ma(seg));
+    }
+    assert_eq!((ma("G"), ma("DP")), (0.0, 0.0));
+    // Common-anode digit on the same wiring: COM to 5 V, so the low outputs (G, DP) light.
+    let dir = variant("shift-7seg", "ca", |d| {
+        let p = d.join("project.json");
+        edit_file(&p, "core/seg7-056-cc-red", "core/seg7-056-ca-red");
+        edit_file(
+            &p,
+            "\"a\": \"disp.COM\",\n      \"b\": \"uno.GND\"",
+            "\"a\": \"disp.COM\",\n      \"b\": \"uno.5V\"",
+        );
+    });
+    let r = run_dir(&dir, "1.6s");
+    let ma = |seg: &str| r["leds_ma"][format!("disp.{seg}")].as_f64().unwrap();
+    assert!(
+        ma("G") > 5.0 && ma("A") == 0.0,
+        "G {} A {}",
+        ma("G"),
+        ma("A")
+    );
+}
+
+/// PIR → active-low relay module switching a 9 V lamp; RGB status LED; contact current check.
+#[test]
+fn relay_pir_switches_the_lamp() {
+    let r = run("relay-pir", "2s");
+    assert!(codes(&r).is_empty(), "{:?}", codes(&r));
+    assert_eq!(
+        r["serial"]["uno"],
+        "idle: lamp off\r\nmotion: lamp on\r\nidle: lamp off\r\n"
+    );
+    assert_eq!(r["leds_ma"]["lamp"], 0.0);
+    // Motion at 500 ms, held 1 s by the PIR.
+    let on = run("relay-pir", "1s");
+    let lamp = on["leds_ma"]["lamp"].as_f64().unwrap();
+    assert!((15.0..20.0).contains(&lamp), "{lamp} mA");
+    assert!(on["leds_ma"]["rgb.R"].as_f64().unwrap() > 5.0);
+    assert_eq!(on["leds_ma"]["rgb.G"], 0.0);
+    let dir = variant("relay-pir", "short", |d| {
+        let p = d.join("project.json");
+        edit_file(&p, "\"ohms\": 330", "\"ohms\": 10");
+        edit_file(
+            &p,
+            "\"kind\": \"core/relay-module-5v\",",
+            "\"kind\": \"core/relay-module-5v\", \"params\": { \"i_contact_max\": 0.1 },",
+        );
+    });
+    let c = codes(&run_dir(&dir, "1s"));
+    assert!(c.contains(&"CONTACT_OVERCURRENT".to_string()), "{c:?}");
 }

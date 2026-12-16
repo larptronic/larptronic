@@ -247,5 +247,406 @@
       "layout": "led",
       "color": "#f2f2f7"
     }
+  },
+  {
+    "schema": 1,
+    "id": "core/seg7-056-cc-red",
+    "name": "7-segment display 0.56\", common cathode, red",
+    "version": "1.0.0",
+    "category": [
+      "output",
+      "display",
+      "led"
+    ],
+    "pins": [
+      {
+        "id": "A",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "B",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "C",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "D",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "E",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "F",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "G",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "DP",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "COM",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "seg7",
+      "params": {
+        "vf": 2.0,
+        "if_ref": 0.01,
+        "n": 2.0,
+        "rs": 10.0,
+        "if_max": 0.025,
+        "common_anode": 0.0
+      }
+    },
+    "visual": {
+      "layout": "seg7",
+      "color": "#ff3b30"
+    },
+    "mpn": [
+      "5161AS"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/seg7-056-ca-red",
+    "name": "7-segment display 0.56\", common anode, red",
+    "version": "1.0.0",
+    "category": [
+      "output",
+      "display",
+      "led"
+    ],
+    "pins": [
+      {
+        "id": "A",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "B",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "C",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "D",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "E",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "F",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "G",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "DP",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "COM",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "seg7",
+      "params": {
+        "vf": 2.0,
+        "if_ref": 0.01,
+        "n": 2.0,
+        "rs": 10.0,
+        "if_max": 0.025,
+        "common_anode": 1.0
+      }
+    },
+    "visual": {
+      "layout": "seg7",
+      "color": "#ff3b30"
+    },
+    "mpn": [
+      "5161BS"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/led-rgb-5mm-cc",
+    "name": "RGB LED 5 mm, common cathode",
+    "version": "1.0.0",
+    "category": [
+      "output",
+      "led"
+    ],
+    "pins": [
+      {
+        "id": "R",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "G",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "B",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "COM",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "rgb_led",
+      "params": {
+        "vf_r": 2.0,
+        "vf_g": 3.0,
+        "vf_b": 3.1,
+        "if_ref": 0.02,
+        "n": 2.0,
+        "rs": 10.0,
+        "if_max": 0.03,
+        "common_anode": 0.0
+      }
+    },
+    "visual": {
+      "layout": "rgb"
+    }
+  },
+  {
+    "schema": 1,
+    "id": "core/led-rgb-5mm-ca",
+    "name": "RGB LED 5 mm, common anode",
+    "version": "1.0.0",
+    "category": [
+      "output",
+      "led"
+    ],
+    "pins": [
+      {
+        "id": "R",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "G",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "B",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "COM",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "rgb_led",
+      "params": {
+        "vf_r": 2.0,
+        "vf_g": 3.0,
+        "vf_b": 3.1,
+        "if_ref": 0.02,
+        "n": 2.0,
+        "rs": 10.0,
+        "if_max": 0.03,
+        "common_anode": 1.0
+      }
+    },
+    "visual": {
+      "layout": "rgb"
+    }
+  },
+  {
+    "schema": 1,
+    "version": "1.0.0",
+    "id": "core/led-3mm-red",
+    "name": "LED 3 mm, red",
+    "category": [
+      "output",
+      "led"
+    ],
+    "pins": [
+      {
+        "id": "A",
+        "name": "anode",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "K",
+        "name": "cathode",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "led",
+      "params": {
+        "vf": 2.0,
+        "if_ref": 0.02,
+        "n": 2.0,
+        "rs": 5.0,
+        "if_max": 0.02
+      }
+    },
+    "visual": {
+      "layout": "led",
+      "color": "#ff3b30"
+    }
+  },
+  {
+    "schema": 1,
+    "version": "1.0.0",
+    "id": "core/led-3mm-yellow",
+    "name": "LED 3 mm, yellow",
+    "category": [
+      "output",
+      "led"
+    ],
+    "pins": [
+      {
+        "id": "A",
+        "name": "anode",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "K",
+        "name": "cathode",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "led",
+      "params": {
+        "vf": 2.1,
+        "if_ref": 0.02,
+        "n": 2.0,
+        "rs": 5.0,
+        "if_max": 0.02
+      }
+    },
+    "visual": {
+      "layout": "led",
+      "color": "#ffd60a"
+    }
+  },
+  {
+    "schema": 1,
+    "version": "1.0.0",
+    "id": "core/led-3mm-green",
+    "name": "LED 3 mm, green",
+    "category": [
+      "output",
+      "led"
+    ],
+    "pins": [
+      {
+        "id": "A",
+        "name": "anode",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "K",
+        "name": "cathode",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "led",
+      "params": {
+        "vf": 3.0,
+        "if_ref": 0.02,
+        "n": 2.0,
+        "rs": 10.0,
+        "if_max": 0.02
+      }
+    },
+    "visual": {
+      "layout": "led",
+      "color": "#34c759"
+    }
   }
 ]

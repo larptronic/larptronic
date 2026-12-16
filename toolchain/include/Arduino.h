@@ -138,6 +138,36 @@ inline void noInterrupts() { __hal_irq_enable(0); }
 inline unsigned long micros() { return (unsigned long)__hal_micros(); }
 inline unsigned long millis() { return (unsigned long)(__hal_micros() / 1000); }
 
+// shiftOut/shiftIn: bit-banged, clock pulsed high then low per bit (Arduino reference).
+#define LSBFIRST 0
+#define MSBFIRST 1
+inline void shiftOut(uint8_t data, uint8_t clock, uint8_t order, uint8_t value) {
+  for (uint8_t i = 0; i < 8; i++) {
+    digitalWrite(data, (order == LSBFIRST ? value >> i : value >> (7 - i)) & 1);
+    digitalWrite(clock, HIGH);
+    digitalWrite(clock, LOW);
+  }
+}
+inline uint8_t shiftIn(uint8_t data, uint8_t clock, uint8_t order) {
+  uint8_t value = 0;
+  for (uint8_t i = 0; i < 8; i++) {
+    digitalWrite(clock, HIGH);
+    if (digitalRead(data)) value |= order == LSBFIRST ? 1 << i : 1 << (7 - i);
+    digitalWrite(clock, LOW);
+  }
+  return value;
+}
+// pulseIn: length in µs of the next pulse at `state` on `pin` (polled), 0 after `timeout` µs.
+inline unsigned long pulseIn(uint8_t pin, uint8_t state, unsigned long timeout = 1000000UL) {
+  unsigned long start = micros();
+  while (digitalRead(pin) == state) if (micros() - start >= timeout) return 0;
+  while (digitalRead(pin) != state) if (micros() - start >= timeout) return 0;
+  unsigned long t0 = micros();
+  while (digitalRead(pin) == state) if (micros() - start >= timeout) return 0;
+  return micros() - t0;
+}
+inline unsigned long pulseInLong(uint8_t pin, uint8_t state, unsigned long timeout = 1000000UL) { return pulseIn(pin, state, timeout); }
+
 // tone(): one square wave at a time, as on the AVR core.
 inline uint8_t __tone_pin = 0xff;
 inline int64_t __tone_end = 0; // micros() at which a timed tone stops; 0 = until noTone()

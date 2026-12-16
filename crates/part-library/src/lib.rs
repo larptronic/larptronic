@@ -248,6 +248,43 @@ pub const BUILTINS: &[Builtin] = &[
         pins: Some(&["A", "K"]),
         params: &["vf", "if_ref", "n", "rs", "if_max"],
     },
+    // 7-segment display: segments A–G and DP are LEDs to (common cathode) or from (common
+    // anode, `common_anode` = 1) COM.
+    Builtin {
+        id: "seg7",
+        pins: Some(&["A", "B", "C", "D", "E", "F", "G", "DP", "COM"]),
+        params: &["vf", "if_ref", "n", "rs", "if_max", "common_anode"],
+    },
+    // RGB LED: three LEDs (forward voltages `vf_r`, `vf_g`, `vf_b`) sharing COM.
+    Builtin {
+        id: "rgb_led",
+        pins: Some(&["R", "G", "B", "COM"]),
+        params: &[
+            "vf_r",
+            "vf_g",
+            "vf_b",
+            "if_ref",
+            "n",
+            "rs",
+            "if_max",
+            "common_anode",
+        ],
+    },
+    // Relay module (driver + coil + changeover contact): IN switches COM to NO (else NC).
+    // `active_low` = 1: on when IN is `vih` below VCC (input LED to VCC through `r_in`).
+    Builtin {
+        id: "relay",
+        pins: Some(&["VCC", "GND", "IN", "COM", "NO", "NC"]),
+        params: &[
+            "active_low",
+            "vih",
+            "r_in",
+            "r_coil",
+            "r_contact",
+            "i_contact_max",
+            "v_min",
+        ],
+    },
     Builtin {
         id: "button",
         pins: Some(&["1", "2"]),

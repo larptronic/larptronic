@@ -1,0 +1,128 @@
+[
+  {
+    "schema": 1,
+    "id": "core/74hc595",
+    "name": "8-bit shift register (74HC595, DIP-16)",
+    "version": "1.0.0",
+    "category": [
+      "logic",
+      "output"
+    ],
+    "visual": {
+      "layout": "hc595"
+    },
+    "pins": [
+      {
+        "id": "Q1",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "Q2",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "Q3",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "Q4",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "Q5",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "Q6",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "Q7",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "GND",
+        "electrical": {
+          "kind": "ground"
+        }
+      },
+      {
+        "id": "Q7S",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "SRCLR",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "SRCLK",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "RCLK",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "OE",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "SER",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "Q0",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "VCC",
+        "electrical": {
+          "kind": "power"
+        }
+      }
+    ],
+    "model": {
+      "kind": "script",
+      "id": "script",
+      "params": {
+        "v_min": 2.0,
+        "vih": 3.15,
+        "vil": 1.35,
+        "r_out": 50.0
+      },
+      "source": "// 74HC595 (clean-room, from the datasheet function table): SER shifts in on SRCLK rising\n// edges (Q7S is the last stage, for daisy chains), RCLK rising copies the shift register to\n// the outputs, OE high floats Q0-Q7, SRCLR low clears the shift register.\nfn powered() { read(\"VCC\") - read(\"GND\") >= param(\"v_min\") }\n\nfn level(on) { if on && powered() { read(\"VCC\") - read(\"GND\") } else { 0.0 } }\n\nfn update(out) {\n    for i in 0..8 {\n        let pin = \"Q\" + i;\n        if is_high(\"OE\") { release(pin); } else { drive(pin, level(((out >> i) & 1) == 1)); }\n    }\n}\n\nfn init() {\n    this.sr = 0;\n    this.out = 0;\n    update(this.out);\n    drive(\"Q7S\", 0.0);\n}\n\nfn on_pin_change(pin, high) {\n    if pin == \"SRCLR\" && !high {\n        this.sr = 0;\n        drive(\"Q7S\", 0.0);\n    } else if pin == \"SRCLK\" && high && is_high(\"SRCLR\") {\n        let bit = if is_high(\"SER\") { 1 } else { 0 };\n        this.sr = ((this.sr << 1) | bit) & 255;\n        drive(\"Q7S\", level(((this.sr >> 7) & 1) == 1));\n    } else if pin == \"RCLK\" && high {\n        this.out = this.sr;\n        update(this.out);\n    } else if pin == \"OE\" {\n        update(this.out);\n    }\n}\n"
+    },
+    "mpn": [
+      "74HC595",
+      "SN74HC595N"
+    ]
+  }
+]

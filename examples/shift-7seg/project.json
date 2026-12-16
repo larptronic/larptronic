@@ -1,0 +1,247 @@
+{
+  "format": 1,
+  "name": "shift-7seg",
+  "parts": [
+    {
+      "id": "uno",
+      "kind": "uno",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "sonar",
+      "kind": "core/hc-sr04",
+      "params": {
+        "distance_cm": 42
+      },
+      "x": 350,
+      "y": -170
+    },
+    {
+      "id": "sr",
+      "kind": "core/74hc595",
+      "x": 0,
+      "y": 270
+    },
+    {
+      "id": "disp",
+      "kind": "core/seg7-056-cc-red",
+      "x": 540,
+      "y": 260
+    },
+    {
+      "id": "r0",
+      "kind": "resistor",
+      "params": {
+        "ohms": 330
+      },
+      "x": 390,
+      "y": 230
+    },
+    {
+      "id": "r1",
+      "kind": "resistor",
+      "params": {
+        "ohms": 330
+      },
+      "x": 390,
+      "y": 264
+    },
+    {
+      "id": "r2",
+      "kind": "resistor",
+      "params": {
+        "ohms": 330
+      },
+      "x": 390,
+      "y": 298
+    },
+    {
+      "id": "r3",
+      "kind": "resistor",
+      "params": {
+        "ohms": 330
+      },
+      "x": 390,
+      "y": 332
+    },
+    {
+      "id": "r4",
+      "kind": "resistor",
+      "params": {
+        "ohms": 330
+      },
+      "x": 390,
+      "y": 366
+    },
+    {
+      "id": "r5",
+      "kind": "resistor",
+      "params": {
+        "ohms": 330
+      },
+      "x": 390,
+      "y": 400
+    },
+    {
+      "id": "r6",
+      "kind": "resistor",
+      "params": {
+        "ohms": 330
+      },
+      "x": 390,
+      "y": 434
+    },
+    {
+      "id": "r7",
+      "kind": "resistor",
+      "params": {
+        "ohms": 330
+      },
+      "x": 390,
+      "y": 468
+    }
+  ],
+  "wires": [
+    {
+      "id": "w1",
+      "a": "sonar.VCC",
+      "b": "uno.5V"
+    },
+    {
+      "id": "w2",
+      "a": "sonar.GND",
+      "b": "uno.GND"
+    },
+    {
+      "id": "w3",
+      "a": "sonar.TRIG",
+      "b": "uno.D9"
+    },
+    {
+      "id": "w4",
+      "a": "sonar.ECHO",
+      "b": "uno.D8"
+    },
+    {
+      "id": "w5",
+      "a": "sr.VCC",
+      "b": "uno.5V"
+    },
+    {
+      "id": "w6",
+      "a": "sr.GND",
+      "b": "uno.GND"
+    },
+    {
+      "id": "w7",
+      "a": "sr.SRCLR",
+      "b": "uno.5V"
+    },
+    {
+      "id": "w8",
+      "a": "sr.OE",
+      "b": "uno.GND"
+    },
+    {
+      "id": "w9",
+      "a": "sr.SER",
+      "b": "uno.D4"
+    },
+    {
+      "id": "w10",
+      "a": "sr.SRCLK",
+      "b": "uno.D5"
+    },
+    {
+      "id": "w11",
+      "a": "sr.RCLK",
+      "b": "uno.D6"
+    },
+    {
+      "id": "w12",
+      "a": "disp.COM",
+      "b": "uno.GND"
+    },
+    {
+      "id": "w13",
+      "a": "sr.Q0",
+      "b": "r0.1"
+    },
+    {
+      "id": "w14",
+      "a": "r0.2",
+      "b": "disp.A"
+    },
+    {
+      "id": "w15",
+      "a": "sr.Q1",
+      "b": "r1.1"
+    },
+    {
+      "id": "w16",
+      "a": "r1.2",
+      "b": "disp.B"
+    },
+    {
+      "id": "w17",
+      "a": "sr.Q2",
+      "b": "r2.1"
+    },
+    {
+      "id": "w18",
+      "a": "r2.2",
+      "b": "disp.C"
+    },
+    {
+      "id": "w19",
+      "a": "sr.Q3",
+      "b": "r3.1"
+    },
+    {
+      "id": "w20",
+      "a": "r3.2",
+      "b": "disp.D"
+    },
+    {
+      "id": "w21",
+      "a": "sr.Q4",
+      "b": "r4.1"
+    },
+    {
+      "id": "w22",
+      "a": "r4.2",
+      "b": "disp.E"
+    },
+    {
+      "id": "w23",
+      "a": "sr.Q5",
+      "b": "r5.1"
+    },
+    {
+      "id": "w24",
+      "a": "r5.2",
+      "b": "disp.F"
+    },
+    {
+      "id": "w25",
+      "a": "sr.Q6",
+      "b": "r6.1"
+    },
+    {
+      "id": "w26",
+      "a": "r6.2",
+      "b": "disp.G"
+    },
+    {
+      "id": "w27",
+      "a": "sr.Q7",
+      "b": "r7.1"
+    },
+    {
+      "id": "w28",
+      "a": "r7.2",
+      "b": "disp.DP"
+    }
+  ]
+}

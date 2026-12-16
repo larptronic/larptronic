@@ -227,5 +227,73 @@
     "mpn": [
       "L298N"
     ]
+  },
+  {
+    "schema": 1,
+    "id": "core/relay-module-5v",
+    "name": "1-channel 5 V relay module (optocoupled, active low)",
+    "version": "1.0.0",
+    "category": [
+      "output",
+      "switch",
+      "relay"
+    ],
+    "pins": [
+      {
+        "id": "VCC",
+        "electrical": {
+          "kind": "power"
+        }
+      },
+      {
+        "id": "GND",
+        "electrical": {
+          "kind": "ground"
+        }
+      },
+      {
+        "id": "IN",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "COM",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "NO",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "NC",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "relay",
+      "params": {
+        "active_low": 1.0,
+        "vih": 1.5,
+        "r_in": 1000.0,
+        "r_coil": 70.0,
+        "r_contact": 0.05,
+        "i_contact_max": 10.0,
+        "v_min": 3.75
+      }
+    },
+    "visual": {
+      "layout": "relay"
+    },
+    "mpn": [
+      "SRD-05VDC-SL-C"
+    ]
   }
 ]
