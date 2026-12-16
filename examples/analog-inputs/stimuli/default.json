@@ -1,0 +1,58 @@
+[
+  {
+    "t_ms": 100,
+    "part": "joy",
+    "action": "set",
+    "key": "x",
+    "value": 1.0
+  },
+  {
+    "t_ms": 100,
+    "part": "joy",
+    "action": "set",
+    "key": "y",
+    "value": 0.0
+  },
+  {
+    "t_ms": 200,
+    "part": "joy",
+    "action": "set",
+    "key": "pressed",
+    "value": 1
+  },
+  {
+    "t_ms": 300,
+    "part": "enc",
+    "action": "set",
+    "key": "position",
+    "value": 3
+  },
+  {
+    "t_ms": 300,
+    "part": "enc",
+    "action": "set",
+    "key": "pressed",
+    "value": 1
+  },
+  {
+    "t_ms": 550,
+    "part": "enc",
+    "action": "set",
+    "key": "position",
+    "value": 1
+  },
+  {
+    "t_ms": 550,
+    "part": "soil",
+    "action": "set",
+    "key": "moisture",
+    "value": 70
+  },
+  {
+    "t_ms": 600,
+    "part": "water",
+    "action": "set",
+    "key": "level_mm",
+    "value": 20
+  }
+]

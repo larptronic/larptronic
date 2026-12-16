@@ -358,5 +358,83 @@
     "visual": {
       "layout": "battery"
     }
+  },
+  {
+    "schema": 1,
+    "id": "core/battery-cr2025",
+    "name": "Coin cell CR2025 3 V",
+    "version": "1.0.0",
+    "category": [
+      "power",
+      "battery"
+    ],
+    "pins": [
+      {
+        "id": "+",
+        "name": "positive",
+        "electrical": {
+          "kind": "power"
+        }
+      },
+      {
+        "id": "-",
+        "name": "negative",
+        "electrical": {
+          "kind": "power"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "battery",
+      "params": {
+        "v": 3.0,
+        "r_int": 20,
+        "i_max": 0.003,
+        "capacity_mah": 160
+      }
+    },
+    "visual": {
+      "layout": "battery"
+    }
+  },
+  {
+    "schema": 1,
+    "id": "core/battery-18650-2s",
+    "name": "Li-ion pack 2 × 18650 in series, 7.4 V",
+    "version": "1.0.0",
+    "category": [
+      "power",
+      "battery"
+    ],
+    "pins": [
+      {
+        "id": "+",
+        "name": "positive",
+        "electrical": {
+          "kind": "power"
+        }
+      },
+      {
+        "id": "-",
+        "name": "negative",
+        "electrical": {
+          "kind": "power"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "battery",
+      "params": {
+        "v": 7.4,
+        "r_int": 0.1,
+        "i_max": 5.0,
+        "capacity_mah": 2600
+      }
+    },
+    "visual": {
+      "layout": "battery"
+    }
   }
 ]

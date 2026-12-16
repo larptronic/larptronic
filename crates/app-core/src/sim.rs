@@ -293,6 +293,8 @@ struct ScriptPart {
     levels: BTreeMap<String, bool>,
     timer: Option<SimTime>,
     faulted: bool,
+    /// Last `show(text)`: the part's display rows.
+    shown: Option<String>,
 }
 
 /// Script pin defaults when the component declares no `vih`/`vil`/`r_out` params (TTL-like
@@ -502,6 +504,7 @@ impl Simulator {
                     levels: BTreeMap::new(),
                     timer: None,
                     faulted: false,
+                    shown: None,
                 }
             })
             .collect();
@@ -738,6 +741,18 @@ impl Simulator {
                     let powered = self.powered(*part);
                     Some((self.project.parts[*part].id.clone(), chip.display(powered)?))
                 }))
+                .chain(self.scripts.iter().filter_map(|sp| {
+                    // The script decides what an unpowered display shows.
+                    let rows = sp.shown.as_ref()?.split('\n').map(String::from).collect();
+                    Some((
+                        self.project.parts[sp.part].id.clone(),
+                        Display::Text {
+                            rows,
+                            on: true,
+                            backlight: false,
+                        },
+                    ))
+                }))
                 .collect(),
             actuators: self.actuators(),
             end_ms: None,
@@ -878,6 +893,22 @@ impl Simulator {
                     hz: round_to(hz, 1),
                 },
             );
+        }
+        // Active buzzers sound at their own pitch whenever the supply across them is enough.
+        let s = &self.solved.as_ref().expect("solved").on;
+        for (part, p) in self.project.parts.iter().enumerate() {
+            if parts::model(&p.kind) == "buzzer_active" {
+                let v = s.v[self.pin_node[&format!("{}.+", p.id)]]
+                    - s.v[self.pin_node[&format!("{}.-", p.id)]];
+                let on = v >= self.param(part, "v_min");
+                let hz = if on { self.param(part, "hz") } else { 0.0 };
+                out.insert(
+                    id(part),
+                    Actuator::Tone {
+                        hz: round_to(hz, 1),
+                    },
+                );
+            }
         }
         out
     }
@@ -1307,6 +1338,9 @@ impl Simulator {
                 .or_default()
                 .extend_from_slice(out.printed.as_bytes());
         }
+        if out.shown.is_some() {
+            self.scripts[k].shown = out.shown;
+        }
         if let Some(ms) = out.timer_ms {
             // At least 1 µs ahead: a zero-delay timer that re-arms itself must still let time pass.
             self.scripts[k].timer =
@@ -1566,11 +1600,14 @@ impl Simulator {
         let answer = match req {
             Request::PinMode { pin, mode } if pin_ok(pin) => {
                 self.trace.record(t, 1, &[i as u8, pin, mode]);
+                // On AVR the pull-up bit is the output latch: an output made from INPUT_PULLUP
+                // starts high.
+                let pulled = self.boards[i].drives[pin as usize] == Drive::Pullup;
                 self.set_drive(
                     i,
                     pin,
                     match mode {
-                        1 => Drive::Out(false),
+                        1 => Drive::Out(model.write_sets_pullup && pulled),
                         2 => Drive::Pullup,
                         _ => Drive::Input,
                     },
@@ -1739,7 +1776,9 @@ impl Simulator {
             Request::I2cWrite { byte } => {
                 let mut ack = false;
                 for k in self.boards[i].i2c.clone() {
-                    ack |= self.chips[k].1.write(byte);
+                    let (part, ov, project) = (self.chips[k].0, &self.overrides, &self.project);
+                    let live = |key: &str| chip_live(ov, project, part, key, t);
+                    ack |= self.chips[k].1.write(byte, &live);
                 }
                 self.trace.record(t, 17, &[i as u8, byte, ack as u8]);
                 Some(ack as i32)
@@ -1749,11 +1788,7 @@ impl Simulator {
                 let mut byte = 0xff;
                 for k in self.boards[i].i2c.clone() {
                     let (part, ov, project) = (self.chips[k].0, &self.overrides, &self.project);
-                    let live = |key: &str| {
-                        ov.get(&(part, key.to_string()))
-                            .copied()
-                            .unwrap_or_else(|| project.param(&project.parts[part], key))
-                    };
+                    let live = |key: &str| chip_live(ov, project, part, key, t);
                     byte &= self.chips[k].1.read(&live);
                 }
                 self.trace.record(t, 18, &[i as u8, byte, ack as u8]);
@@ -2304,7 +2339,7 @@ impl Simulator {
                     };
                     push(&mut c, el, idx, Role::Body);
                 }
-                "buzzer" => {
+                "buzzer" | "buzzer_active" => {
                     let el = Element::Resistor {
                         a: node(id, "+"),
                         b: node(id, "-"),
@@ -2657,6 +2692,19 @@ impl Simulator {
                         lambda: self.param(idx, "lambda").max(0.0),
                     };
                     push(&mut c, el, idx, Role::Body);
+                }
+                "keypad" => {
+                    // key 1–16, row-major: R1·C1 … R4·C4; 0 = none pressed.
+                    let k = self.param(idx, "key").round() as i64;
+                    if (1..=16).contains(&k) {
+                        let (r, col) = ((k - 1) / 4 + 1, (k - 1) % 4 + 1);
+                        let el = Element::Resistor {
+                            a: node(id, &format!("R{r}")),
+                            b: node(id, &format!("C{col}")),
+                            r: self.param(idx, "r_on").max(1e-3),
+                        };
+                        push(&mut c, el, idx, Role::Body);
+                    }
                 }
                 "button" => {
                     if self.closed.contains(&idx) {
@@ -3178,6 +3226,23 @@ fn is_floating(c: &Circuit, node: Node) -> bool {
         parent[ra] = rb;
     }
     find(&mut parent, node) != find(&mut parent, 0)
+}
+
+/// What an I2C chip sees as its live params: overrides, else project params, plus the
+/// virtual time in seconds as `now_s`.
+fn chip_live(
+    ov: &BTreeMap<(usize, String), f64>,
+    project: &Project,
+    part: usize,
+    key: &str,
+    t: SimTime,
+) -> f64 {
+    if key == "now_s" {
+        return t as f64 / (PS_PER_MS as f64 * 1000.0);
+    }
+    ov.get(&(part, key.to_string()))
+        .copied()
+        .unwrap_or_else(|| project.param(&project.parts[part], key))
 }
 
 #[cfg(test)]

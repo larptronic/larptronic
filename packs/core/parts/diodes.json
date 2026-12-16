@@ -468,5 +468,239 @@
     "mpn": [
       "BZX55C9V1"
     ]
+  },
+  {
+    "schema": 1,
+    "id": "core/diode-1n5822",
+    "name": "Schottky diode 1N5822 (3 A)",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "diode"
+    ],
+    "pins": [
+      {
+        "id": "A",
+        "name": "anode",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "K",
+        "name": "cathode",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "diode",
+      "params": {
+        "vf": 0.525,
+        "if_ref": 3.0,
+        "n": 1.1,
+        "rs": 0.03,
+        "if_max": 3.0,
+        "vr_max": 40
+      }
+    },
+    "visual": {
+      "layout": "diode"
+    },
+    "thermal": {
+      "rth_ja": 50,
+      "tj_max": 125
+    },
+    "mpn": [
+      "1N5822"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/diode-uf4007",
+    "name": "Ultrafast rectifier UF4007",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "diode"
+    ],
+    "pins": [
+      {
+        "id": "A",
+        "name": "anode",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "K",
+        "name": "cathode",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "diode",
+      "params": {
+        "vf": 1.7,
+        "if_ref": 1.0,
+        "n": 2.0,
+        "rs": 0.1,
+        "if_max": 1.0,
+        "vr_max": 1000
+      }
+    },
+    "visual": {
+      "layout": "diode"
+    },
+    "thermal": {
+      "rth_ja": 50,
+      "tj_max": 175
+    },
+    "mpn": [
+      "UF4007"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/zener-3v3-1w",
+    "name": "Zener 3.3 V 1 W",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "zener"
+    ],
+    "pins": [
+      {
+        "id": "A",
+        "name": "anode",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "K",
+        "name": "cathode",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "zener",
+      "params": {
+        "vz": 3.3,
+        "iz_ref": 0.076,
+        "rz": 10,
+        "p_max": 1.0
+      }
+    },
+    "visual": {
+      "layout": "zener"
+    },
+    "thermal": {
+      "rth_ja": 100,
+      "tj_max": 200
+    },
+    "mpn": [
+      "1N4728A"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/zener-12v-0w5",
+    "name": "Zener 12 V 0.5 W",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "zener"
+    ],
+    "pins": [
+      {
+        "id": "A",
+        "name": "anode",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "K",
+        "name": "cathode",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "zener",
+      "params": {
+        "vz": 12.0,
+        "iz_ref": 0.02,
+        "rz": 30,
+        "p_max": 0.5
+      }
+    },
+    "visual": {
+      "layout": "zener"
+    },
+    "thermal": {
+      "rth_ja": 300,
+      "tj_max": 175
+    },
+    "mpn": [
+      "1N5242B"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/zener-15v-1w",
+    "name": "Zener 15 V 1 W",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "zener"
+    ],
+    "pins": [
+      {
+        "id": "A",
+        "name": "anode",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "K",
+        "name": "cathode",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "zener",
+      "params": {
+        "vz": 15.0,
+        "iz_ref": 0.017,
+        "rz": 14,
+        "p_max": 1.0
+      }
+    },
+    "visual": {
+      "layout": "zener"
+    },
+    "thermal": {
+      "rth_ja": 100,
+      "tj_max": 200
+    },
+    "mpn": [
+      "1N4744A"
+    ]
   }
 ]

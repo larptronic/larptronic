@@ -3,7 +3,8 @@
 //! A component script defines optional hooks: `init()`, `on_pin_change(pin, high)` and
 //! `on_timer()`. They run with the instance's state bound as `this` (an object map) and see
 //! a small API: `read(pin)` (V), `is_high(pin)`, `drive(pin, volts)`, `release(pin)`,
-//! `timer(ms)`, `now_ms()`, `param(name)` and `print(...)`. No I/O, no imports, no clock:
+//! `timer(ms)`, `now_ms()`, `param(name)`, `show(text)` (display rows, `\n`-separated) and
+//! `print(...)`. No I/O, no imports, no clock:
 //! a hook's effects are exactly its [`Io`] outputs, so runs are deterministic. Every hook
 //! call has an operation budget; exceeding it is an error the caller turns into a fault.
 
@@ -30,6 +31,8 @@ pub struct Io {
     pub timer_ms: Option<f64>,
     /// Out: text from `print`.
     pub printed: String,
+    /// Out: `show(text)` request, the component's display text (the last call wins).
+    pub shown: Option<String>,
 }
 
 pub enum Hook<'a> {
@@ -125,6 +128,10 @@ impl ScriptHost {
         let t = timer(&io);
         engine.register_fn("timer", move |ms: i64| t(ms as f64));
         engine.register_fn("timer", timer(&io));
+        let i = at(&io);
+        engine.register_fn("show", move |text: &str| {
+            i.lock().unwrap().shown = Some(text.into());
+        });
         let i = at(&io);
         engine.register_fn("now_ms", move || i.lock().unwrap().now_ms);
         let i = at(&io);

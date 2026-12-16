@@ -768,5 +768,335 @@
     "mpn": [
       "IRLZ34N"
     ]
+  },
+  {
+    "schema": 1,
+    "id": "core/npn-bc548",
+    "name": "NPN BC548",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "bjt"
+    ],
+    "pins": [
+      {
+        "id": "C",
+        "name": "collector",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "B",
+        "name": "base",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "E",
+        "name": "emitter",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "npn",
+      "params": {
+        "bf": 290,
+        "br": 5,
+        "vbe": 0.66,
+        "ic_ref": 0.002,
+        "ic_max": 0.1,
+        "p_max": 0.5
+      }
+    },
+    "visual": {
+      "layout": "to92-cbe"
+    },
+    "thermal": {
+      "rth_ja": 250,
+      "tj_max": 150
+    },
+    "mpn": [
+      "BC548"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/pnp-bc558",
+    "name": "PNP BC558",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "bjt"
+    ],
+    "pins": [
+      {
+        "id": "C",
+        "name": "collector",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "B",
+        "name": "base",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "E",
+        "name": "emitter",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "pnp",
+      "params": {
+        "bf": 250,
+        "br": 5,
+        "vbe": 0.65,
+        "ic_ref": 0.002,
+        "ic_max": 0.1,
+        "p_max": 0.5
+      }
+    },
+    "visual": {
+      "layout": "to92-cbe"
+    },
+    "thermal": {
+      "rth_ja": 250,
+      "tj_max": 150
+    },
+    "mpn": [
+      "BC558"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/pnp-s8550",
+    "name": "PNP S8550",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "bjt"
+    ],
+    "pins": [
+      {
+        "id": "C",
+        "name": "collector",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "B",
+        "name": "base",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "E",
+        "name": "emitter",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "pnp",
+      "params": {
+        "bf": 200,
+        "br": 4,
+        "vbe": 0.75,
+        "ic_ref": 0.05,
+        "ic_max": 0.5,
+        "p_max": 0.625
+      }
+    },
+    "visual": {
+      "layout": "to92-ebc"
+    },
+    "thermal": {
+      "rth_ja": 200,
+      "tj_max": 150
+    },
+    "mpn": [
+      "S8550"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/npn-2n4401",
+    "name": "NPN 2N4401",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "bjt"
+    ],
+    "pins": [
+      {
+        "id": "C",
+        "name": "collector",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "B",
+        "name": "base",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "E",
+        "name": "emitter",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "npn",
+      "params": {
+        "bf": 150,
+        "br": 4,
+        "vbe": 0.7,
+        "ic_ref": 0.15,
+        "ic_max": 0.6,
+        "p_max": 0.625
+      }
+    },
+    "visual": {
+      "layout": "to92-ebc"
+    },
+    "thermal": {
+      "rth_ja": 200,
+      "tj_max": 150
+    },
+    "mpn": [
+      "2N4401"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/pnp-2n4403",
+    "name": "PNP 2N4403",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "bjt"
+    ],
+    "pins": [
+      {
+        "id": "C",
+        "name": "collector",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "B",
+        "name": "base",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "E",
+        "name": "emitter",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "pnp",
+      "params": {
+        "bf": 150,
+        "br": 4,
+        "vbe": 0.75,
+        "ic_ref": 0.15,
+        "ic_max": 0.6,
+        "p_max": 0.625
+      }
+    },
+    "visual": {
+      "layout": "to92-ebc"
+    },
+    "thermal": {
+      "rth_ja": 200,
+      "tj_max": 150
+    },
+    "mpn": [
+      "2N4403"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/nmos-bs170",
+    "name": "N-MOSFET BS170 (TO-92)",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "mosfet"
+    ],
+    "pins": [
+      {
+        "id": "D",
+        "name": "drain",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "G",
+        "name": "gate",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "S",
+        "name": "source",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "nmos",
+      "params": {
+        "vth": 2.1,
+        "k": 0.1,
+        "lambda": 0.01,
+        "vgs_max": 20,
+        "id_max": 0.5,
+        "p_max": 0.83
+      }
+    },
+    "visual": {
+      "layout": "to92-sgd"
+    },
+    "thermal": {
+      "rth_ja": 312.5,
+      "tj_max": 150
+    },
+    "mpn": [
+      "BS170"
+    ]
   }
 ]

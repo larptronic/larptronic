@@ -24,7 +24,14 @@ pub enum Display {
 }
 
 /// Builtin model ids of I2C parts.
-pub(crate) const MODELS: [&str; 5] = ["ssd1306", "lcd1602_i2c", "lm75", "bmp280", "mpu6050"];
+pub(crate) const MODELS: [&str; 6] = [
+    "ssd1306",
+    "lcd1602_i2c",
+    "lm75",
+    "bmp280",
+    "mpu6050",
+    "ds3231",
+];
 
 #[derive(Clone)]
 pub(crate) enum Chip {
@@ -33,6 +40,7 @@ pub(crate) enum Chip {
     Lm75(Lm75),
     Bmp280(Box<Bmp280>),
     Mpu6050(Box<Mpu6050>),
+    Ds3231(Box<Ds3231>),
 }
 
 impl Chip {
@@ -43,6 +51,7 @@ impl Chip {
             "lm75" => Some(Chip::Lm75(Lm75::default())),
             "bmp280" => Some(Chip::Bmp280(Box::new(Bmp280::new()))),
             "mpu6050" => Some(Chip::Mpu6050(Box::new(Mpu6050::new()))),
+            "ds3231" => Some(Chip::Ds3231(Box::new(Ds3231::new()))),
             _ => None,
         }
     }
@@ -55,11 +64,12 @@ impl Chip {
             Chip::Lm75(t) => (t.first, t.idx) = (!read, 0),
             Chip::Bmp280(b) => (b.bank.first, b.bank.fresh) = (!read, read),
             Chip::Mpu6050(m) => (m.bank.first, m.bank.fresh) = (!read, read),
+            Chip::Ds3231(c) => (c.bank.first, c.bank.fresh) = (!read, read),
         }
     }
 
-    /// A byte written to the chip; answers its ACK.
-    pub(crate) fn write(&mut self, b: u8) -> bool {
+    /// A byte written to the chip; answers its ACK. `live` as for [`Chip::read`].
+    pub(crate) fn write(&mut self, b: u8, live: &dyn Fn(&str) -> f64) -> bool {
         match self {
             Chip::Oled(o) => o.write(b),
             Chip::Lcd(l) => l.write(b),
@@ -74,11 +84,18 @@ impl Chip {
                     c.bank.regs[reg as usize] = v;
                 }
             }
+            Chip::Ds3231(c) => {
+                if let Some((reg, v)) = c.bank.write(b) {
+                    c.set(reg, v, live);
+                }
+                c.bank.ptr %= 0x13;
+            }
         }
         true
     }
 
-    /// A byte the chip sends; `live` gives the part's live params (`temp_c`, …).
+    /// A byte the chip sends; `live` gives the part's live params (`temp_c`, …) and the virtual
+    /// time in seconds as `now_s`.
     pub(crate) fn read(&mut self, live: &dyn Fn(&str) -> f64) -> u8 {
         match self {
             Chip::Oled(_) => 0xff, // write-only over I2C: nobody drives SDA
@@ -96,6 +113,14 @@ impl Chip {
                 }
                 c.bank.read()
             }
+            Chip::Ds3231(c) => {
+                if std::mem::take(&mut c.bank.fresh) {
+                    c.sample(live);
+                }
+                let b = c.bank.read();
+                c.bank.ptr %= 0x13;
+                b
+            }
         }
     }
 
@@ -103,7 +128,7 @@ impl Chip {
         match self {
             Chip::Oled(o) => Some(o.display(powered)),
             Chip::Lcd(l) => Some(l.display(powered)),
-            Chip::Lm75(_) | Chip::Bmp280(_) | Chip::Mpu6050(_) => None,
+            Chip::Lm75(_) | Chip::Bmp280(_) | Chip::Mpu6050(_) | Chip::Ds3231(_) => None,
         }
     }
 }
@@ -645,6 +670,108 @@ impl Mpu6050 {
     }
 }
 
+/// Maxim DS3231 RTC: BCD time at 0x00–0x06 (24-hour), alarms and control kept as plain
+/// registers, temperature at 0x11–0x12 (¼ °C). The clock is `start_unix` (live param, UTC)
+/// plus virtual time; writing a time register restarts it from the new value. The pointer
+/// wraps after 0x12.
+/// shortcut: 12-hour mode, alarms, square wave and the day-of-week register are not modelled
+/// (the day is computed from the date); add them when a sketch uses one.
+#[derive(Clone)]
+pub(crate) struct Ds3231 {
+    bank: Bank,
+    /// Clock seconds minus virtual seconds, once the time was written.
+    offset_s: Option<f64>,
+}
+
+fn bcd(v: i64) -> u8 {
+    (((v / 10) << 4) | (v % 10)) as u8
+}
+
+fn unbcd(b: u8) -> i64 {
+    i64::from(b >> 4) * 10 + i64::from(b & 15)
+}
+
+/// Days since 1970-01-01 → (year, month, day) in the proleptic Gregorian calendar.
+pub(crate) fn civil_from_days(z: i64) -> (i64, i64, i64) {
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (yoe + era * 400 + i64::from(m <= 2), m, d)
+}
+
+pub(crate) fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (m + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+impl Ds3231 {
+    fn new() -> Self {
+        let mut bank = Bank::new();
+        bank.regs[0x0e] = 0x1c;
+        bank.regs[0x0f] = 0x88; // OSF: the oscillator was stopped (never set)
+        Self {
+            bank,
+            offset_s: None,
+        }
+    }
+
+    fn clock(&self, live: &dyn Fn(&str) -> f64) -> i64 {
+        let offset = self.offset_s.unwrap_or_else(|| live("start_unix"));
+        libm::floor(offset + live("now_s")) as i64
+    }
+
+    fn sample(&mut self, live: &dyn Fn(&str) -> f64) {
+        let t = self.clock(live);
+        let (days, secs) = (t.div_euclid(86_400), t.rem_euclid(86_400));
+        let (y, m, d) = civil_from_days(days);
+        let r = &mut self.bank.regs;
+        r[0] = bcd(secs % 60);
+        r[1] = bcd(secs / 60 % 60);
+        r[2] = bcd(secs / 3600);
+        r[3] = (days + 4).rem_euclid(7) as u8 + 1; // 1 = Sunday
+        r[4] = bcd(d);
+        r[5] = bcd(m) | if y >= 2100 { 0x80 } else { 0 };
+        r[6] = bcd(y.rem_euclid(100));
+        let q = libm::round(live("temp_c").clamp(-128.0, 127.75) * 4.0) as i16;
+        r[0x11] = (q >> 2) as u8;
+        r[0x12] = ((q & 3) << 6) as u8;
+    }
+
+    fn set(&mut self, reg: u8, v: u8, live: &dyn Fn(&str) -> f64) {
+        if reg > 6 {
+            if reg != 0x11 && reg != 0x12 {
+                self.bank.regs[reg as usize] = if reg == 0x0f {
+                    v & 0x7f | self.bank.regs[0x0f] & 0x80 & v
+                } else {
+                    v
+                };
+            }
+            return;
+        }
+        self.sample(live);
+        self.bank.regs[reg as usize] = v;
+        let r = &self.bank.regs;
+        let century = if r[5] & 0x80 != 0 { 2100 } else { 2000 };
+        let days = days_from_civil(
+            century + unbcd(r[6]),
+            unbcd(r[5] & 0x1f),
+            unbcd(r[4] & 0x3f),
+        );
+        let secs = unbcd(r[2] & 0x3f) * 3600 + unbcd(r[1] & 0x7f) * 60 + unbcd(r[0] & 0x7f);
+        self.offset_s = Some((days * 86_400 + secs) as f64 - live("now_s"));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -652,7 +779,7 @@ mod tests {
     fn send(chip: &mut Chip, bytes: &[u8]) {
         chip.start(false);
         for &b in bytes {
-            assert!(chip.write(b));
+            assert!(chip.write(b, &|_| 0.0));
         }
     }
 
@@ -797,5 +924,43 @@ mod tests {
         send(&mut c, &[0x1c, 0x18]); // ±16 g
         let d = read_regs(&mut c, 0x3f, 2, &live);
         assert_eq!(i16::from_be_bytes([d[0], d[1]]), 2048);
+    }
+
+    #[test]
+    fn ds3231_counts_from_start_and_from_a_set_time() {
+        assert_eq!(civil_from_days(days_from_civil(2024, 2, 29)), (2024, 2, 29));
+        assert_eq!(days_from_civil(1970, 1, 1), 0);
+        let mut c = Chip::new("ds3231").unwrap();
+        let read = |c: &mut Chip, reg: u8, n: usize, now: f64| -> Vec<u8> {
+            let live = move |k: &str| match k {
+                "now_s" => now,
+                "start_unix" => 1_767_225_599.0, // 2025-12-31 23:59:59 UTC, a Wednesday
+                "temp_c" => -3.3,
+                _ => 0.0,
+            };
+            c.start(false);
+            c.write(reg, &live);
+            c.start(true);
+            (0..n).map(|_| c.read(&live)).collect()
+        };
+        assert_eq!(
+            read(&mut c, 0, 7, 0.5),
+            [0x59, 0x59, 0x23, 4, 0x31, 0x12, 0x25]
+        );
+        assert_eq!(read(&mut c, 0, 7, 1.0), [0, 0, 0, 5, 0x01, 0x01, 0x26]);
+        // -3.25 °C: MSB -4, LSB 0b11 quarters.
+        assert_eq!(read(&mut c, 0x11, 2, 1.0), [0xfc, 0xc0]);
+        // Wraps after 0x12; OSF set until cleared.
+        assert_eq!(read(&mut c, 0x0f, 5, 1.0)[0] & 0x80, 0x80);
+        // Set 2030-06-15 08:30:00 at t = 10 s; 75 s later it reads 08:31:15.
+        let live = |k: &str| if k == "now_s" { 10.0 } else { 0.0 };
+        c.start(false);
+        for b in [0x00, 0x00, 0x30, 0x08, 1, 0x15, 0x06, 0x30] {
+            c.write(b, &live);
+        }
+        assert_eq!(
+            read(&mut c, 0, 7, 85.0),
+            [0x15, 0x31, 0x08, 7, 0x15, 0x06, 0x30]
+        );
     }
 }

@@ -176,5 +176,75 @@
     "visual": {
       "layout": "resistor"
     }
+  },
+  {
+    "schema": 1,
+    "version": "1.0.0",
+    "id": "core/resistor-3w",
+    "name": "Resistor 3 W",
+    "category": [
+      "passive",
+      "resistor"
+    ],
+    "pins": [
+      {
+        "id": "1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "2",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "resistor",
+      "params": {
+        "ohms": 220.0,
+        "watts": 3.0
+      }
+    },
+    "visual": {
+      "layout": "resistor"
+    }
+  },
+  {
+    "schema": 1,
+    "version": "1.0.0",
+    "id": "core/resistor-5w",
+    "name": "Resistor 5 W (cement)",
+    "category": [
+      "passive",
+      "resistor"
+    ],
+    "pins": [
+      {
+        "id": "1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "2",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "resistor",
+      "params": {
+        "ohms": 220.0,
+        "watts": 5.0
+      }
+    },
+    "visual": {
+      "layout": "resistor"
+    }
   }
 ]

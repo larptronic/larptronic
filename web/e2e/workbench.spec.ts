@@ -339,3 +339,15 @@ test('parts v3: DHT22 on an LCD, stepper, I2C sensors', async ({ page }) => {
   await page.getByRole('button', { name: 'Run' }).click();
   await expect(page.getByTestId('serial')).toContainText('P 1002.3 hPa');
 });
+
+test('parts v4: DS3231 clock on a TM1637, input modules', async ({ page }) => {
+  await open(page, 'rtc-clock');
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByTestId('serial')).toContainText('2026-01-01 12:00:00 Thu');
+  // TM1637 "disp" spans world (380,-150)–(490,-88): click its lower edge, away from the header pins.
+  await page.mouse.click(...(await toScreen(page, 435, -94)));
+  await expect(page.getByLabel('disp shows')).toHaveText(/^12:?00$/);
+  await open(page, 'analog-inputs');
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByTestId('serial')).toContainText('soil 808 dry');
+});

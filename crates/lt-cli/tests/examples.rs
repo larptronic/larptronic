@@ -489,6 +489,9 @@ fn uno_and_nano_sketches_give_the_same_output_in_both_modes() {
         "i2c-sensors",
         "stepper",
         "dht-lcd",
+        "rtc-clock",
+        "keypad-buzzer",
+        "analog-inputs",
     ] {
         let dir = variant(example, "accurate", |d| {
             let p = d.join("project.json");
@@ -1037,5 +1040,67 @@ fn dht22_reads_temperature_and_humidity() {
             .as_str()
             .unwrap()
             .ends_with("T 0.0 C  RH 81.0 %\r\n")
+    );
+}
+
+#[test]
+fn rtc_clock_ticks_and_rolls_over() {
+    let r = run("rtc-clock", "0.5s");
+    assert!(codes(&r).is_empty(), "{:?}", codes(&r));
+    assert_eq!(
+        r["serial"]["uno"],
+        "RTC lost power\r\nRTC 25.00 C\r\n2026-01-01 12:00:00 Thu\r\n"
+    );
+    assert_eq!(r["displays"]["disp"]["rows"][0], "12:00");
+    // Started at 2030-06-15 23:59:59: midnight, a Sunday, and no colon on odd seconds.
+    let dir = variant("rtc-clock", "midnight", |d| {
+        edit_file(
+            &d.join("project.json"),
+            "\"kind\": \"core/ds3231-rtc\",",
+            "\"kind\": \"core/ds3231-rtc\", \"params\": { \"start_unix\": 1907798399, \"temp_c\": -3.3 },",
+        );
+    });
+    let r = run_dir(&dir, "1.5s");
+    assert!(
+        r["serial"]["uno"]
+            .as_str()
+            .unwrap()
+            .ends_with("RTC -3.25 C\r\n2030-06-15 23:59:59 Sat\r\n2030-06-16 00:00:00 Sun\r\n")
+    );
+    assert_eq!(r["displays"]["disp"]["rows"][0], "00:00");
+}
+
+#[test]
+fn keypad_lock_beeps_through_the_transistor() {
+    let r = run("keypad-buzzer", "0.65s");
+    assert!(codes(&r).is_empty(), "{:?}", codes(&r));
+    assert_eq!(
+        r["serial"]["uno"],
+        "key 1\r\nkey 7\r\nkey D\r\nkey #\r\nopen\r\n"
+    );
+    assert_eq!(r["actuators"]["bz"]["hz"], 2300.0);
+    let r = run("keypad-buzzer", "1.1s");
+    assert!(
+        r["serial"]["uno"]
+            .as_str()
+            .unwrap()
+            .ends_with("key 2\r\nkey #\r\nwrong\r\n")
+    );
+    assert_eq!(r["actuators"]["bz"]["hz"], 0.0);
+}
+
+#[test]
+fn input_modules_read_back() {
+    let r = run("analog-inputs", "1.05s");
+    assert!(codes(&r).is_empty(), "{:?}", codes(&r));
+    let lines: Vec<&str> = r["serial"]["uno"].as_str().unwrap().lines().collect();
+    assert_eq!(lines[0], "joy 1023,0 down  enc 0 up  soil 808 dry  water 0");
+    assert_eq!(
+        lines[1],
+        "joy 1023,0 down  enc 3 down  soil 808 dry  water 0"
+    );
+    assert_eq!(
+        lines[3],
+        "joy 1023,0 down  enc 1 down  soil 522 wet  water 358"
     );
 }
