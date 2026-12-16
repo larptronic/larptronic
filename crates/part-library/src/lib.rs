@@ -319,6 +319,12 @@ pub const BUILTINS: &[Builtin] = &[
         pins: Some(&["GND", "VCC", "SDA", "SCL"]),
         params: &["addr", "r_load", "v_min", "v_max"],
     },
+    // MAX7219 LED matrix driver (SPI, write only): CS logic thresholds `vih`/`vil`.
+    Builtin {
+        id: "max7219",
+        pins: Some(&["VCC", "GND", "DIN", "CS", "CLK"]),
+        params: &["vih", "vil", "r_load", "v_min", "v_max"],
+    },
     Builtin {
         id: "lm75",
         pins: Some(&["VCC", "GND", "SDA", "SCL"]),

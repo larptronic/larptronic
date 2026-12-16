@@ -24,6 +24,7 @@ HAL(i2c_start) int32_t hal_i2c_start(int32_t sda, int32_t scl, int32_t addr, int
 HAL(i2c_write) int32_t hal_i2c_write(int32_t byte);
 HAL(i2c_read) int32_t hal_i2c_read(int32_t ack);
 HAL(i2c_stop) void hal_i2c_stop(void);
+HAL(spi_transfer) int32_t hal_spi_transfer(int32_t sck, int32_t mosi, int32_t miso, int32_t byte);
 HAL(pwm_write) void hal_pwm_write(int32_t pin, int32_t period_ns, int32_t high_ns);
 HAL(radio_mac) void hal_radio_mac(void *out);
 HAL(radio_active) void hal_radio_active(int32_t on);
@@ -521,6 +522,162 @@ static MP_DEFINE_CONST_DICT(i2c_locals, i2c_locals_table);
 static MP_DEFINE_CONST_OBJ_TYPE(i2c_type, MP_QSTR_I2C, MP_TYPE_FLAG_NONE, make_new, i2c_make_new, locals_dict, &i2c_locals);
 static MP_DEFINE_CONST_OBJ_TYPE(soft_i2c_type, MP_QSTR_SoftI2C, MP_TYPE_FLAG_NONE, make_new, i2c_make_new, locals_dict, &i2c_locals);
 
+// ---- machine.SPI(id, baudrate=, *, sck=, mosi=, miso=, firstbit=) and SoftSPI: byte level ----
+// ESP32 defaults: SPI(1) on 14/13/12 (HSPI), SPI(2) on 18/23/19 (VSPI). The bus time (8 clocks
+// per byte) is charged as a delay, as for I2C. polarity/phase/bits are accepted and ignored.
+
+typedef struct {
+    mp_obj_base_t base;
+    mp_int_t sck, mosi, miso;
+    uint32_t baud;
+    bool lsb;
+    uint64_t ns;
+} spi_obj_t;
+
+static const mp_obj_type_t spi_type;
+static const mp_obj_type_t soft_spi_type;
+
+static void spi_init_helper(spi_obj_t *s, size_t n_args, const mp_obj_t *pos, mp_map_t *kw) {
+    enum { ARG_baudrate, ARG_polarity, ARG_phase, ARG_bits, ARG_firstbit, ARG_sck, ARG_mosi, ARG_miso };
+    static const mp_arg_t allowed[] = {
+        { MP_QSTR_baudrate, MP_ARG_INT, { .u_int = -1 } },
+        { MP_QSTR_polarity, MP_ARG_KW_ONLY | MP_ARG_INT, { .u_int = 0 } },
+        { MP_QSTR_phase, MP_ARG_KW_ONLY | MP_ARG_INT, { .u_int = 0 } },
+        { MP_QSTR_bits, MP_ARG_KW_ONLY | MP_ARG_INT, { .u_int = 8 } },
+        { MP_QSTR_firstbit, MP_ARG_KW_ONLY | MP_ARG_INT, { .u_int = -1 } },
+        { MP_QSTR_sck, MP_ARG_KW_ONLY | MP_ARG_OBJ, { .u_rom_obj = MP_ROM_NONE } },
+        { MP_QSTR_mosi, MP_ARG_KW_ONLY | MP_ARG_OBJ, { .u_rom_obj = MP_ROM_NONE } },
+        { MP_QSTR_miso, MP_ARG_KW_ONLY | MP_ARG_OBJ, { .u_rom_obj = MP_ROM_NONE } },
+    };
+    mp_arg_val_t a[MP_ARRAY_SIZE(allowed)];
+    mp_arg_parse_all(n_args, pos, kw, MP_ARRAY_SIZE(allowed), allowed, a);
+    if (a[ARG_bits].u_int != 8) {
+        mp_raise_ValueError(MP_ERROR_TEXT("bits must be 8"));
+    }
+    if (a[ARG_baudrate].u_int == 0) {
+        mp_raise_ValueError(MP_ERROR_TEXT("baudrate must be positive"));
+    }
+    if (a[ARG_baudrate].u_int > 0) {
+        s->baud = a[ARG_baudrate].u_int;
+    }
+    if (a[ARG_firstbit].u_int >= 0) {
+        s->lsb = a[ARG_firstbit].u_int == 1;
+    }
+    if (a[ARG_sck].u_obj != mp_const_none) {
+        s->sck = pin_id(a[ARG_sck].u_obj);
+    }
+    if (a[ARG_mosi].u_obj != mp_const_none) {
+        s->mosi = pin_id(a[ARG_mosi].u_obj);
+    }
+    if (a[ARG_miso].u_obj != mp_const_none) {
+        s->miso = pin_id(a[ARG_miso].u_obj);
+    }
+}
+
+static mp_obj_t spi_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_kw, const mp_obj_t *args) {
+    spi_obj_t *s = mp_obj_malloc(spi_obj_t, type);
+    mp_int_t id = 1;
+    if (type == &spi_type) {
+        mp_arg_check_num(n_args, n_kw, 1, 2, true);
+        id = mp_obj_get_int(args[0]);
+        if (id != 1 && id != 2) {
+            mp_raise_ValueError(MP_ERROR_TEXT("SPI(1) or SPI(2)"));
+        }
+        args++, n_args--;
+    }
+    s->sck = id == 2 ? 18 : 14;
+    s->mosi = id == 2 ? 23 : 13;
+    s->miso = id == 2 ? 19 : 12;
+    s->baud = 500000;
+    s->lsb = false;
+    s->ns = 0;
+    mp_map_t kw;
+    mp_map_init_fixed_table(&kw, n_kw, args + n_args);
+    spi_init_helper(s, n_args, args, &kw);
+    hal_pin_mode(s->sck, PIN_OUT);
+    hal_pin_mode(s->mosi, PIN_OUT);
+    return MP_OBJ_FROM_PTR(s);
+}
+
+static uint8_t rev8(uint8_t b) {
+    uint8_t r = 0;
+    for (int i = 0; i < 8; i++, b >>= 1) {
+        r = r << 1 | (b & 1);
+    }
+    return r;
+}
+
+// Exchanges n bytes: out (or `fill` when NULL) is sent, in (if not NULL) gets what came back.
+static void spi_xfer(spi_obj_t *s, const uint8_t *out, uint8_t fill, uint8_t *in, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        uint8_t b = out ? out[i] : fill;
+        uint8_t r = hal_spi_transfer(s->sck, s->mosi, s->miso, s->lsb ? rev8(b) : b);
+        if (in) {
+            in[i] = s->lsb ? rev8(r) : r;
+        }
+    }
+    s->ns += (uint64_t)n * 8 * 1000000000u / s->baud;
+    if (s->ns >= 1000) {
+        hal_delay_us(s->ns / 1000);
+        s->ns %= 1000;
+    }
+}
+
+static mp_obj_t spi_init(size_t n_args, const mp_obj_t *pos, mp_map_t *kw) {
+    spi_init_helper(MP_OBJ_TO_PTR(pos[0]), n_args - 1, pos + 1, kw);
+    return mp_const_none;
+}
+static mp_obj_t spi_deinit(mp_obj_t self) {
+    return mp_const_none;
+}
+static mp_obj_t spi_write(mp_obj_t self, mp_obj_t buf) {
+    mp_buffer_info_t b;
+    mp_get_buffer_raise(buf, &b, MP_BUFFER_READ);
+    spi_xfer(MP_OBJ_TO_PTR(self), b.buf, 0, NULL, b.len);
+    return mp_const_none;
+}
+static mp_obj_t spi_read(size_t n_args, const mp_obj_t *args) {
+    vstr_t v;
+    vstr_init_len(&v, mp_obj_get_int(args[1]));
+    spi_xfer(MP_OBJ_TO_PTR(args[0]), NULL, n_args > 2 ? mp_obj_get_int(args[2]) : 0, (uint8_t *)v.buf, v.len);
+    return mp_obj_new_bytes_from_vstr(&v);
+}
+static mp_obj_t spi_readinto(size_t n_args, const mp_obj_t *args) {
+    mp_buffer_info_t b;
+    mp_get_buffer_raise(args[1], &b, MP_BUFFER_WRITE);
+    spi_xfer(MP_OBJ_TO_PTR(args[0]), NULL, n_args > 2 ? mp_obj_get_int(args[2]) : 0, b.buf, b.len);
+    return mp_const_none;
+}
+static mp_obj_t spi_write_readinto(mp_obj_t self, mp_obj_t wbuf, mp_obj_t rbuf) {
+    mp_buffer_info_t w, r;
+    mp_get_buffer_raise(wbuf, &w, MP_BUFFER_READ);
+    mp_get_buffer_raise(rbuf, &r, MP_BUFFER_WRITE);
+    if (w.len != r.len) {
+        mp_raise_ValueError(MP_ERROR_TEXT("buffers must be the same length"));
+    }
+    spi_xfer(MP_OBJ_TO_PTR(self), w.buf, 0, r.buf, w.len);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_KW(spi_init_obj, 1, spi_init);
+static MP_DEFINE_CONST_FUN_OBJ_1(spi_deinit_obj, spi_deinit);
+static MP_DEFINE_CONST_FUN_OBJ_2(spi_write_obj, spi_write);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(spi_read_obj, 2, 3, spi_read);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(spi_readinto_obj, 2, 3, spi_readinto);
+static MP_DEFINE_CONST_FUN_OBJ_3(spi_write_readinto_obj, spi_write_readinto);
+static const mp_rom_map_elem_t spi_locals_table[] = {
+    { MP_ROM_QSTR(MP_QSTR_init), MP_ROM_PTR(&spi_init_obj) },
+    { MP_ROM_QSTR(MP_QSTR_deinit), MP_ROM_PTR(&spi_deinit_obj) },
+    { MP_ROM_QSTR(MP_QSTR_write), MP_ROM_PTR(&spi_write_obj) },
+    { MP_ROM_QSTR(MP_QSTR_read), MP_ROM_PTR(&spi_read_obj) },
+    { MP_ROM_QSTR(MP_QSTR_readinto), MP_ROM_PTR(&spi_readinto_obj) },
+    { MP_ROM_QSTR(MP_QSTR_write_readinto), MP_ROM_PTR(&spi_write_readinto_obj) },
+    { MP_ROM_QSTR(MP_QSTR_MSB), MP_ROM_INT(0) },
+    { MP_ROM_QSTR(MP_QSTR_LSB), MP_ROM_INT(1) },
+};
+static MP_DEFINE_CONST_DICT(spi_locals, spi_locals_table);
+static MP_DEFINE_CONST_OBJ_TYPE(spi_type, MP_QSTR_SPI, MP_TYPE_FLAG_NONE, make_new, spi_make_new, locals_dict, &spi_locals);
+static MP_DEFINE_CONST_OBJ_TYPE(soft_spi_type, MP_QSTR_SoftSPI, MP_TYPE_FLAG_NONE, make_new, spi_make_new, locals_dict, &spi_locals);
+
 // ---- machine.PWM(pin, freq=5000, duty_u16=32768 | duty_ns=...): one host PWM pin each ----
 
 typedef struct {
@@ -634,6 +791,8 @@ static const mp_rom_map_elem_t machine_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_I2C), MP_ROM_PTR(&i2c_type) },
     { MP_ROM_QSTR(MP_QSTR_SoftI2C), MP_ROM_PTR(&soft_i2c_type) },
     { MP_ROM_QSTR(MP_QSTR_PWM), MP_ROM_PTR(&pwm_type) },
+    { MP_ROM_QSTR(MP_QSTR_SPI), MP_ROM_PTR(&spi_type) },
+    { MP_ROM_QSTR(MP_QSTR_SoftSPI), MP_ROM_PTR(&soft_spi_type) },
 };
 static MP_DEFINE_CONST_DICT(machine_globals, machine_globals_table);
 const mp_obj_module_t lt_machine_module = { .base = { &mp_type_module }, .globals = (mp_obj_dict_t *)&machine_globals };

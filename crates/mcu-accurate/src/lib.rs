@@ -8,7 +8,7 @@
 //! received bytes are pushed in before each batch ([`Avr::set_inputs`], [`Avr::rx`]).
 //! Timers are not ticked per instruction: their counters follow from the cycle count and are
 //! brought up to date on register access and at their next flag event.
-//! shortcut: no SPI, TWI, analog comparator, watchdog or clock prescaler (registers store
+//! shortcut: no analog comparator, watchdog or clock prescaler (registers store
 //! values only); OCR double buffering and the compare-match one-tick delay are not modelled;
 //! ADC reference is always AVcc; the Uno pinout is built in (Nano shares it; Mega needs a table).
 
@@ -49,6 +49,11 @@ const TCNT0: u16 = 0x46;
 const OCR0A: u16 = 0x47;
 const OCR0B: u16 = 0x48;
 const SMCR: u16 = 0x53;
+const SPCR: u16 = 0x4c;
+const SPSR: u16 = 0x4d;
+const SPDR: u16 = 0x4e;
+const SPIF: u8 = 0x80;
+const WCOL: u8 = 0x40;
 const SPL: u16 = 0x5d;
 const SPH: u16 = 0x5e;
 const SREG: u16 = 0x5f;
@@ -426,6 +431,32 @@ enum Waiter {
     TwiAddr(bool),
     TwiWrite,
     TwiRead(bool),
+    /// SPI byte exchanged (answer: the byte read on MISO).
+    Spi,
+}
+
+/// SPI controller (SPCR/SPSR/SPDR): the bus side is the simulator's, at byte level, on
+/// SCK = PB5, MOSI = PB3, MISO = PB4 (pins 13, 11, 12).
+/// shortcut: controller mode only; SCK/MOSI edges are not shown on the pins.
+#[derive(Debug, Clone, Default)]
+struct Spi {
+    cr: u8,
+    sr: u8,
+    dr: u8,
+    /// When the byte in flight is done, and the byte read back.
+    done: Option<u64>,
+    result: u8,
+}
+
+impl Spi {
+    /// CPU cycles per SCK period: f/4, f/16, f/64, f/128, halved with SPI2X.
+    fn bit_cycles(&self) -> u64 {
+        [4, 16, 64, 128][(self.cr & 3) as usize] >> (self.sr & 1)
+    }
+
+    fn lsb_first(&self) -> bool {
+        self.cr & 0x20 != 0
+    }
 }
 
 /// TWI (I2C) in master mode: the bus side is the simulator's, at byte level.
@@ -495,6 +526,7 @@ pub struct Avr {
     usart: Usart,
     adc: Adc,
     twi: Twi,
+    spi: Spi,
     waiting: VecDeque<Waiter>,
     eicra: u8,
     eimsk: u8,
@@ -601,6 +633,7 @@ impl Avr {
             usart: Usart::default(),
             adc: Adc::default(),
             twi: Twi::default(),
+            spi: Spi::default(),
             waiting: VecDeque::new(),
             eicra: 0,
             eimsk: 0,
@@ -672,6 +705,14 @@ impl Avr {
             Some(Waiter::TwiRead(acked)) => {
                 let st = if acked { 0x50 } else { 0x58 };
                 self.twi.result = (st, Some(value as u8));
+            }
+            Some(Waiter::Spi) => {
+                let b = value as u8;
+                self.spi.result = if self.spi.lsb_first() {
+                    b.reverse_bits()
+                } else {
+                    b
+                };
             }
             None => {}
         }
@@ -768,6 +809,7 @@ impl Avr {
         set(15, pend(t0, OCFB));
         set(16, pend(t0, TOV));
         let (ua, ub) = (self.usart.ucsra(), self.usart.b);
+        set(17, self.spi.cr & self.spi.sr & 0x80 != 0);
         set(18, ub & ua & 0x80 != 0);
         set(19, ub & ua & 0x20 != 0);
         set(20, ub & ua & 0x40 != 0);
@@ -791,7 +833,8 @@ impl Avr {
         let r = self.usart.arrivals.front().map_or(u64::MAX, |a| a.0);
         let a = self.adc.done.unwrap_or(u64::MAX);
         let w = self.twi.done.unwrap_or(u64::MAX);
-        self.next_event = t.min(u).min(r).min(a).min(w);
+        let p = self.spi.done.unwrap_or(u64::MAX);
+        self.next_event = t.min(u).min(r).min(a).min(w).min(p);
         self.stop_at = self.stop_at.min(self.next_event);
     }
 
@@ -836,6 +879,11 @@ impl Avr {
             }
             self.twi.cr |= TWINT;
         }
+        if self.spi.done.is_some_and(|d| d <= now) {
+            self.spi.done = None;
+            self.spi.dr = self.spi.result;
+            self.spi.sr |= SPIF;
+        }
         if let Some(done) = self.adc.done.filter(|&d| d <= now) {
             self.adc.done = None;
             self.adc.result = self.adc.sample;
@@ -854,6 +902,7 @@ impl Avr {
             Request::I2cStart { read, .. } => self.waiting.push_back(Waiter::TwiAddr(read)),
             Request::I2cWrite { .. } => self.waiting.push_back(Waiter::TwiWrite),
             Request::I2cRead { ack } => self.waiting.push_back(Waiter::TwiRead(ack)),
+            Request::SpiTransfer { .. } => self.waiting.push_back(Waiter::Spi),
             _ => {}
         }
         let c = c.max(self.last_out);
@@ -926,6 +975,33 @@ impl Avr {
             self.usart.begun = baud;
             self.emit(Request::UartBegin { port: 0, baud });
         }
+    }
+
+    /// SPDR written: a controller starts exchanging the byte (WCOL if one is in flight).
+    fn spi_write(&mut self, v: u8) {
+        self.spi.sr &= !SPIF;
+        if self.spi.cr & 0x50 != 0x50 {
+            self.spi.dr = v; // disabled or not controller: nothing is sent
+            return;
+        }
+        if self.spi.done.is_some() {
+            self.spi.sr |= WCOL;
+            return;
+        }
+        let byte = if self.spi.lsb_first() {
+            v.reverse_bits()
+        } else {
+            v
+        };
+        self.emit(Request::SpiTransfer {
+            sck: 13,
+            mosi: 11,
+            miso: 12,
+            byte,
+        });
+        self.spi.done = Some(self.cycles + 8 * self.spi.bit_cycles());
+        self.update_irq();
+        self.reschedule();
     }
 
     /// TWCR written: writing TWINT = 1 starts the action the other bits select.
@@ -1042,6 +1118,14 @@ impl Avr {
             ADCSRA => self.adc.adcsra,
             ADCSRB => self.adc.adcsrb,
             ADMUX => self.adc.admux,
+            SPCR => self.spi.cr,
+            SPSR => self.spi.sr,
+            SPDR => {
+                // shortcut: any SPDR access clears SPIF/WCOL (the chip wants SPSR read first).
+                self.spi.sr &= !(SPIF | WCOL);
+                self.update_irq();
+                self.spi.dr
+            }
             TWBR => self.twi.br,
             TWSR => self.twi.sr,
             TWAR => self.twi.ar,
@@ -1124,6 +1208,12 @@ impl Avr {
             }
             ADCSRB => self.adc.adcsrb = v,
             ADMUX => self.adc.admux = v,
+            SPCR => {
+                self.spi.cr = v;
+                self.update_irq();
+            }
+            SPSR => self.spi.sr = (self.spi.sr & (SPIF | WCOL)) | (v & 1),
+            SPDR => self.spi_write(v),
             TWBR => self.twi.br = v,
             TWSR => self.twi.sr = (self.twi.sr & 0xf8) | (v & 3),
             TWAR => self.twi.ar = v,

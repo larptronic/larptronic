@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "name": "spi-matrix",
+  "parts": [
+    { "id": "uno", "kind": "uno", "x": 0.0, "y": 0.0 },
+    { "id": "matrix", "kind": "core/max7219-matrix-8x8", "x": 400.0, "y": 0.0 }
+  ],
+  "wires": [
+    { "id": "w1", "a": "matrix.VCC", "b": "uno.5V" },
+    { "id": "w2", "a": "matrix.GND", "b": "uno.GND" },
+    { "id": "w3", "a": "matrix.DIN", "b": "uno.D11" },
+    { "id": "w4", "a": "matrix.CS", "b": "uno.D10" },
+    { "id": "w5", "a": "matrix.CLK", "b": "uno.D13" }
+  ]
+}

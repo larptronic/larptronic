@@ -294,3 +294,17 @@ test('actuators show angle, speed and tone on the canvas and in the inspector', 
   await page.mouse.click(...(await toScreen(page, 560, 76)));
   await expect(page.getByLabel('arm state')).toHaveText('Angle 45°');
 });
+
+test('an SPI LED matrix lights up and a button interrupt counts presses', async ({ page }) => {
+  await open(page, 'spi-matrix');
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByTestId('serial')).toContainText('frame 2');
+  await open(page, 'interrupts');
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByTestId('serial')).toContainText('presses 0');
+  // Button "btn" centre is world (402,62), as in the button example.
+  await page.mouse.move(...(await toScreen(page, 402, 62)));
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(page.getByTestId('serial')).toContainText('presses 1');
+});

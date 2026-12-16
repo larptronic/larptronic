@@ -125,7 +125,24 @@ pub enum Request {
         ack: bool,
     },
     I2cStop,
+    /// `attachInterrupt` on firmware pin `pin`: watch it for `mode` (CHANGE 1, FALLING 2,
+    /// RISING 3); [`DETACH`] stops watching. The board runs the handler itself.
+    AttachInterrupt {
+        pin: u8,
+        mode: u8,
+    },
+    /// One SPI byte, mode 0, MSB first, on firmware pins `sck`/`mosi`/`miso`, to the devices
+    /// whose chip select is low; answers the byte read on MISO (0xff with nothing driving it).
+    SpiTransfer {
+        sck: u8,
+        mosi: u8,
+        miso: u8,
+        byte: u8,
+    },
 }
+
+/// [`Request::AttachInterrupt`] mode that detaches the pin's handler.
+pub const DETACH: u8 = 0xff;
 
 impl Request {
     /// Whether the sketch expects an `i32` answer via the board's `respond`.
@@ -142,6 +159,7 @@ impl Request {
                 | Request::I2cStart { .. }
                 | Request::I2cWrite { .. }
                 | Request::I2cRead { .. }
+                | Request::SpiTransfer { .. }
         )
     }
 }

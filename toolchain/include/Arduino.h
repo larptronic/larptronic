@@ -22,6 +22,8 @@ HAL_IMPORT(i2c_start) int32_t __hal_i2c_start(int32_t sda, int32_t scl, int32_t 
 HAL_IMPORT(i2c_write) int32_t __hal_i2c_write(int32_t byte);
 HAL_IMPORT(i2c_read) int32_t __hal_i2c_read(int32_t ack);
 HAL_IMPORT(i2c_stop) void __hal_i2c_stop(void);
+HAL_IMPORT(attach_interrupt) void __hal_attach_interrupt(int32_t pin, int32_t mode, void (*fn)(void));
+HAL_IMPORT(irq_enable) void __hal_irq_enable(int32_t on);
 HAL_IMPORT(pwm_write) void __hal_pwm_write(int32_t pin, int32_t period_ns, int32_t high_ns);
 
 // Sketch entry points get C linkage so the host can find them by name.
@@ -36,6 +38,9 @@ size_t strlen(const char* s);
 
 #define HIGH 1
 #define LOW 0
+#define CHANGE 1
+#define FALLING 2
+#define RISING 3
 #define INPUT 0
 #define OUTPUT 1
 #define INPUT_PULLUP 2
@@ -59,9 +64,14 @@ size_t strlen(const char* s);
 #define A14 68
 #define A15 69
 static const uint8_t SDA = 20, SCL = 21;
+// External interrupts INT0–INT5 on D2, D3, D21, D20, D19, D18.
+#define digitalPinToInterrupt(p) ((p) == 2 ? 0 : (p) == 3 ? 1 : (p) >= 18 && (p) <= 21 ? 23 - (p) : -1)
+inline int __interrupt_pin(uint8_t n) { return n < 2 ? 2 + n : n < 6 ? 23 - n : -1; }
 #else
 // UNO/Nano: D0–D13, then A0–A5; A6/A7 exist on the Nano only (analog input only).
 static const uint8_t SDA = 18, SCL = 19; // A4, A5
+#define digitalPinToInterrupt(p) ((p) == 2 ? 0 : (p) == 3 ? 1 : -1)
+inline int __interrupt_pin(uint8_t n) { return n < 2 ? 2 + n : -1; }
 #define A0 14
 #define A1 15
 #define A2 16
@@ -88,6 +98,18 @@ inline void digitalWrite(uint8_t pin, uint8_t value) { __hal_digital_write(pin, 
 inline int digitalRead(uint8_t pin) { return __hal_digital_read(pin); }
 inline int analogRead(uint8_t pin) { return __hal_analog_read(pin); }
 inline void analogWrite(uint8_t pin, int value) { __hal_analog_write(pin, value); }
+// External interrupt `n` (see digitalPinToInterrupt); the handler runs between host calls.
+// LOW is taken as FALLING (fires once per falling edge, not again while the pin stays low).
+inline void attachInterrupt(uint8_t n, void (*fn)(), int mode) {
+  int pin = __interrupt_pin(n);
+  if (pin >= 0) __hal_attach_interrupt(pin, mode == LOW ? FALLING : mode, fn);
+}
+inline void detachInterrupt(uint8_t n) {
+  int pin = __interrupt_pin(n);
+  if (pin >= 0) __hal_attach_interrupt(pin, 0xff, nullptr);
+}
+inline void interrupts() { __hal_irq_enable(1); }
+inline void noInterrupts() { __hal_irq_enable(0); }
 inline unsigned long micros() { return (unsigned long)__hal_micros(); }
 inline unsigned long millis() { return (unsigned long)(__hal_micros() / 1000); }
 
