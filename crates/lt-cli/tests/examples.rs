@@ -393,6 +393,90 @@ fn uno_accurate_runs_avr_firmware_instruction_by_instruction() {
     assert!((8.0..11.0).contains(&ma), "{ma}");
 }
 
+/// The Arduino core for accurate mode (toolchain/avr) matches the register-level C version of
+/// `uno-accurate`: analogRead, analogWrite (timer PWM), attachInterrupt, millis, Serial in and out.
+#[test]
+fn arduino_sketch_in_accurate_mode_matches_register_level_c() {
+    const SKETCH: &str = r#"
+volatile byte presses;
+void press() { presses++; }
+unsigned long next;
+void setup() {
+  Serial.begin(115200);
+  pinMode(2, INPUT_PULLUP);
+  attachInterrupt(digitalPinToInterrupt(2), press, FALLING);
+  Serial.print("accurate mode, ATmega328P @ 16 MHz\n");
+}
+void loop() {
+  if (millis() >= next) {
+    int a0 = analogRead(A0);
+    analogWrite(9, a0 >> 2);
+    Serial.print("t="); Serial.print(next); Serial.print(" a0="); Serial.print(a0);
+    Serial.print(" presses="); Serial.print(presses); Serial.print("\n");
+    next += 250;
+  }
+  if (Serial.available()) {
+    char c = Serial.read();
+    Serial.print("echo "); Serial.print((char)(c >= 'a' && c <= 'z' ? c - 32 : c)); Serial.print("\n");
+  }
+}
+"#;
+    let dir = variant("uno-accurate", "arduino", |d| {
+        std::fs::remove_file(d.join("firmware/uno/firmware.hex")).unwrap();
+        std::fs::write(d.join("firmware/uno/sketch.ino"), SKETCH).unwrap();
+        edit_file(
+            &d.join("project.json"),
+            r#""kind": "uno","#,
+            r#""kind": "uno", "params": { "accurate": 1 },"#,
+        );
+    });
+    let (c, arduino) = (run("uno-accurate", "1.2s"), run_dir(&dir, "1.2s"));
+    assert_eq!(arduino["serial"], c["serial"]);
+    assert!(codes(&arduino).is_empty(), "{arduino}");
+    let ma = |r: &serde_json::Value| r["leds_ma"]["led1"].as_f64().unwrap();
+    assert!(
+        (ma(&arduino) - ma(&c)).abs() < 0.1,
+        "{} vs {} mA",
+        ma(&arduino),
+        ma(&c)
+    );
+    assert!(
+        dir.join(".build/uno.hex").exists(),
+        "built for the ATmega328P, not wasm"
+    );
+}
+
+/// Fast and accurate mode run the same sketch to the same output (millis() quantises to the
+/// 1.024 ms timer0 overflow on a real Uno, hence 999).
+#[test]
+fn uno_sketches_give_the_same_output_in_both_modes() {
+    for example in [
+        "blink",
+        "button",
+        "analog",
+        "night-light",
+        "user-component",
+        "uno-esp32-uart",
+    ] {
+        let dir = variant(example, "accurate", |d| {
+            let p = d.join("project.json");
+            let mut j: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
+            for part in j["parts"].as_array_mut().unwrap() {
+                if part["kind"] == "uno" {
+                    part["params"] = serde_json::json!({ "accurate": 1 });
+                }
+            }
+            std::fs::write(&p, j.to_string()).unwrap();
+        });
+        let (fast, accurate) = (run(example, "2.1s"), run_dir(&dir, "2.1s"));
+        let want = fast["serial"].to_string();
+        let want = want.replace("t=1000", "t=999").replace("t=2000", "t=1999"); // blink
+        assert_eq!(accurate["serial"].to_string(), want, "{example}");
+        assert_eq!(accurate["leds_ma"], fast["leds_ma"], "{example}");
+    }
+}
+
 #[test]
 fn bad_hex_firmware_is_refused() {
     let dir = variant("uno-accurate", "badhex", |d| {

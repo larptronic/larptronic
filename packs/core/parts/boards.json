@@ -154,7 +154,9 @@
     "model": {
       "kind": "builtin",
       "id": "mcu",
-      "params": {}
+      "params": {
+        "accurate": 0.0
+      }
     },
     "visual": {
       "layout": "uno"
@@ -412,7 +414,9 @@
     "model": {
       "kind": "builtin",
       "id": "mcu",
-      "params": {}
+      "params": {
+        "accurate": 0.0
+      }
     },
     "visual": {
       "layout": "esp32"

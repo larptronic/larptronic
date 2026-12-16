@@ -37,10 +37,17 @@ pub fn load_project(dir: &Path) -> Result<(Project, BTreeMap<String, Firmware>),
             };
             firmware.insert(part.id.clone(), fw);
         } else if sketch.exists() {
-            let out = dir.join(".build").join(format!("{}.wasm", part.id));
-            build_sketch(&tc, &sketch, &out)?;
-            let wasm = std::fs::read(&out).map_err(|e| e.to_string())?;
-            firmware.insert(part.id.clone(), wasm.into());
+            // A board's `accurate` parameter builds the sketch for the ATmega328P instead of wasm.
+            let accurate = project.param(part, "accurate") >= 0.5;
+            let ext = if accurate { "hex" } else { "wasm" };
+            let out = dir.join(".build").join(format!("{}.{ext}", part.id));
+            if accurate {
+                build_avr_sketch(&tc, &sketch, &out)?;
+            } else {
+                build_sketch(&tc, &sketch, &out)?;
+            }
+            let fw = std::fs::read(&out).map_err(|e| e.to_string())?;
+            firmware.insert(part.id.clone(), fw.into());
         }
     }
     Ok((project, firmware))
@@ -131,5 +138,68 @@ pub fn build_sketch(tc: &Path, src: &Path, out: &Path) -> Result<(), String> {
     let _ = std::fs::remove_file(&sketch_o);
     let _ = std::fs::remove_file(&runtime_o);
     result?;
+    std::fs::rename(&tmp, out).map_err(|e| format!("{}: {e}", out.display()))
+}
+
+/// Compiles `src` against the AVR Arduino core in `toolchain/avr` into Intel HEX at `out`, for
+/// accurate mode (ATmega328P, 16 MHz). Needs avr-gcc + avr-libc (`LT_AVR_GCC` overrides).
+pub fn build_avr_sketch(tc: &Path, src: &Path, out: &Path) -> Result<(), String> {
+    if let Some(dir) = out.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    let gcc = std::env::var("LT_AVR_GCC").unwrap_or_else(|_| "avr-g++".into());
+    let elf = out.with_extension(format!("{}.elf", std::process::id()));
+    let tmp = elf.with_extension("hex.tmp");
+    let run = |cmd: &mut Command, what: &str| -> Result<(), String> {
+        let output = cmd
+            .output()
+            .map_err(|e| format!("cannot start {what} (install gcc-avr + avr-libc): {e}"))?;
+        if output.status.success() {
+            return Ok(());
+        }
+        Err(format!(
+            "{what} failed:\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        ))
+    };
+    let avr = tc.join("avr");
+    // shortcut: no Arduino prototype generation, as in fast mode.
+    let result = run(
+        Command::new(&gcc)
+            .args([
+                "-mmcu=atmega328p",
+                "-DF_CPU=16000000UL",
+                "-Os",
+                "-std=gnu++17",
+            ])
+            .args(["-fno-exceptions", "-fno-rtti", "-fno-threadsafe-statics"])
+            .args([
+                "-ffunction-sections",
+                "-fdata-sections",
+                "-Wl,--gc-sections",
+            ])
+            .arg("-I")
+            .arg(&avr)
+            .args(["-include", "Arduino.h", "-x", "c++"])
+            .arg(src)
+            .arg(avr.join("core.cpp"))
+            .arg("-o")
+            .arg(&elf),
+        &format!("compiling {}", src.display()),
+    )
+    .and_then(|()| {
+        run(
+            Command::new(gcc.replace("g++", "objcopy"))
+                .args(["-O", "ihex", "-R", ".eeprom"])
+                .arg(&elf)
+                .arg(&tmp),
+            "avr-objcopy",
+        )
+    });
+    let _ = std::fs::remove_file(&elf);
+    if let Err(e) = result {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
     std::fs::rename(&tmp, out).map_err(|e| format!("{}: {e}", out.display()))
 }

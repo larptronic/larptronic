@@ -1,6 +1,6 @@
 //! `lt`: headless workbench runner (CI, golden traces, future automation host).
 //!
-//!   lt build <sketch.ino> [-o out.wasm]
+//!   lt build <sketch.ino> [-o out.wasm | -o out.hex (accurate mode, ATmega328P)]
 //!   lt run <project-dir> [--for 2s] [--stim file.json] [--json]
 //!   lt pack validate <pack-dir>
 //!   lt pack schema
@@ -66,7 +66,12 @@ fn build_cmd(args: &[String]) -> Result<(), String> {
     let out = flag(args, "-o")
         .map(PathBuf::from)
         .unwrap_or_else(|| src.with_extension("wasm"));
-    lt_cli::build_sketch(&lt_cli::dev_toolchain_dir(), src, &out)?;
+    let tc = lt_cli::dev_toolchain_dir();
+    if out.extension().is_some_and(|e| e == "hex") {
+        lt_cli::build_avr_sketch(&tc, src, &out)?;
+    } else {
+        lt_cli::build_sketch(&tc, src, &out)?;
+    }
     println!("{}", out.display());
     Ok(())
 }

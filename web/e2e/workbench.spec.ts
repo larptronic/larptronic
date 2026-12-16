@@ -222,6 +222,14 @@ test('an Uno runs HEX firmware in accurate mode, from an example or a loaded fil
   await expect(page.getByTestId('mode')).toBeVisible();
   await page.getByRole('button', { name: 'Run' }).click();
   await expect(page.getByTestId('serial')).toContainText('accurate mode, ATmega328P');
+
+  // A sketch for accurate mode needs avr-gcc, which only the desktop app has.
+  const mode = page.getByLabel('Accurate mode (0/1)');
+  await mode.fill('1');
+  await mode.blur();
+  await page.getByRole('button', { name: 'Sketch' }).click();
+  await page.getByRole('button', { name: 'Build & run' }).click();
+  await expect(page.getByRole('alert')).toContainText('Accurate-mode builds need avr-gcc');
 });
 
 test('the timeline rewinds the run and replays it to the same state', async ({ page }) => {

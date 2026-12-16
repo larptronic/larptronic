@@ -1,0 +1,92 @@
+// Clean-room Arduino-compatible API for accurate mode: an ATmega328P (Uno pinout) built with
+// avr-gcc and run instruction by instruction. Written from the public Arduino language reference
+// and the ATmega328P datasheet; no Arduino core source was used. Same API as the fast-mode header
+// (toolchain/include/Arduino.h), plus attachInterrupt.
+#pragma once
+#include <avr/interrupt.h>
+#include <avr/io.h>
+#include <avr/pgmspace.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+extern "C" {
+void setup(void);
+void loop(void);
+}
+
+#define HIGH 1
+#define LOW 0
+#define INPUT 0
+#define OUTPUT 1
+#define INPUT_PULLUP 2
+#define CHANGE 1
+#define FALLING 2
+#define RISING 3
+#define LED_BUILTIN 13
+#define A0 14
+#define A1 15
+#define A2 16
+#define A3 17
+#define A4 18
+#define A5 19
+#define DEC 10
+#define HEX 16
+#define BIN 2
+#define OCT 8
+#define F(s) (s)
+#define PI 3.1415926535897932384626433832795
+#define digitalPinToInterrupt(p) ((p) == 2 ? 0 : (p) == 3 ? 1 : -1)
+
+typedef uint8_t byte;
+typedef bool boolean;
+
+void pinMode(uint8_t pin, uint8_t mode);
+void digitalWrite(uint8_t pin, uint8_t value);
+int digitalRead(uint8_t pin);
+int analogRead(uint8_t pin);
+void analogWrite(uint8_t pin, int value);
+unsigned long micros();
+unsigned long millis();
+void delay(unsigned long ms);
+void delayMicroseconds(unsigned int us);
+void attachInterrupt(uint8_t n, void (*fn)(), int mode);
+void detachInterrupt(uint8_t n);
+inline void interrupts() { sei(); }
+inline void noInterrupts() { cli(); }
+
+template <class T, class U> inline auto min(T a, U b) -> decltype(a < b ? a : b) { return a < b ? a : b; }
+template <class T, class U> inline auto max(T a, U b) -> decltype(a > b ? a : b) { return a > b ? a : b; }
+template <class T> inline T abs(T x) { return x < 0 ? -x : x; }
+template <class T, class L, class H> inline T constrain(T x, L lo, H hi) { return x < lo ? lo : (x > hi ? hi : x); }
+inline long map(long x, long in_min, long in_max, long out_min, long out_max) {
+  return (x - in_min) * (out_max - out_min) / (in_max - in_min) + out_min;
+}
+long random(long max);
+long random(long min, long max);
+void randomSeed(unsigned long seed);
+
+// USART0, also the serial monitor. Received bytes go to a 64-byte buffer from the RX interrupt.
+class HardwareSerial {
+ public:
+  void begin(unsigned long baud);
+  void end();
+  int available();
+  int read();
+  void flush();
+  explicit operator bool() const { return true; }
+  size_t write(uint8_t b);
+  size_t write(const char* s);
+  size_t print(const char* s) { return write(s); }
+  size_t print(char c) { return write((uint8_t)c); }
+  size_t print(long v, int base = DEC);
+  size_t print(unsigned long v, int base = DEC);
+  size_t print(int v, int base = DEC) { return print((long)v, base); }
+  size_t print(unsigned int v, int base = DEC) { return print((unsigned long)v, base); }
+  size_t print(unsigned char v, int base = DEC) { return print((unsigned long)v, base); }
+  size_t print(double v, int digits = 2);
+  size_t println() { return write("\r\n"); }
+  template <class T> size_t println(T v) { size_t n = print(v); return n + println(); }
+  template <class T> size_t println(T v, int fmt) { size_t n = print(v, fmt); return n + println(); }
+};
+extern HardwareSerial Serial;

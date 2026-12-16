@@ -17,7 +17,7 @@ const LIVE: Record<string, { key: string; label: string; min: number; max: numbe
   ldr: [{ key: 'lux', label: 'Light, 1–100k lux (live)', min: 1, max: 100_000, log: true }],
   ntc: [{ key: 'temp_c', label: 'Temperature, −20–120 °C (live)', min: -20, max: 120 }],
 };
-const PARAM_LABELS: Record<string, string> = { ohms: 'Resistance (Ω)', watts: 'Power rating (W)', vf: 'Forward voltage (V)', if_ref: 'Reference current (A)', n: 'Ideality', rs: 'Series R (Ω)', if_max: 'Max current (A)', pos: 'Position (0–1)', vr_max: 'Max reverse voltage (V)', vz: 'Zener voltage (V)', iz_ref: 'Zener test current (A)', rz: 'Zener impedance (Ω)', p_max: 'Max power (W)', on: 'On (0/1)', v: 'Voltage (V)', r_int: 'Internal resistance (Ω)', i_max: 'Max current (A)', r10: 'Resistance at 10 lux (Ω)', gamma: 'Gamma', r_dark: 'Dark resistance (Ω)', lux: 'Light (lux)', r25: 'Resistance at 25 °C (Ω)', beta: 'Beta (K)', temp_c: 'Temperature (°C)', bf: 'Forward gain β', br: 'Reverse gain', vbe: 'Vbe at ref. current (V)', ic_ref: 'Ref. collector current (A)', ic_max: 'Max collector current (A)', vth: 'Threshold voltage (V)', k: 'Transconductance k (A/V²)', lambda: 'Channel-length modulation (1/V)', vgs_max: 'Max |Vgs| (V)', id_max: 'Max drain current (A)' };
+const PARAM_LABELS: Record<string, string> = { ohms: 'Resistance (Ω)', watts: 'Power rating (W)', vf: 'Forward voltage (V)', if_ref: 'Reference current (A)', n: 'Ideality', rs: 'Series R (Ω)', if_max: 'Max current (A)', pos: 'Position (0–1)', vr_max: 'Max reverse voltage (V)', vz: 'Zener voltage (V)', iz_ref: 'Zener test current (A)', rz: 'Zener impedance (Ω)', p_max: 'Max power (W)', on: 'On (0/1)', v: 'Voltage (V)', r_int: 'Internal resistance (Ω)', i_max: 'Max current (A)', r10: 'Resistance at 10 lux (Ω)', gamma: 'Gamma', r_dark: 'Dark resistance (Ω)', lux: 'Light (lux)', r25: 'Resistance at 25 °C (Ω)', beta: 'Beta (K)', temp_c: 'Temperature (°C)', bf: 'Forward gain β', br: 'Reverse gain', vbe: 'Vbe at ref. current (V)', ic_ref: 'Ref. collector current (A)', ic_max: 'Max collector current (A)', vth: 'Threshold voltage (V)', k: 'Transconductance k (A/V²)', lambda: 'Channel-length modulation (1/V)', vgs_max: 'Max |Vgs| (V)', id_max: 'Max drain current (A)', accurate: 'Accurate mode (0/1)' };
 
 async function fetchOk(url: string) {
   const r = await fetch(url);
@@ -294,7 +294,8 @@ export function App() {
     if (!backend.compile) return;
     setBuilding(true);
     try {
-      const wasm = await backend.compile(sketch);
+      const def = partDef(board.kind)?.model.params.accurate ?? 0;
+      const wasm = await backend.compile(sketch, (board.params?.accurate ?? def) >= 0.5);
       setFirmwareBytes({ ...firmwareRef.current, [board.id]: wasm });
       backend.setFirmware(board.id, { wasm });
       setError('');
@@ -418,7 +419,9 @@ export function App() {
                 </label>
               )}
               {sel.kind.startsWith('user/') && <button onClick={() => editComponent(partDef(sel.kind)!)}>Edit component</button>}
-              {Object.entries({ ...partDef(sel.kind)?.model.params, ...sel.params }).map(([k, v]) => (
+              {Object.entries({ ...partDef(sel.kind)?.model.params, ...sel.params })
+                .filter(([k]) => k !== 'accurate' || partDef(sel.kind)?.board?.mcu === 'ATmega328P')
+                .map(([k, v]) => (
                 <label key={k} className="field">
                   {PARAM_LABELS[k] ?? k}
                   <input

@@ -224,7 +224,8 @@ pub const BUILTINS: &[Builtin] = &[
     Builtin {
         id: "mcu",
         pins: None,
-        params: &[],
+        // 1 = run the sketch in accurate mode (ATmega328P boards only).
+        params: &["accurate"],
     },
     Builtin {
         id: "resistor",
