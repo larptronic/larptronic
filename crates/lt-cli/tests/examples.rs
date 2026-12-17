@@ -1334,7 +1334,9 @@ fn bumper_car_backs_off_the_wall_in_both_modes() {
         .output()
         .unwrap();
     assert!(!out.status.success());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("a switch or a ranger rides a body"));
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("a ranger or a line sensor rides a body")
+    );
 }
 
 #[test]
@@ -1369,6 +1371,42 @@ fn sonar_car_ranges_the_wall_and_brakes_in_both_modes() {
         assert!(last > 8.5 && last < brake, "{serial}");
         let c = r["mech"]["contacts"].as_array().unwrap();
         assert!(!c.iter().any(|p| p[0] == "wall" || p[1] == "wall"), "{c:?}");
+    }
+}
+
+#[test]
+fn line_follower_tracks_the_tape_in_both_modes() {
+    let accurate = variant("line-follower", "accurate", |d| {
+        edit_file(
+            &d.join("project.json"),
+            "\"kind\": \"uno\",",
+            "\"kind\": \"uno\", \"params\": { \"accurate\": 1 },",
+        );
+    });
+    for r in [run("line-follower", "1800ms"), run_dir(&accurate, "1800ms")] {
+        assert!(codes(&r).is_empty(), "{:?}", codes(&r));
+        let serial = r["serial"]["uno"].as_str().unwrap();
+        let last = serial.lines().last().unwrap();
+        let n = |side: &str| -> u32 {
+            (last
+                .split(side)
+                .nth(1)
+                .unwrap()
+                .split_whitespace()
+                .next()
+                .unwrap())
+            .parse()
+            .unwrap()
+        };
+        // It starts square to the axes over a tape that veers 8° left: one turn left onto it,
+        // then right turns as it weaves along the tape's left edge.
+        assert!(n("L ") >= 1 && n("R ") >= 1, "{serial}");
+        let p = &r["mech"]["bodies"]["chassis"]["pos"];
+        let (x, z) = (p[0].as_f64().unwrap(), p[2].as_f64().unwrap());
+        let t = 8f64.to_radians();
+        // Off the tape's centreline: ~5 mm, where driving straight on would be ~11 cm.
+        let off = x * t.sin() + z * t.cos();
+        assert!(x > 0.7 && off.abs() < 0.01, "{x} {z} {off}");
     }
 }
 
