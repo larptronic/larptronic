@@ -420,3 +420,11 @@ test('3D bench editor: add a bench and a body, refuse a joint that does not buil
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(page.getByTestId('bench')).toHaveCount(0);
 });
+
+test('3D bench: an IR obstacle module turns the car away from a wall', async ({ page }) => {
+  await open(page, 'obstacle-car');
+  await page.getByRole('button', { name: '3D bench' }).click();
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByTestId('serial')).toContainText('obstacle at');
+  await expect(page.getByTestId('serial')).toContainText('clear');
+});

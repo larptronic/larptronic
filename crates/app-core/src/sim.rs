@@ -345,7 +345,13 @@ enum Mounted {
     /// A ranging sensor (a part with `distance_cm`, e.g. HC-SR04) on a body, looking along the
     /// body's x from its centre: `distance_cm` to the first other body, 500 when nothing is
     /// within 4.5 m (beyond the module's 4 m, so it times out).
-    Ranger { part: usize, body: usize },
+    /// With `reflect` (the part also has `reflectance`, e.g. an IR obstacle module) it also gets
+    /// the hit body's `reflectance`, 0 with none.
+    Ranger {
+        part: usize,
+        body: usize,
+        reflect: bool,
+    },
     /// A reflective sensor (a part with `reflectance`, e.g. TCRT5000) on a body, looking along
     /// the body's x: `reflectance` of the first other body within `REFLECT_M`, 0 (no light
     /// back) when there is none.
@@ -716,6 +722,9 @@ impl Simulator {
                                 Ok(Mounted::Ranger {
                                     part,
                                     body: index(m.bodies.iter().map(|b| &b.id).collect(), b)?,
+                                    reflect: project.def(kind).is_some_and(|d| {
+                                        d.model.params.contains_key("reflectance")
+                                    }),
                                 })
                             }
                             (Some(b), None)
@@ -1246,6 +1255,7 @@ impl Simulator {
             .collect();
         // Stalled: over a window of STALL_MS powered, the joint turned less than a tenth of
         // what the voltage would spin it freely (robust to a jammed joint rocking on a limit).
+        // The window opens once the joint no longer turns against the voltage.
         let held: Vec<_> = {
             let m = self.mech.as_mut().expect("mech");
             let mut held = vec![];
@@ -1254,6 +1264,14 @@ impl Simulator {
                     w.0 = 0;
                     continue;
                 };
+                // Still turning back against the drive faster than the stall bound (a reversal
+                // braking): the window opens once it slows, or it would net forward and back to
+                // nothing. A jammed joint rocking on a limit stays under the bound.
+                let back = -f64::from(m.world.speed(j)) * (v * ke).signum();
+                if back > 0.1 * v.abs() / ke.abs() {
+                    w.0 = 0;
+                    continue;
+                }
                 let a = m.world.angle(j);
                 if w.0 == 0 {
                     w.1 = a;
@@ -1314,12 +1332,18 @@ impl Simulator {
                     let old = ov.insert((*part, "on".into()), on);
                     flipped |= old != Some(on);
                 }
-                Mounted::Ranger { part, body } => {
-                    let cm = m
-                        .world
-                        .range(*body, 4.5)
-                        .map_or(500.0, |(_, r)| f64::from(r) * 100.0);
+                Mounted::Ranger {
+                    part,
+                    body,
+                    reflect,
+                } => {
+                    let hit = m.world.range(*body, 4.5);
+                    let cm = hit.map_or(500.0, |(_, r)| f64::from(r) * 100.0);
                     ov.insert((*part, "distance_cm".into()), cm);
+                    if *reflect {
+                        let r = hit.map_or(0.0, |(b, _)| m.reflectance[b]);
+                        ov.insert((*part, "reflectance".into()), f64::from(r));
+                    }
                 }
                 Mounted::Reflector { part, body } => {
                     let r =
