@@ -428,3 +428,24 @@ test('3D bench: an IR obstacle module turns the car away from a wall', async ({ 
   await expect(page.getByTestId('serial')).toContainText('obstacle at');
   await expect(page.getByTestId('serial')).toContainText('clear');
 });
+
+test('3D bench: picking a body shows it and opens the editor at its entry', async ({ page }) => {
+  await open(page, 'sonar-car');
+  await page.getByRole('button', { name: '3D bench' }).click();
+  const bench = page.getByTestId('bench');
+  await expect(bench).toBeVisible();
+  const box = (await bench.boundingBox())!;
+  // The view frames the bodies, so its centre lands on the floor.
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  const info = page.getByTestId('body-info');
+  await expect(info).toContainText('ground');
+  await expect(info).toContainText('box · fixed');
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(info).toContainText('Touching wheel_l');
+  await info.getByRole('button', { name: 'Edit…' }).click();
+  const selected = await page.getByLabel('Bench JSON').evaluate((t: HTMLTextAreaElement) => t.value.slice(t.selectionStart, t.selectionEnd));
+  expect(selected).toBe('"id": "ground",');
+  // Empty space clears the pick.
+  await page.mouse.click(box.x + 5, box.y + 5);
+  await expect(info).toHaveCount(0);
+});

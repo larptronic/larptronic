@@ -2,7 +2,7 @@
 // joint or a mount. The core builds the bench on `setMech` and refuses one that does not build.
 // shortcut: JSON text, no per-field forms or picking in the 3D view; add those if hand-editing
 // gets in the way.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Mech } from './backend/types';
 
 export const NEW_MECH: Mech = {
@@ -16,8 +16,16 @@ const fresh = (base: string, ids: string[]) => {
   return n === 1 ? base : base + n;
 };
 
-export function MechEditor({ mech, save, remove, close }: { mech: Mech; save: (m: Mech) => void; remove?: () => void; close: () => void }) {
+export function MechEditor({ mech, focus, save, remove, close }: { mech: Mech; focus?: string; save: (m: Mech) => void; remove?: () => void; close: () => void }) {
   const [text, setText] = useState(JSON.stringify(mech, null, 2));
+  const area = useRef<HTMLTextAreaElement>(null);
+  // Opened from a picked body: select its entry's id line.
+  useEffect(() => {
+    const at = focus === undefined ? -1 : text.indexOf(`"id": ${JSON.stringify(focus)}`);
+    if (at < 0 || !area.current) return;
+    area.current.focus();
+    area.current.setSelectionRange(at, text.indexOf('\n', at));
+  }, []);
   const [error, setError] = useState('');
   const parse = (): Mech | null => {
     try {
@@ -59,7 +67,7 @@ export function MechEditor({ mech, save, remove, close }: { mech: Mech; save: (m
         <button type="button" onClick={() => add((m) => (m.mounts ??= []).push({ part: 'part-id', body: bodies(m).at(-1) }))}>+ Mount</button>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
-      <textarea className="code" spellCheck={false} value={text} onChange={(e) => setText(e.target.value)} aria-label="Bench JSON" />
+      <textarea ref={area} className="code" spellCheck={false} value={text} onChange={(e) => setText(e.target.value)} aria-label="Bench JSON" />
       <div className="row">
         <button type="submit">Save bench</button>
         {remove && <button type="button" onClick={remove}>Remove bench</button>}
