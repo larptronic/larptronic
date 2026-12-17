@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Analysis } from './Analysis';
 import { createBackend, type SimBackend } from './backend/api';
-import type { Command, Firmware, Project, RunReport } from './backend/types';
+import type { Command, Firmware, Mech, Project, RunReport } from './backend/types';
 import { ComponentEditor, NEW_COMPONENT } from './ComponentEditor';
+import { MechEditor, NEW_MECH } from './MechEditor';
 import { isBoard, isPython, modelOf, partDef, PARTS, setProjectComponents, sketchFile } from './library';
 import { layoutOf } from './parts';
 import type { PartDef } from './library';
@@ -106,7 +107,8 @@ export function App() {
   const [selected, setSelected] = useState<string | null>(null);
   const [monitor, setMonitor] = useState('');
   const [loaded, setLoaded] = useState('');
-  const [tab, setTab] = useState<'serial' | 'sketch' | 'analysis' | 'component'>('serial');
+  const [tab, setTab] = useState<'serial' | 'sketch' | 'analysis' | 'component' | 'bench'>('serial');
+  const [editingMech, setEditingMech] = useState<Mech | null>(null);
   const [editing, setEditing] = useState<PartDef | null>(null);
   const [error, setError] = useState('');
   // Live control values (switch/pot/ldr/ntc), injected into the running sim but not saved in the project.
@@ -119,7 +121,7 @@ export function App() {
   };
   const liveValue = (p: Project['parts'][number], key: string) => live[`${p.id}.${key}`] ?? p.params?.[key] ?? partDef(p.kind)!.model.params[key];
   // The view's callbacks are created once; this ref sees the current project and live values.
-  useEffect(() => setLive({}), [source]);
+  useEffect(() => (setLive({}), setEditingMech(null)), [source]);
   const pressRef = useRef<(id: string, down: boolean) => void>(() => {});
   pressRef.current = (id, down) => {
     const part = project?.parts.find((p) => p.id === id);
@@ -158,6 +160,15 @@ export function App() {
       (e: Error) => setError(e.message),
     );
   const exec = (cmd: Command) => backend && apply(backend.execute(cmd));
+  const closeMech = () => {
+    setEditingMech(null);
+    setTab('serial');
+  };
+  const saveMech = (mech: Mech | null) =>
+    backend?.execute({ cmd: 'setMech', mech }).then(
+      (p) => (show(p), setError(''), closeMech(), setView(mech ? 'bench' : 'circuit')),
+      (e: Error) => setError(e.message),
+    );
 
   const openFiles = async (files: Files) => {
     if (!backend) return;
@@ -463,10 +474,11 @@ export function App() {
         <div className="stage">
           <canvas ref={canvasRef} className="viewport" data-testid="circuit" />
           {bench && <canvas ref={benchCanvas} className="viewport bench" data-testid="bench" />}
-          {mech && (
+          {project && (
             <div className="views" role="group" aria-label="View">
-              <button className={view === 'circuit' ? 'on' : ''} onClick={() => setView('circuit')}>Circuit</button>
-              <button className={view === 'bench' ? 'on' : ''} onClick={() => setView('bench')}>3D bench</button>
+              {mech && <button className={view === 'circuit' ? 'on' : ''} onClick={() => setView('circuit')}>Circuit</button>}
+              {mech && <button className={view === 'bench' ? 'on' : ''} onClick={() => setView('bench')}>3D bench</button>}
+              <button onClick={() => (setEditingMech(mech ?? NEW_MECH), setTab('bench'))}>{mech ? 'Edit bench…' : '+ 3D bench…'}</button>
               {bench && report?.mech && (
                 <span className="muted" data-testid="bench-joints">
                   {[
@@ -581,8 +593,11 @@ export function App() {
               <button className={tab === 'sketch' ? 'on' : ''} onClick={() => setTab('sketch')}>Sketch</button>
               <button className={tab === 'analysis' ? 'on' : ''} onClick={() => setTab('analysis')}>Analysis</button>
               {editing && <button className={tab === 'component' ? 'on' : ''} onClick={() => setTab('component')}>Component</button>}
+              {editingMech && <button className={tab === 'bench' ? 'on' : ''} onClick={() => setTab('bench')}>Bench</button>}
             </div>
-            {tab === 'component' && editing ? (
+            {tab === 'bench' && editingMech ? (
+              <MechEditor key={JSON.stringify(editingMech)} mech={editingMech} save={saveMech} remove={mech ? () => saveMech(null) : undefined} close={closeMech} />
+            ) : tab === 'component' && editing ? (
               <ComponentEditor
                 key={editing.id}
                 def={editing}
