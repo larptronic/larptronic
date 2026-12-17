@@ -102,11 +102,13 @@ impl Circuit {
         for it in 1..=200 {
             iterations = it;
             let x = self.newton_step(&vd, &reference);
-            // Settled when every node moves less than 1 nV plus 0.1 ppm of its voltage: nodes
-            // held only by GΩ leakage carry ~1e-8 V of rounding noise at a few volts.
+            // Settled when every node and junction moves less than 1 nV plus 0.1 ppm of the
+            // largest voltage in the circuit: nodes held only by GΩ leakage carry rounding noise
+            // of ~1e-8 V at the circuit's scale, whatever their own voltage.
+            let tol = 1e-9 + 1e-7 * x.iter().fold(0.0, |m: f64, x| m.max(x.abs()));
             let mut settled = true;
             for i in 1..n {
-                settled &= (x[i - 1] - v[i]).abs() < 1e-9 + 1e-7 * x[i - 1].abs();
+                settled &= (x[i - 1] - v[i]).abs() < tol;
                 v[i] = x[i - 1];
             }
             let mut junction_moved = false;
@@ -134,7 +136,7 @@ impl Circuit {
                     _ => continue,
                 };
                 junction_moved |=
-                    (limited[0] - d[0]).abs() > 1e-9 || (limited[1] - d[1]).abs() > 1e-9;
+                    (limited[0] - d[0]).abs() > tol || (limited[1] - d[1]).abs() > tol;
                 *d = limited;
             }
             if !junction_moved && settled && it > 1 {
@@ -890,6 +892,52 @@ mod tests {
         let s = c.solve();
         assert!(s.converged, "{} iterations", s.iterations);
         assert!((s.v[outs[0]] - 3.0).abs() < 0.1, "{:?}", s.v);
+    }
+
+    #[test]
+    fn a_bridge_overrun_by_back_emf_converges() {
+        // A bench motor spun faster than the supply can drive it (back-EMF 6.4 V from 6 V): the
+        // bridge's conducting switches are reverse-biased, so the motor loop floats on leakage
+        // and its rounding noise is ~1e-8 V even where the node itself sits near 0 V.
+        let mut c = Circuit {
+            nodes: 2,
+            elements: vec![Element::Source {
+                pos: 1,
+                neg: 0,
+                v: 6.0,
+                r: 0.6,
+            }],
+        };
+        let is = led_is(0.9, 1.0, 2.0);
+        let (a, b) = (c.add_node(), c.add_node());
+        // Reverse diagonal on: VS → b and a → GND conduct, the other two are open.
+        for (top, bottom, r) in [(1, a, 1e9), (a, 0, 0.6), (1, b, 0.6), (b, 0, 1e9)] {
+            let mid = c.add_node();
+            c.elements.push(Element::Diode {
+                a: top,
+                k: mid,
+                is,
+                n: 2.0,
+            });
+            c.elements.push(Element::Resistor {
+                a: mid,
+                b: bottom,
+                r,
+            });
+        }
+        c.elements.push(Element::Source {
+            pos: a,
+            neg: b,
+            v: -6.4,
+            r: 4.0,
+        });
+        let s = c.solve();
+        assert!(s.converged, "{} iterations", s.iterations);
+        assert!(
+            (s.v[a] - s.v[b] + 6.4).abs() < 1e-3,
+            "no current: {:?}",
+            s.v
+        );
     }
 
     #[test]

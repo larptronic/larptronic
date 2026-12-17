@@ -867,6 +867,111 @@
   },
   {
     "schema": 1,
+    "id": "core/tcrt5000-module",
+    "name": "Reflective IR line sensor with comparator board (TCRT5000, AO + DO)",
+    "version": "1.0.0",
+    "category": [
+      "input",
+      "sensor",
+      "line"
+    ],
+    "visual": {
+      "layout": "tcrt5000"
+    },
+    "pins": [
+      {
+        "id": "VCC",
+        "electrical": {
+          "kind": "power"
+        }
+      },
+      {
+        "id": "GND",
+        "electrical": {
+          "kind": "ground"
+        }
+      },
+      {
+        "id": "DO",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "AO",
+        "electrical": {
+          "kind": "io"
+        }
+      }
+    ],
+    "model": {
+      "kind": "script",
+      "id": "script",
+      "params": {
+        "reflectance": 0.9,
+        "threshold": 0.4,
+        "vih": 2.0,
+        "vil": 0.8,
+        "r_out": 1000.0
+      },
+      "source": "// TCRT5000 reflective IR sensor with comparator board (clean-room approximation): the\n// phototransistor pulls AO from VCC (no light back: black, or nothing within ~15 mm) down to\n// 0.1·VCC (white) as live param reflectance goes 0 → 1; DO (LM393 with pull-up) is low while\n// reflectance ≥ threshold (the board's trimmer). Polled every millisecond, as a robot moves.\nfn init() {\n    this.update();\n}\n\nfn update() {\n    let v = read(\"VCC\") - read(\"GND\");\n    let r = param(\"reflectance\");\n    let f = if r < 0.0 { 0.0 } else if r > 1.0 { 1.0 } else { r };\n    drive(\"AO\", read(\"GND\") + v * (1.0 - 0.9 * f));\n    drive(\"DO\", if r >= param(\"threshold\") { read(\"GND\") } else { read(\"VCC\") });\n    timer(1.0);\n}\n\nfn on_timer() {\n    this.update();\n}\n"
+    },
+    "mpn": [
+      "TCRT5000"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/ir-obstacle-module",
+    "name": "IR obstacle sensor with comparator board (FC-51 class, OUT)",
+    "version": "1.0.0",
+    "category": [
+      "input",
+      "sensor",
+      "distance"
+    ],
+    "visual": {
+      "layout": "irobstacle"
+    },
+    "pins": [
+      {
+        "id": "OUT",
+        "electrical": {
+          "kind": "io"
+        }
+      },
+      {
+        "id": "GND",
+        "electrical": {
+          "kind": "ground"
+        }
+      },
+      {
+        "id": "VCC",
+        "electrical": {
+          "kind": "power"
+        }
+      }
+    ],
+    "model": {
+      "kind": "script",
+      "id": "script",
+      "params": {
+        "distance_cm": 100.0,
+        "reflectance": 0.9,
+        "range_cm": 10.0,
+        "vih": 2.0,
+        "vil": 0.8,
+        "r_out": 1000.0
+      },
+      "source": "// IR obstacle module (FC-51 class, clean-room approximation): an IR LED and photodiode side by\n// side; the LM393 pulls OUT low while enough light comes back. Light back falls with the\n// square of the distance, so the trimmer's range_cm (for white, reflectance 0.9) shrinks as\n// sqrt(reflectance / 0.9) for darker surfaces. Live params distance_cm and reflectance.\nfn init() {\n    this.update();\n}\n\nfn update() {\n    let r = param(\"reflectance\");\n    let reach = if r > 0.0 { param(\"range_cm\") * (r / 0.9).sqrt() } else { 0.0 };\n    let near = param(\"distance_cm\") <= reach;\n    drive(\"OUT\", if near { read(\"GND\") } else { read(\"VCC\") });\n    timer(1.0);\n}\n\nfn on_timer() {\n    this.update();\n}\n"
+    },
+    "mpn": [
+      "FC-51"
+    ]
+  },
+  {
+    "schema": 1,
     "id": "core/water-level-sensor",
     "name": "Water level sensor (exposed traces, analog)",
     "version": "1.0.0",

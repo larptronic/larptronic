@@ -371,3 +371,60 @@ test('3D bench: an L298N drives a two-wheel car', async ({ page }) => {
   await expect(page.getByTestId('bench-joints')).toContainText('left');
   await expect(page.getByTestId('bench-joints')).toContainText('ground↔wheel_l');
 });
+
+test('3D bench: a servo turns a geared arm half as far', async ({ page }) => {
+  await open(page, 'gear-arm');
+  await page.getByRole('button', { name: '3D bench' }).click();
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByTestId('serial')).toContainText('150');
+  await expect(page.getByTestId('bench-joints')).toContainText('output -3');
+});
+
+test('3D bench: an HC-SR04 ranges the wall and the car brakes', async ({ page }) => {
+  await open(page, 'sonar-car');
+  await page.getByRole('button', { name: '3D bench' }).click();
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByTestId('serial')).toContainText('50.5 cm');
+  await expect(page.getByTestId('serial')).toContainText('brake at');
+});
+
+test('3D bench: a bumper microswitch stops the car at a wall', async ({ page }) => {
+  await open(page, 'bumper-car');
+  await page.getByRole('button', { name: '3D bench' }).click();
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByTestId('serial')).toContainText('bump at');
+  await expect(page.getByTestId('serial')).toContainText('clear turn');
+});
+
+test('3D bench: two TCRT5000 boards steer a car along a tape line', async ({ page }) => {
+  await open(page, 'line-follower');
+  await page.getByRole('button', { name: '3D bench' }).click();
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByTestId('serial')).toContainText(/turns L 1 R [1-9]/);
+});
+
+test('3D bench editor: add a bench and a body, refuse a joint that does not build, undo', async ({ page }) => {
+  await open(page, 'button');
+  await expect(page.getByTestId('bench')).toHaveCount(0);
+  await page.getByRole('button', { name: '+ 3D bench…' }).click();
+  await page.getByRole('button', { name: '+ Body' }).click();
+  await expect(page.getByLabel('Bench JSON')).toHaveValue(/"id": "body"/);
+  await page.getByRole('button', { name: 'Save bench' }).click();
+  await expect(page.getByTestId('bench')).toBeVisible();
+  await page.getByRole('button', { name: 'Edit bench…' }).click();
+  await page.getByRole('button', { name: '+ Joint' }).click();
+  const json = page.getByLabel('Bench JSON');
+  await json.fill((await json.inputValue()).replace('"axis": [', '"servo": "nope",\n"axis": ['));
+  await page.getByRole('button', { name: 'Save bench' }).click();
+  await expect(page.getByRole('alert')).toContainText('`nope` is not a servo');
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByTestId('bench')).toHaveCount(0);
+});
+
+test('3D bench: an IR obstacle module turns the car away from a wall', async ({ page }) => {
+  await open(page, 'obstacle-car');
+  await page.getByRole('button', { name: '3D bench' }).click();
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByTestId('serial')).toContainText('obstacle at');
+  await expect(page.getByTestId('serial')).toContainText('clear');
+});

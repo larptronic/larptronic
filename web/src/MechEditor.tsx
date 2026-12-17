@@ -1,0 +1,70 @@
+// Editor for the project's 3D bench (`mech`): its JSON, with buttons that append a body, a
+// joint or a mount. The core builds the bench on `setMech` and refuses one that does not build.
+// shortcut: JSON text, no per-field forms or picking in the 3D view; add those if hand-editing
+// gets in the way.
+import { useState } from 'react';
+import type { Mech } from './backend/types';
+
+export const NEW_MECH: Mech = {
+  bodies: [{ id: 'ground', shape: { box: [1, 0.02, 1] }, pos: [0, -0.01, 0], fixed: true }],
+};
+
+/** First of `base`, `base2`, `base3`… not in `ids`. */
+const fresh = (base: string, ids: string[]) => {
+  let n = 1;
+  while (ids.includes(n === 1 ? base : base + n)) n++;
+  return n === 1 ? base : base + n;
+};
+
+export function MechEditor({ mech, save, remove, close }: { mech: Mech; save: (m: Mech) => void; remove?: () => void; close: () => void }) {
+  const [text, setText] = useState(JSON.stringify(mech, null, 2));
+  const [error, setError] = useState('');
+  const parse = (): Mech | null => {
+    try {
+      return JSON.parse(text);
+    } catch (e) {
+      setError(`Invalid JSON: ${(e as Error).message}`);
+      return null;
+    }
+  };
+  const add = (f: (m: Mech) => void) => {
+    const m = parse();
+    if (!m) return;
+    f(m);
+    setError('');
+    setText(JSON.stringify(m, null, 2));
+  };
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const m = parse();
+    if (m) save(m);
+  };
+  const bodies = (m: Mech) => m.bodies.map((b) => b.id);
+  return (
+    <form className="component-editor" aria-label="Bench editor" onSubmit={submit}>
+      <h3>3D bench</h3>
+      <div className="row">
+        <button type="button" onClick={() => add((m) => m.bodies.push({ id: fresh('body', bodies(m)), shape: { box: [0.05, 0.05, 0.05] }, pos: [0, 0.1, 0], mass_kg: 0.1 }))}>+ Body</button>
+        <button
+          type="button"
+          onClick={() =>
+            add((m) => {
+              const [a, b] = [bodies(m)[0] ?? 'a', bodies(m).at(-1) ?? 'b'];
+              (m.joints ??= []).push({ id: fresh('joint', m.joints.map((j) => j.id)), a, b, anchor: [0, 0.1, 0], axis: [0, 0, 1] });
+            })
+          }
+        >
+          + Joint
+        </button>
+        <button type="button" onClick={() => add((m) => (m.mounts ??= []).push({ part: 'part-id', body: bodies(m).at(-1) }))}>+ Mount</button>
+      </div>
+      {error && <p className="error" role="alert">{error}</p>}
+      <textarea className="code" spellCheck={false} value={text} onChange={(e) => setText(e.target.value)} aria-label="Bench JSON" />
+      <div className="row">
+        <button type="submit">Save bench</button>
+        {remove && <button type="button" onClick={remove}>Remove bench</button>}
+        <button type="button" onClick={close}>Close</button>
+      </div>
+    </form>
+  );
+}

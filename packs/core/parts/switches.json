@@ -73,5 +73,48 @@
     "visual": {
       "layout": "spdt"
     }
+  },
+  {
+    "schema": 1,
+    "id": "core/microswitch",
+    "name": "Lever microswitch (limit switch)",
+    "version": "1.0.0",
+    "category": [
+      "input",
+      "switch"
+    ],
+    "pins": [
+      {
+        "id": "C",
+        "name": "common",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "1",
+        "name": "NC",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "2",
+        "name": "NO",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "spdt",
+      "params": {
+        "on": 0
+      }
+    },
+    "visual": {
+      "layout": "spdt"
+    }
   }
 ]

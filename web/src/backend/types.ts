@@ -34,10 +34,12 @@ export type Shape = { box: [number, number, number] } | { cylinder: { radius: nu
 
 export interface Mech {
   gravity?: [number, number, number];
-  bodies: { id: string; shape: Shape; pos: [number, number, number]; mass_kg?: number; fixed?: boolean; friction?: number; rot_deg?: [number, number, number] }[];
+  bodies: { id: string; shape: Shape; pos: [number, number, number]; mass_kg?: number; fixed?: boolean; friction?: number; rot_deg?: [number, number, number]; reflectance?: number }[];
   joints?: { id: string; kind?: 'revolute' | 'prismatic' | 'fixed' | 'ball'; a: string; b: string; anchor: [number, number, number]; axis?: [number, number, number]; limits_deg?: [number, number]; limits_mm?: [number, number]; servo?: string; motor?: string; zero_deg?: number }[];
   /** Circuit sensors on the bench: an MPU-6050 on a body, an encoder on a joint. */
   mounts?: { part: string; body?: string; joint?: string }[];
+  /** Joint `b` turns `ratio` times as far as joint `a` (negative: the other way). */
+  gears?: { a: string; b: string; ratio: number }[];
 }
 
 /** Body poses (position, quaternion x y z w), hinge angles, slide travels and touching pairs at the end of the run. */
@@ -66,6 +68,7 @@ export type Command =
   | { cmd: 'movePart'; id: string; x: number; y: number }
   | { cmd: 'defineComponent'; def: PartDef }
   | { cmd: 'removeComponent'; kind: string }
+  | { cmd: 'setMech'; mech: Mech | null }
   | { cmd: 'setAmbient'; value: number | null }
   | { cmd: 'batch'; cmds: Command[] };
 

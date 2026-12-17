@@ -316,6 +316,8 @@ struct MechSim {
     held_ms: Vec<u32>,
     /// Per joint: the DC motor part turning it, if any.
     motors: Vec<Option<usize>>,
+    /// Per body: its surface reflectance, for reflective sensors.
+    reflectance: Vec<f32>,
     /// Per joint: its motor's back-EMF in `EMF_STEP`s (0 without a motor).
     emf: Vec<i32>,
     /// Per joint: milliseconds its motor has been powered in the current window, and the
@@ -336,7 +338,29 @@ enum Mounted {
         turned: f64,
         last: f64,
     },
+    /// A switch (lever microswitch, bumper) on a body: `on` while the body touches another.
+    /// shortcut: no lever travel or actuation force, any touch closes it; model both with a
+    /// spring-loaded prismatic plunger if bounce or force thresholds matter.
+    Switch { part: usize, body: usize },
+    /// A ranging sensor (a part with `distance_cm`, e.g. HC-SR04) on a body, looking along the
+    /// body's x from its centre: `distance_cm` to the first other body, 500 when nothing is
+    /// within 4.5 m (beyond the module's 4 m, so it times out).
+    /// With `reflect` (the part also has `reflectance`, e.g. an IR obstacle module) it also gets
+    /// the hit body's `reflectance`, 0 with none.
+    Ranger {
+        part: usize,
+        body: usize,
+        reflect: bool,
+    },
+    /// A reflective sensor (a part with `reflectance`, e.g. TCRT5000) on a body, looking along
+    /// the body's x: `reflectance` of the first other body within `REFLECT_M`, 0 (no light
+    /// back) when there is none.
+    /// shortcut: one ray, a sharp edge; blur over the spot size if analog line tracking matters.
+    Reflector { part: usize, body: usize },
 }
+
+/// How far a reflective sensor sees (m): a TCRT5000 reads up to ~15 mm.
+const REFLECT_M: f32 = 0.02;
 
 /// What a solved circuit depends on besides the project: pin drives, servo loads, back-EMFs.
 type StateKey = (Vec<Drive>, Vec<u8>, Vec<i32>);
@@ -684,6 +708,35 @@ impl Simulator {
                                     body: index(m.bodies.iter().map(|b| &b.id).collect(), b)?,
                                 })
                             }
+                            (Some(b), None) if matches!(parts::model(kind), "switch" | "spdt") => {
+                                Ok(Mounted::Switch {
+                                    part,
+                                    body: index(m.bodies.iter().map(|b| &b.id).collect(), b)?,
+                                })
+                            }
+                            (Some(b), None)
+                                if project.def(kind).is_some_and(|d| {
+                                    d.model.params.contains_key("distance_cm")
+                                }) =>
+                            {
+                                Ok(Mounted::Ranger {
+                                    part,
+                                    body: index(m.bodies.iter().map(|b| &b.id).collect(), b)?,
+                                    reflect: project.def(kind).is_some_and(|d| {
+                                        d.model.params.contains_key("reflectance")
+                                    }),
+                                })
+                            }
+                            (Some(b), None)
+                                if project.def(kind).is_some_and(|d| {
+                                    d.model.params.contains_key("reflectance")
+                                }) =>
+                            {
+                                Ok(Mounted::Reflector {
+                                    part,
+                                    body: index(m.bodies.iter().map(|b| &b.id).collect(), b)?,
+                                })
+                            }
                             (None, Some(j))
                                 if project.def(kind).is_some_and(|d| {
                                     d.model.params.contains_key("detents_per_rev")
@@ -697,13 +750,14 @@ impl Simulator {
                                 })
                             }
                             _ => Err(format!(
-                                "mech mount `{}`: an MPU6050 rides a body, an encoder a joint",
+                                "mech mount `{}`: an MPU6050, a switch, a ranger or a line sensor rides a body, an encoder a joint",
                                 mt.part
                             )),
                         }
                     })
                     .collect::<Result<Vec<_>, String>>()?;
                 Some(MechSim {
+                    reflectance: m.bodies.iter().map(|b| b.reflectance).collect(),
                     mounts,
                     emf: vec![0; motors.len()],
                     watch: vec![(0, 0.0); motors.len()],
@@ -794,12 +848,17 @@ impl Simulator {
             let script = (self.scripts.iter().enumerate())
                 .filter_map(|(k, s)| s.timer.map(|t| (t, 2, k)))
                 .min();
+            // A bench switch can flip a pin at any bench step: accurate cores stop there to see it.
+            let bench = (self.mech.as_ref())
+                .filter(|m| (m.mounts.iter()).any(|mt| matches!(mt, Mounted::Switch { .. })))
+                .map(|m| m.next);
             for i in 0..self.boards.len() {
                 if self.boards[i].next.is_none() && matches!(self.boards[i].fw, Some(Mcu::Avr(_))) {
                     let limit = [stim, script]
                         .into_iter()
                         .flatten()
                         .map(|e| e.0)
+                        .chain(bench)
                         .chain(self.other_boards_horizon(i))
                         .fold(t_end, SimTime::min);
                     self.run_avr(i, limit);
@@ -1196,6 +1255,7 @@ impl Simulator {
             .collect();
         // Stalled: over a window of STALL_MS powered, the joint turned less than a tenth of
         // what the voltage would spin it freely (robust to a jammed joint rocking on a limit).
+        // The window opens once the joint no longer turns against the voltage.
         let held: Vec<_> = {
             let m = self.mech.as_mut().expect("mech");
             let mut held = vec![];
@@ -1204,6 +1264,14 @@ impl Simulator {
                     w.0 = 0;
                     continue;
                 };
+                // Still turning back against the drive faster than the stall bound (a reversal
+                // braking): the window opens once it slows, or it would net forward and back to
+                // nothing. A jammed joint rocking on a limit stays under the bound.
+                let back = -f64::from(m.world.speed(j)) * (v * ke).signum();
+                if back > 0.1 * v.abs() / ke.abs() {
+                    w.0 = 0;
+                    continue;
+                }
                 let a = m.world.angle(j);
                 if w.0 == 0 {
                     w.1 = a;
@@ -1251,8 +1319,37 @@ impl Simulator {
         }
         m.world.step();
         m.steps += 1;
+        let mut flipped = false;
+        let touching = if (m.mounts.iter()).any(|mt| matches!(mt, Mounted::Switch { .. })) {
+            m.world.contacts()
+        } else {
+            vec![]
+        };
         for mt in &mut m.mounts {
             match mt {
+                Mounted::Switch { part, body } => {
+                    let on = f64::from(touching.iter().any(|&(a, b)| a == *body || b == *body));
+                    let old = ov.insert((*part, "on".into()), on);
+                    flipped |= old != Some(on);
+                }
+                Mounted::Ranger {
+                    part,
+                    body,
+                    reflect,
+                } => {
+                    let hit = m.world.range(*body, 4.5);
+                    let cm = hit.map_or(500.0, |(_, r)| f64::from(r) * 100.0);
+                    ov.insert((*part, "distance_cm".into()), cm);
+                    if *reflect {
+                        let r = hit.map_or(0.0, |(b, _)| m.reflectance[b]);
+                        ov.insert((*part, "reflectance".into()), f64::from(r));
+                    }
+                }
+                Mounted::Reflector { part, body } => {
+                    let r =
+                        (m.world.range(*body, REFLECT_M)).map_or(0.0, |(b, _)| m.reflectance[b]);
+                    ov.insert((*part, "reflectance".into()), f64::from(r));
+                }
                 Mounted::Imu { part, body } => {
                     let (f, w) = m.world.imu(*body);
                     let g = |x: f32| f64::from(x) / 9.80665;
@@ -1352,6 +1449,10 @@ impl Simulator {
             let m = self.mech.as_mut().expect("mech");
             (m.load, m.emf) = (load, emf);
             self.solved = self.cache.remove(&self.drive_key());
+        }
+        if flipped {
+            self.solved = None;
+            self.cache.clear(); // a bench switch moved: every cached state is stale
         }
     }
 
@@ -2906,8 +3007,8 @@ impl Simulator {
                         push(&mut c, el, idx, Role::Rail);
                     }
                     // Each output: a transistor (junction + r_on when saturated) to VS and one to
-                    // GND. Both always exist, open ones as 1 GΩ, so the PWM on/off circuits have
-                    // the same elements.
+                    // GND, conducting one way. Both always exist, open ones as 1 GΩ, so the PWM
+                    // on/off circuits have the same elements.
                     let (is, n) = led_model(self.param(idx, "vsat"), 1.0, 2.0);
                     let r_on = self.param(idx, "r_on").max(1e-3);
                     let k = self.bridges.iter().position(|&b| b == idx).expect("bridge");
@@ -2942,6 +3043,13 @@ impl Simulator {
                                 idx,
                                 Role::Out(out),
                             );
+                        }
+                        // The module's flyback diodes, OUT → VS and GND → OUT: a turning motor's
+                        // current always has a path, so braking (both low) brakes and reversing
+                        // returns current to the supply.
+                        let (is, n) = led_model(self.param(idx, "vf_flyback"), 1.0, 2.0);
+                        for (a, k) in [(pin, node(id, "VS")), (gnd, pin)] {
+                            push(&mut c, Element::Diode { a, k, is, n }, idx, Role::Out(out));
                         }
                     }
                 }

@@ -1269,3 +1269,234 @@ fn robot_car_drives_and_spins_in_both_modes() {
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("an encoder a joint"));
 }
+
+#[test]
+fn bumper_car_backs_off_the_wall_in_both_modes() {
+    let accurate = variant("bumper-car", "accurate", |d| {
+        edit_file(
+            &d.join("project.json"),
+            "\"kind\": \"uno\",",
+            "\"kind\": \"uno\", \"params\": { \"accurate\": 1 },",
+        );
+    });
+    for r in [run("bumper-car", "1500ms"), run_dir(&accurate, "1500ms")] {
+        // Backing off a spinning-forward motor overruns the bridge: the solver must still settle.
+        assert!(codes(&r).is_empty(), "{:?}", codes(&r));
+        // The bumper's front is 0.3 m from the wall: ~0.64 s at ~0.48 m/s.
+        let serial = r["serial"]["uno"].as_str().unwrap();
+        let at: f64 = serial
+            .split("bump at ")
+            .nth(1)
+            .unwrap()
+            .lines()
+            .next()
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        assert!((at - 640.0).abs() < 60.0, "{serial}");
+        assert!(serial.contains("clear turn\r\nstop"), "{serial}");
+        // Backed off and turned: the bumper no longer touches the wall.
+        let x = r["mech"]["bodies"]["chassis"]["pos"][0].as_f64().unwrap();
+        assert!(x < 0.15, "x {x}");
+        let c = r["mech"]["contacts"].as_array().unwrap();
+        assert!(
+            !c.iter().any(|p| p[0] == "bumper" || p[1] == "bumper"),
+            "{c:?}"
+        );
+    }
+    // Without the wall nothing presses the switch.
+    let open = variant("bumper-car", "nowall", |d| {
+        edit_file(
+            &d.join("project.json"),
+            "0.4,\n          0.06",
+            "5.0,\n          0.06",
+        );
+    });
+    let r = run_dir(&open, "1s");
+    assert!(
+        !r["serial"]["uno"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("bump"),
+        "{r}"
+    );
+    // A switch rides a body, not a joint.
+    let bad = variant("bumper-car", "badmount", |d| {
+        edit_file(
+            &d.join("project.json"),
+            "\"part\": \"bump\",\n        \"body\": \"bumper\"",
+            "\"part\": \"bump\",\n        \"joint\": \"left\"",
+        );
+    });
+    let out = Command::new(env!("CARGO_BIN_EXE_lt"))
+        .args(["run", bad.to_str().unwrap(), "--for", "0.1s"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("a ranger or a line sensor rides a body")
+    );
+}
+
+#[test]
+fn sonar_car_ranges_the_wall_and_brakes_in_both_modes() {
+    let accurate = variant("sonar-car", "accurate", |d| {
+        edit_file(
+            &d.join("project.json"),
+            "\"kind\": \"uno\",",
+            "\"kind\": \"uno\", \"params\": { \"accurate\": 1 },",
+        );
+    });
+    for r in [run("sonar-car", "2s"), run_dir(&accurate, "2s")] {
+        assert!(codes(&r).is_empty(), "{:?}", codes(&r));
+        let serial = r["serial"]["uno"].as_str().unwrap();
+        let cm: Vec<f64> = (serial.lines())
+            .filter_map(|l| l.strip_suffix(" cm")?.parse().ok())
+            .collect();
+        // The bench measures from the module's centre to the wall's face: 0.59 − 0.085 m.
+        assert!((cm[0] - 50.5).abs() < 0.5, "{serial}");
+        assert!(cm.windows(2).all(|w| w[1] <= w[0]), "closing in: {serial}");
+        let brake: f64 = (serial.split("brake at ").nth(1).unwrap())
+            .split(' ')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!((12.0..15.0).contains(&brake), "{serial}");
+        // Both inputs low brake it through a low-side switch and a flyback diode until the
+        // back-EMF drops under their ~1.9 V, then it rolls on a little: it stops short of the
+        // wall (it coasted to ~7 cm before the module had its diodes).
+        let last = *cm.last().unwrap();
+        assert!(last > 8.5 && last < brake, "{serial}");
+        let c = r["mech"]["contacts"].as_array().unwrap();
+        assert!(!c.iter().any(|p| p[0] == "wall" || p[1] == "wall"), "{c:?}");
+    }
+}
+
+#[test]
+fn line_follower_tracks_the_tape_in_both_modes() {
+    let accurate = variant("line-follower", "accurate", |d| {
+        edit_file(
+            &d.join("project.json"),
+            "\"kind\": \"uno\",",
+            "\"kind\": \"uno\", \"params\": { \"accurate\": 1 },",
+        );
+    });
+    for r in [run("line-follower", "1800ms"), run_dir(&accurate, "1800ms")] {
+        assert!(codes(&r).is_empty(), "{:?}", codes(&r));
+        let serial = r["serial"]["uno"].as_str().unwrap();
+        let last = serial.lines().last().unwrap();
+        let n = |side: &str| -> u32 {
+            (last
+                .split(side)
+                .nth(1)
+                .unwrap()
+                .split_whitespace()
+                .next()
+                .unwrap())
+            .parse()
+            .unwrap()
+        };
+        // It starts square to the axes over a tape that veers 8° left: one turn left onto it,
+        // then right turns as it weaves along the tape's left edge.
+        assert!(n("L ") >= 1 && n("R ") >= 1, "{serial}");
+        let p = &r["mech"]["bodies"]["chassis"]["pos"];
+        let (x, z) = (p[0].as_f64().unwrap(), p[2].as_f64().unwrap());
+        let t = 8f64.to_radians();
+        // Off the tape's centreline: ~5 mm, where driving straight on would be ~11 cm.
+        let off = x * t.sin() + z * t.cos();
+        assert!(x > 0.7 && off.abs() < 0.01, "{x} {z} {off}");
+    }
+}
+
+#[test]
+fn obstacle_car_sees_a_white_wall_sooner_than_a_dark_one() {
+    let accurate = variant("obstacle-car", "accurate", |d| {
+        edit_file(
+            &d.join("project.json"),
+            "\"kind\": \"uno\",",
+            "\"kind\": \"uno\", \"params\": { \"accurate\": 1 },",
+        );
+    });
+    let dark = variant("obstacle-car", "dark", |d| {
+        edit_file(
+            &d.join("project.json"),
+            "\"reflectance\": 0.9",
+            "\"reflectance\": 0.1",
+        );
+    });
+    let seen = |r: &serde_json::Value| -> f64 {
+        let serial = r["serial"]["uno"].as_str().unwrap();
+        assert!(serial.contains("clear"), "{serial}");
+        (serial
+            .split("obstacle at ")
+            .nth(1)
+            .unwrap()
+            .split(' ')
+            .next()
+            .unwrap())
+        .parse()
+        .unwrap()
+    };
+    let mut white = vec![];
+    for r in [run("obstacle-car", "3s"), run_dir(&accurate, "3s")] {
+        // The reversal no longer reads as a stall: the window opens once the wheel slows.
+        assert!(codes(&r).is_empty(), "{:?}", codes(&r));
+        let c = r["mech"]["contacts"].as_array().unwrap();
+        assert!(!c.iter().any(|p| p[0] == "wall" || p[1] == "wall"), "{c:?}");
+        // It spun away from the wall: heading about 90° left.
+        let q = &r["mech"]["bodies"]["chassis"]["quat"];
+        let yaw = 2.0 * q[1].as_f64().unwrap().atan2(q[3].as_f64().unwrap());
+        assert!(yaw.to_degrees() > 60.0, "{yaw}");
+        white.push(seen(&r));
+    }
+    // 40.5 cm to the wall and a 10 cm reach for white: 30.5 cm at ~0.45 m/s, ~0.69 s in.
+    assert!(
+        white.iter().all(|&t| (650.0..730.0).contains(&t)),
+        "{white:?}"
+    );
+    // A dark wall (0.1) sends back a ninth of the light: reach sqrt(1/9), ~3.3 cm.
+    let r = run_dir(&dark, "3s");
+    assert!(seen(&r) > white[0] + 100.0, "{} {white:?}", seen(&r));
+    let c = r["mech"]["contacts"].as_array().unwrap();
+    assert!(!c.iter().any(|p| p[0] == "wall" || p[1] == "wall"), "{c:?}");
+}
+
+#[test]
+fn gear_arm_turns_half_as_far_the_other_way_in_both_modes() {
+    let accurate = variant("gear-arm", "accurate", |d| {
+        edit_file(
+            &d.join("project.json"),
+            "\"kind\": \"uno\"",
+            "\"kind\": \"uno\", \"params\": { \"accurate\": 1 }",
+        );
+    });
+    for dir in [examples().join("gear-arm"), accurate] {
+        // Level at the start, the SG90 holding the arm through the mesh.
+        let r = run_dir(&dir, "400ms");
+        assert!(codes(&r).is_empty(), "{:?}", codes(&r));
+        let j = &r["mech"]["joints_deg"];
+        assert!(j["output"].as_f64().unwrap().abs() < 1.0, "{j}");
+        // Servo +60°: the arm settles −30°.
+        let r = run_dir(&dir, "1500ms");
+        assert!(codes(&r).is_empty(), "{:?}", codes(&r));
+        let j = &r["mech"]["joints_deg"];
+        let (i, o) = (j["input"].as_f64().unwrap(), j["output"].as_f64().unwrap());
+        assert!((i - 60.0).abs() < 1.0 && (o + 30.0).abs() < 1.0, "{j}");
+    }
+    // The driven shaft turns only through the mesh.
+    let bad = variant("gear-arm", "badgear", |d| {
+        edit_file(
+            &d.join("project.json"),
+            "\"limits_deg\": [",
+            "\"servo\": \"s1\", \"limits_deg\": [",
+        );
+    });
+    let out = Command::new(env!("CARGO_BIN_EXE_lt"))
+        .args(["run", bad.to_str().unwrap(), "--for", "0.1s"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("driven through one mesh only"));
+}
