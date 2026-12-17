@@ -38,6 +38,8 @@ export interface Mech {
   joints?: { id: string; kind?: 'revolute' | 'prismatic' | 'fixed' | 'ball'; a: string; b: string; anchor: [number, number, number]; axis?: [number, number, number]; limits_deg?: [number, number]; limits_mm?: [number, number]; servo?: string; motor?: string; zero_deg?: number }[];
   /** Circuit sensors on the bench: an MPU-6050 on a body, an encoder on a joint. */
   mounts?: { part: string; body?: string; joint?: string }[];
+  /** Joint `b` turns `ratio` times as far as joint `a` (negative: the other way). */
+  gears?: { a: string; b: string; ratio: number }[];
 }
 
 /** Body poses (position, quaternion x y z w), hinge angles, slide travels and touching pairs at the end of the run. */

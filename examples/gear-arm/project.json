@@ -1,0 +1,144 @@
+{
+  "format": 1,
+  "name": "gear-arm",
+  "parts": [
+    {
+      "id": "uno",
+      "kind": "uno",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "s1",
+      "kind": "core/servo-sg90",
+      "x": 420,
+      "y": -40
+    },
+    {
+      "id": "bat",
+      "kind": "core/battery-4xaa",
+      "x": 420,
+      "y": 180
+    }
+  ],
+  "wires": [
+    {
+      "id": "w1",
+      "a": "s1.GND",
+      "b": "bat.-"
+    },
+    {
+      "id": "w2",
+      "a": "s1.VCC",
+      "b": "bat.+"
+    },
+    {
+      "id": "w3",
+      "a": "s1.SIG",
+      "b": "uno.D9"
+    },
+    {
+      "id": "w4",
+      "a": "bat.-",
+      "b": "uno.GND"
+    }
+  ],
+  "mech": {
+    "bodies": [
+      {
+        "id": "base",
+        "shape": {
+          "box": [
+            0.06,
+            0.06,
+            0.1
+          ]
+        },
+        "pos": [
+          0,
+          0.03,
+          0
+        ],
+        "mass_kg": 0.2,
+        "fixed": true
+      },
+      {
+        "id": "pinion",
+        "shape": {
+          "cylinder": {
+            "radius": 0.01,
+            "height": 0.005,
+            "axis": "z"
+          }
+        },
+        "pos": [
+          0,
+          0.08,
+          -0.035
+        ],
+        "mass_kg": 0.005
+      },
+      {
+        "id": "arm",
+        "shape": {
+          "box": [
+            0.1,
+            0.015,
+            0.02
+          ]
+        },
+        "pos": [
+          0.08,
+          0.08,
+          0
+        ],
+        "mass_kg": 0.03
+      }
+    ],
+    "joints": [
+      {
+        "id": "input",
+        "a": "base",
+        "b": "pinion",
+        "anchor": [
+          0,
+          0.08,
+          -0.035
+        ],
+        "axis": [
+          0,
+          0,
+          1
+        ],
+        "servo": "s1",
+        "zero_deg": 90
+      },
+      {
+        "id": "output",
+        "a": "base",
+        "b": "arm",
+        "anchor": [
+          0.03,
+          0.08,
+          0
+        ],
+        "axis": [
+          0,
+          0,
+          1
+        ],
+        "limits_deg": [
+          -80,
+          80
+        ]
+      }
+    ],
+    "gears": [
+      {
+        "a": "input",
+        "b": "output",
+        "ratio": -0.5
+      }
+    ]
+  }
+}
