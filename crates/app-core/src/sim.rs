@@ -3868,6 +3868,30 @@ mod tests {
     }
 
     #[test]
+    fn open_battery_loop_isolated_from_board_ground_converges() {
+        // An open relay contact: bat.+ dangles, bat.- is not tied to the board's GND.
+        let mut sim = bench(
+            &[
+                ("uno", "uno"),
+                ("bat", "core/battery-9v"),
+                ("rl", "resistor"),
+                ("lamp", "core/led-5mm-white"),
+            ],
+            &[("rl.2", "lamp.A"), ("lamp.K", "bat.-")],
+        );
+        sim.inject(
+            "rl",
+            Action::Set {
+                key: "ohms".into(),
+                value: 330.0,
+            },
+        )
+        .unwrap();
+        assert_eq!(codes(&mut sim), Vec::<String>::new());
+        assert_eq!(sim.report().leds_ma["lamp"], 0.0);
+    }
+
+    #[test]
     fn zener_regulates_and_battery_needs_no_board() {
         let mut sim = bench(
             &[

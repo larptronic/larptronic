@@ -11,7 +11,7 @@ pub type Node = usize;
 
 /// Thermal voltage at 300 K.
 pub const VT: f64 = 0.025_852;
-/// Conductance from every node to ground; keeps floating nodes solvable.
+/// Conductance to ground from every node with a path to it; keeps floating nodes solvable.
 pub const GMIN: f64 = 1e-12;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -98,9 +98,10 @@ impl Circuit {
         let mut vd: Vec<[f64; 2]> = self.elements.iter().map(|_| [0.0; 2]).collect();
         let mut converged = false;
         let mut iterations = 0;
+        let reference = self.references();
         for it in 1..=200 {
             iterations = it;
-            let x = self.newton_step(&vd);
+            let x = self.newton_step(&vd, &reference);
             // Settled when every node moves less than 1 nV plus 0.1 ppm of its voltage: nodes
             // held only by GΩ leakage carry ~1e-8 V of rounding noise at a few volts.
             let mut settled = true;
@@ -148,7 +149,47 @@ impl Circuit {
         }
     }
 
-    fn newton_step(&self, vd: &[[f64; 2]]) -> Vec<f64> {
+    /// Per node, the node it is referenced to: ground for nodes with a path to it (through any
+    /// element terminal), else one anchor per isolated island (a source's `neg` if it has one).
+    /// GMIN from an island to an unrelated ground would forward-bias dangling junctions with
+    /// picoamps that Newton cannot settle; the island gets a 1 S tie at its anchor instead,
+    /// which carries no current, so voltages within it are unchanged.
+    fn references(&self) -> Vec<Node> {
+        let n = self.nodes.max(1);
+        let mut parent: Vec<Node> = (0..n).collect();
+        fn find(p: &mut [Node], mut x: Node) -> Node {
+            while p[x] != x {
+                p[x] = p[p[x]];
+                x = p[x];
+            }
+            x
+        }
+        for e in &self.elements {
+            let t: &[Node] = match e {
+                Element::Resistor { a, b, .. } | Element::Motor { a, b, .. } => &[*a, *b],
+                Element::Source { pos, neg, .. } => &[*pos, *neg],
+                Element::Diode { a, k, .. } => &[*a, *k],
+                Element::Bjt { c, b, e, .. } => &[*c, *b, *e],
+                // The gate stamps nothing: a net driven only by it is its own island.
+                Element::Mosfet { d, s, .. } => &[*d, *s],
+            };
+            for w in t.windows(2) {
+                let (ra, rb) = (find(&mut parent, w[0]), find(&mut parent, w[1]));
+                // The smaller root wins, so ground stays its own root.
+                parent[ra.max(rb)] = ra.min(rb);
+            }
+        }
+        let mut anchor: Vec<Node> = (0..n).collect();
+        for e in self.elements.iter().rev() {
+            if let Element::Source { neg, .. } = *e {
+                let r = find(&mut parent, neg);
+                anchor[r] = if r == 0 { 0 } else { neg };
+            }
+        }
+        (0..n).map(|i| anchor[find(&mut parent, i)]).collect()
+    }
+
+    fn newton_step(&self, vd: &[[f64; 2]], reference: &[Node]) -> Vec<f64> {
         let m = self.nodes.max(1) - 1;
         let mut g = vec![0.0; m * m];
         let mut rhs = vec![0.0; m];
@@ -174,7 +215,11 @@ impl Circuit {
             }
         };
         for i in 0..m {
-            g[i * m + i] += GMIN;
+            g[i * m + i] += match reference[i + 1] {
+                0 => GMIN,
+                r if r == i + 1 => 1.0,
+                _ => 0.0,
+            };
         }
         // Linearized current i0 + Σ g·(v[p] − v[q]) flowing `from` → `to` through the device.
         let stamp_vccs = |from: Node,
@@ -435,7 +480,7 @@ fn pnjlim(vnew: f64, vold: f64, nvt: f64, is: f64) -> f64 {
     }
 }
 
-/// Solves `a x = b` in place (b becomes x), partial pivoting. Matrix is non-singular thanks to GMIN.
+/// Solves `a x = b` in place (b becomes x), partial pivoting. Matrix is non-singular thanks to GMIN and island anchors.
 fn gauss(a: &mut [f64], b: &mut [f64], n: usize) {
     for col in 0..n {
         let piv = (col..n)
@@ -752,6 +797,51 @@ mod tests {
             s.current(&c.elements[3]) < -0.01,
             "collector current flows out"
         );
+        assert_kcl(&c, &s);
+    }
+
+    #[test]
+    fn island_without_ground_path_converges() {
+        // A grounded 5 V rail, and apart from it a 9 V battery whose + dangles: its - feeds an
+        // LED (junction plus series R) back to a resistor that goes nowhere. Only GMIN links
+        // the island to ground.
+        let mut c = circuit(7);
+        c.elements = vec![
+            Element::Source {
+                pos: 1,
+                neg: 0,
+                v: 5.0,
+                r: 0.1,
+            },
+            Element::Source {
+                pos: 2,
+                neg: 3,
+                v: 9.0,
+                r: 1.5,
+            },
+            Element::Resistor {
+                a: 4,
+                b: 5,
+                r: 330.0,
+            },
+            Element::Resistor {
+                a: 5,
+                b: 6,
+                r: 15.0,
+            },
+            Element::Diode {
+                a: 6,
+                k: 3,
+                is: led_is(3.0, 0.02, 2.0),
+                n: 2.0,
+            },
+        ];
+        let s = c.solve();
+        assert!(s.converged, "{} iterations", s.iterations);
+        assert!((s.v[2] - s.v[3] - 9.0).abs() < 1e-6, "{:?}", s.v);
+        // The dangling chain sits at the battery's -: no forward bias from leakage to ground.
+        assert!((s.v[6] - s.v[3]).abs() < 1e-6, "{:?}", s.v);
+        assert!(c.elements.iter().all(|e| s.current(e).abs() < 1e-9));
         assert_kcl(&c, &s);
     }
 
