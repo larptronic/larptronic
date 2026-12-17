@@ -1269,3 +1269,70 @@ fn robot_car_drives_and_spins_in_both_modes() {
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("an encoder a joint"));
 }
+
+#[test]
+fn bumper_car_backs_off_the_wall_in_both_modes() {
+    let accurate = variant("bumper-car", "accurate", |d| {
+        edit_file(
+            &d.join("project.json"),
+            "\"kind\": \"uno\",",
+            "\"kind\": \"uno\", \"params\": { \"accurate\": 1 },",
+        );
+    });
+    for r in [run("bumper-car", "1500ms"), run_dir(&accurate, "1500ms")] {
+        // Backing off a spinning-forward motor overruns the bridge: the solver must still settle.
+        assert!(codes(&r).is_empty(), "{:?}", codes(&r));
+        // The bumper's front is 0.3 m from the wall: ~0.64 s at ~0.48 m/s.
+        let serial = r["serial"]["uno"].as_str().unwrap();
+        let at: f64 = serial
+            .split("bump at ")
+            .nth(1)
+            .unwrap()
+            .lines()
+            .next()
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        assert!((at - 640.0).abs() < 60.0, "{serial}");
+        assert!(serial.contains("clear turn\r\nstop"), "{serial}");
+        // Backed off and turned: the bumper no longer touches the wall.
+        let x = r["mech"]["bodies"]["chassis"]["pos"][0].as_f64().unwrap();
+        assert!(x < 0.15, "x {x}");
+        let c = r["mech"]["contacts"].as_array().unwrap();
+        assert!(
+            !c.iter().any(|p| p[0] == "bumper" || p[1] == "bumper"),
+            "{c:?}"
+        );
+    }
+    // Without the wall nothing presses the switch.
+    let open = variant("bumper-car", "nowall", |d| {
+        edit_file(
+            &d.join("project.json"),
+            "0.4,\n          0.06",
+            "5.0,\n          0.06",
+        );
+    });
+    let r = run_dir(&open, "1s");
+    assert!(
+        !r["serial"]["uno"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("bump"),
+        "{r}"
+    );
+    // A switch rides a body, not a joint.
+    let bad = variant("bumper-car", "badmount", |d| {
+        edit_file(
+            &d.join("project.json"),
+            "\"part\": \"bump\",\n        \"body\": \"bumper\"",
+            "\"part\": \"bump\",\n        \"joint\": \"left\"",
+        );
+    });
+    let out = Command::new(env!("CARGO_BIN_EXE_lt"))
+        .args(["run", bad.to_str().unwrap(), "--for", "0.1s"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("a switch rides a body"));
+}
