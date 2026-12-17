@@ -369,4 +369,5 @@ test('3D bench: an L298N drives a two-wheel car', async ({ page }) => {
   await page.getByRole('button', { name: 'Run' }).click();
   await expect(page.getByTestId('serial')).toContainText('stop');
   await expect(page.getByTestId('bench-joints')).toContainText('left');
+  await expect(page.getByTestId('bench-joints')).toContainText('ground↔wheel_l');
 });

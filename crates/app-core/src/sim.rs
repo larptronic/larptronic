@@ -124,11 +124,16 @@ pub struct RunReport {
     pub end_ms: Option<f64>,
 }
 
-/// Body poses (position in m, rotation quaternion x y z w) and joint angles (°).
+/// Body poses (position in m, rotation quaternion x y z w), hinge angles (°), slide travels
+/// (mm) and the pairs of bodies touching.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct MechReport {
     pub bodies: BTreeMap<String, BodyPose>,
     pub joints_deg: BTreeMap<String, f64>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub joints_mm: BTreeMap<String, f64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub contacts: Vec<[String; 2]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1365,12 +1370,20 @@ impl Simulator {
                 })
                 .collect(),
             joints_deg: (def.joints.iter().enumerate())
+                .filter(|&(j, _)| m.world.kind(j) == physics::JointKind::Revolute)
                 .map(|(j, d)| {
                     (
                         d.id.clone(),
                         round_to(f64::from(m.world.angle(j)).to_degrees(), 1),
                     )
                 })
+                .collect(),
+            joints_mm: (def.joints.iter().enumerate())
+                .filter(|&(j, _)| m.world.kind(j) == physics::JointKind::Prismatic)
+                .map(|(j, d)| (d.id.clone(), round_to(f64::from(m.world.angle(j)) * 1e3, 1)))
+                .collect(),
+            contacts: (m.world.contacts().into_iter())
+                .map(|(a, b)| [def.bodies[a].id.clone(), def.bodies[b].id.clone()])
                 .collect(),
         })
     }

@@ -1193,6 +1193,16 @@ fn robot_car_drives_and_spins_in_both_modes() {
         let p = &r["mech"]["bodies"]["chassis"]["pos"];
         let (x, z) = (p[0].as_f64().unwrap(), p[2].as_f64().unwrap());
         assert!((x - 0.45).abs() < 0.03 && z.abs() < 5e-3, "{p}");
+        // On the floor: both tyres and the caster touch the ground, nothing else.
+        let c = &r["mech"]["contacts"];
+        assert_eq!(
+            c,
+            &serde_json::json!([
+                ["ground", "wheel_l"],
+                ["ground", "wheel_r"],
+                ["ground", "caster"]
+            ]),
+        );
     }
     // Then half a second of spinning in place (left wheel forward) turns it right by > 90°.
     let spun = run("robot-car", "1500ms");
