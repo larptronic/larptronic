@@ -455,7 +455,7 @@ pub const BUILTINS: &[Builtin] = &[
         pins: Some(&[
             "IN1", "IN2", "IN3", "IN4", "ENA", "ENB", "OUT1", "OUT2", "OUT3", "OUT4", "VS", "GND",
         ]),
-        params: &["vih", "r_in", "r_en", "vsat", "r_on", "i_max"],
+        params: &["vih", "r_in", "r_en", "vsat", "r_on", "i_max", "vf_flyback"],
     },
 ];
 

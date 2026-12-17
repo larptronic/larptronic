@@ -2957,8 +2957,8 @@ impl Simulator {
                         push(&mut c, el, idx, Role::Rail);
                     }
                     // Each output: a transistor (junction + r_on when saturated) to VS and one to
-                    // GND. Both always exist, open ones as 1 GΩ, so the PWM on/off circuits have
-                    // the same elements.
+                    // GND, conducting one way. Both always exist, open ones as 1 GΩ, so the PWM
+                    // on/off circuits have the same elements.
                     let (is, n) = led_model(self.param(idx, "vsat"), 1.0, 2.0);
                     let r_on = self.param(idx, "r_on").max(1e-3);
                     let k = self.bridges.iter().position(|&b| b == idx).expect("bridge");
@@ -2993,6 +2993,13 @@ impl Simulator {
                                 idx,
                                 Role::Out(out),
                             );
+                        }
+                        // The module's flyback diodes, OUT → VS and GND → OUT: a turning motor's
+                        // current always has a path, so braking (both low) brakes and reversing
+                        // returns current to the supply.
+                        let (is, n) = led_model(self.param(idx, "vf_flyback"), 1.0, 2.0);
+                        for (a, k) in [(pin, node(id, "VS")), (gnd, pin)] {
+                            push(&mut c, Element::Diode { a, k, is, n }, idx, Role::Out(out));
                         }
                     }
                 }

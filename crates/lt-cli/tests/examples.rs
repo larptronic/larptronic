@@ -1362,9 +1362,11 @@ fn sonar_car_ranges_the_wall_and_brakes_in_both_modes() {
             .parse()
             .unwrap();
         assert!((12.0..15.0).contains(&brake), "{serial}");
-        // It coasts a few cm (the L298N model does not brake) and stops short of the wall.
+        // Both inputs low brake it through a low-side switch and a flyback diode until the
+        // back-EMF drops under their ~1.9 V, then it rolls on a little: it stops short of the
+        // wall (it coasted to ~7 cm before the module had its diodes).
         let last = *cm.last().unwrap();
-        assert!(last > 3.0 && last < brake, "{serial}");
+        assert!(last > 8.5 && last < brake, "{serial}");
         let c = r["mech"]["contacts"].as_array().unwrap();
         assert!(!c.iter().any(|p| p[0] == "wall" || p[1] == "wall"), "{c:?}");
     }
