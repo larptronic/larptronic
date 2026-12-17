@@ -1411,6 +1411,59 @@ fn line_follower_tracks_the_tape_in_both_modes() {
 }
 
 #[test]
+fn obstacle_car_sees_a_white_wall_sooner_than_a_dark_one() {
+    let accurate = variant("obstacle-car", "accurate", |d| {
+        edit_file(
+            &d.join("project.json"),
+            "\"kind\": \"uno\",",
+            "\"kind\": \"uno\", \"params\": { \"accurate\": 1 },",
+        );
+    });
+    let dark = variant("obstacle-car", "dark", |d| {
+        edit_file(
+            &d.join("project.json"),
+            "\"reflectance\": 0.9",
+            "\"reflectance\": 0.1",
+        );
+    });
+    let seen = |r: &serde_json::Value| -> f64 {
+        let serial = r["serial"]["uno"].as_str().unwrap();
+        assert!(serial.contains("clear"), "{serial}");
+        (serial
+            .split("obstacle at ")
+            .nth(1)
+            .unwrap()
+            .split(' ')
+            .next()
+            .unwrap())
+        .parse()
+        .unwrap()
+    };
+    let mut white = vec![];
+    for r in [run("obstacle-car", "3s"), run_dir(&accurate, "3s")] {
+        // The reversal no longer reads as a stall: the window opens once the wheel slows.
+        assert!(codes(&r).is_empty(), "{:?}", codes(&r));
+        let c = r["mech"]["contacts"].as_array().unwrap();
+        assert!(!c.iter().any(|p| p[0] == "wall" || p[1] == "wall"), "{c:?}");
+        // It spun away from the wall: heading about 90° left.
+        let q = &r["mech"]["bodies"]["chassis"]["quat"];
+        let yaw = 2.0 * q[1].as_f64().unwrap().atan2(q[3].as_f64().unwrap());
+        assert!(yaw.to_degrees() > 60.0, "{yaw}");
+        white.push(seen(&r));
+    }
+    // 40.5 cm to the wall and a 10 cm reach for white: 30.5 cm at ~0.45 m/s, ~0.69 s in.
+    assert!(
+        white.iter().all(|&t| (650.0..730.0).contains(&t)),
+        "{white:?}"
+    );
+    // A dark wall (0.1) sends back a ninth of the light: reach sqrt(1/9), ~3.3 cm.
+    let r = run_dir(&dark, "3s");
+    assert!(seen(&r) > white[0] + 100.0, "{} {white:?}", seen(&r));
+    let c = r["mech"]["contacts"].as_array().unwrap();
+    assert!(!c.iter().any(|p| p[0] == "wall" || p[1] == "wall"), "{c:?}");
+}
+
+#[test]
 fn gear_arm_turns_half_as_far_the_other_way_in_both_modes() {
     let accurate = variant("gear-arm", "accurate", |d| {
         edit_file(
