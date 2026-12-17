@@ -129,7 +129,7 @@
     "schema": 1,
     "id": "core/l298n-module",
     "name": "L298N dual H-bridge motor driver module",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "category": [
       "output",
       "driver",
@@ -218,7 +218,8 @@
         "r_en": 10000,
         "vsat": 0.9,
         "r_on": 0.6,
-        "i_max": 2.0
+        "i_max": 2.0,
+        "vf_flyback": 1.0
       }
     },
     "visual": {
