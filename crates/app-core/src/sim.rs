@@ -340,6 +340,10 @@ enum Mounted {
     /// shortcut: no lever travel or actuation force, any touch closes it; model both with a
     /// spring-loaded prismatic plunger if bounce or force thresholds matter.
     Switch { part: usize, body: usize },
+    /// A ranging sensor (a part with `distance_cm`, e.g. HC-SR04) on a body, looking along the
+    /// body's x from its centre: `distance_cm` to the first other body, 500 when nothing is
+    /// within 4.5 m (beyond the module's 4 m, so it times out).
+    Ranger { part: usize, body: usize },
 }
 
 /// What a solved circuit depends on besides the project: pin drives, servo loads, back-EMFs.
@@ -694,6 +698,16 @@ impl Simulator {
                                     body: index(m.bodies.iter().map(|b| &b.id).collect(), b)?,
                                 })
                             }
+                            (Some(b), None)
+                                if project.def(kind).is_some_and(|d| {
+                                    d.model.params.contains_key("distance_cm")
+                                }) =>
+                            {
+                                Ok(Mounted::Ranger {
+                                    part,
+                                    body: index(m.bodies.iter().map(|b| &b.id).collect(), b)?,
+                                })
+                            }
                             (None, Some(j))
                                 if project.def(kind).is_some_and(|d| {
                                     d.model.params.contains_key("detents_per_rev")
@@ -707,7 +721,7 @@ impl Simulator {
                                 })
                             }
                             _ => Err(format!(
-                                "mech mount `{}`: an MPU6050 or a switch rides a body, an encoder a joint",
+                                "mech mount `{}`: an MPU6050, a switch or a ranger rides a body, an encoder a joint",
                                 mt.part
                             )),
                         }
@@ -1278,6 +1292,13 @@ impl Simulator {
                     let on = f64::from(touching.iter().any(|&(a, b)| a == *body || b == *body));
                     let old = ov.insert((*part, "on".into()), on);
                     flipped |= old != Some(on);
+                }
+                Mounted::Ranger { part, body } => {
+                    let cm = m
+                        .world
+                        .range(*body, 4.5)
+                        .map_or(500.0, |r| f64::from(r) * 100.0);
+                    ov.insert((*part, "distance_cm".into()), cm);
                 }
                 Mounted::Imu { part, body } => {
                     let (f, w) = m.world.imu(*body);
