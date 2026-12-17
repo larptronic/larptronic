@@ -2,6 +2,7 @@
 //! returns its inverse, which is what undo replays.
 
 use crate::parts::{self, PartDef};
+use crate::sim::Simulator;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -98,6 +99,10 @@ pub enum Command {
     /// Ambient temperature (°C); `None` restores the 25 °C default.
     SetAmbient {
         value: Option<f64>,
+    },
+    /// Replaces the 3D bench; `None` removes it.
+    SetMech {
+        mech: Option<physics::Mech>,
     },
     Batch {
         cmds: Vec<Command>,
@@ -390,6 +395,9 @@ impl Project {
                     value: std::mem::replace(&mut self.ambient_c, value),
                 }
             }
+            Command::SetMech { mech } => Command::SetMech {
+                mech: std::mem::replace(&mut self.mech, mech),
+            },
             Command::Batch { cmds } => {
                 let mut inverses = Vec::with_capacity(cmds.len());
                 for c in cmds {
@@ -429,7 +437,15 @@ impl Document {
     }
 
     pub fn execute(&mut self, cmd: Command) -> Result<(), String> {
+        let bench = matches!(cmd, Command::SetMech { .. });
         let inv = self.project.apply(cmd)?;
+        // A bench is only checked whole (bodies, joints, the parts it names) when the simulator
+        // builds it, so a new one is built here. Undo and redo skip this: a loaded project's
+        // bench may not build, and going back to it must still work.
+        if bench && let Err(e) = Simulator::new(self.project.clone(), &BTreeMap::new(), vec![]) {
+            self.project.apply(inv).expect("the inverse applies");
+            return Err(e);
+        }
         self.undo.push(inv);
         self.redo.clear();
         Ok(())
@@ -647,5 +663,39 @@ mod tests {
         assert_eq!(p, q);
         assert_eq!(json, q.to_json());
         assert!(Project::from_json(&json.replace("\"format\": 1", "\"format\": 99")).is_err());
+    }
+
+    #[test]
+    fn a_bench_is_built_before_it_is_set_and_undoes() {
+        let mech = |joint_servo: &str| -> Option<physics::Mech> {
+            serde_json::from_value(serde_json::json!({
+                "bodies": [
+                    { "id": "base", "shape": { "box": [0.1, 0.1, 0.1] }, "pos": [0, 0, 0], "fixed": true },
+                    { "id": "arm", "shape": { "box": [0.1, 0.02, 0.02] }, "pos": [0.1, 0, 0] }
+                ],
+                "joints": [{ "id": "j", "a": "base", "b": "arm", "anchor": [0.05, 0, 0], "axis": [0, 0, 1], "servo": joint_servo }]
+            }))
+            .ok()
+        };
+        let mut p = Project::new("t");
+        p.apply(Command::AddPart {
+            part: part("s1", "core/servo-sg90"),
+        })
+        .unwrap();
+        let mut d = Document::new(p);
+        let err = d
+            .execute(Command::SetMech { mech: mech("nope") })
+            .unwrap_err();
+        assert!(err.contains("`nope` is not a servo"), "{err}");
+        assert_eq!(
+            d.project.mech, None,
+            "a refused bench leaves the project as it was"
+        );
+        d.execute(Command::SetMech { mech: mech("s1") }).unwrap();
+        assert_eq!(d.project.mech, mech("s1"));
+        assert!(d.undo());
+        assert_eq!(d.project.mech, None);
+        assert!(d.redo());
+        assert_eq!(d.project.mech, mech("s1"));
     }
 }

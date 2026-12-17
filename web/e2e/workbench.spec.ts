@@ -402,3 +402,21 @@ test('3D bench: two TCRT5000 boards steer a car along a tape line', async ({ pag
   await page.getByRole('button', { name: 'Run' }).click();
   await expect(page.getByTestId('serial')).toContainText(/turns L 1 R [1-9]/);
 });
+
+test('3D bench editor: add a bench and a body, refuse a joint that does not build, undo', async ({ page }) => {
+  await open(page, 'button');
+  await expect(page.getByTestId('bench')).toHaveCount(0);
+  await page.getByRole('button', { name: '+ 3D bench…' }).click();
+  await page.getByRole('button', { name: '+ Body' }).click();
+  await expect(page.getByLabel('Bench JSON')).toHaveValue(/"id": "body"/);
+  await page.getByRole('button', { name: 'Save bench' }).click();
+  await expect(page.getByTestId('bench')).toBeVisible();
+  await page.getByRole('button', { name: 'Edit bench…' }).click();
+  await page.getByRole('button', { name: '+ Joint' }).click();
+  const json = page.getByLabel('Bench JSON');
+  await json.fill((await json.inputValue()).replace('"axis": [', '"servo": "nope",\n"axis": ['));
+  await page.getByRole('button', { name: 'Save bench' }).click();
+  await expect(page.getByRole('alert')).toContainText('`nope` is not a servo');
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByTestId('bench')).toHaveCount(0);
+});

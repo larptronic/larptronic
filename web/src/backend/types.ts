@@ -68,6 +68,7 @@ export type Command =
   | { cmd: 'movePart'; id: string; x: number; y: number }
   | { cmd: 'defineComponent'; def: PartDef }
   | { cmd: 'removeComponent'; kind: string }
+  | { cmd: 'setMech'; mech: Mech | null }
   | { cmd: 'setAmbient'; value: number | null }
   | { cmd: 'batch'; cmds: Command[] };
 
