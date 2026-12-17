@@ -480,6 +480,17 @@ impl World {
         }
     }
 
+    /// Distance (m) from body `b`'s centre along its own x axis to the first other body, if one
+    /// is within `max`: what a ranging sensor on `b` sees, after the last step.
+    /// shortcut: one thin ray, no beam cone or surface angle; cast a fan if wide targets matter.
+    pub fn range(&self, b: usize, max: f32) -> Option<f32> {
+        let h = self.bodies[b];
+        let p = self.w.bodies[h].position();
+        let ray = Ray::new(p.translation, p.rotation * Vector::X);
+        let filter = QueryFilter::default().exclude_rigid_body(h);
+        self.w.cast_ray(&ray, max, true, filter).map(|(_, t)| t)
+    }
+
     /// Kind of joint `j`.
     pub fn kind(&self, j: usize) -> JointKind {
         self.joints[j].kind
@@ -771,5 +782,24 @@ mod tests {
             r#""joints":[{"id":"s","kind":"ball","a":"a","b":"b","anchor":[0,0,0]}],"mounts":[{"part":"enc","joint":"s"}]"#,
         );
         assert!(e.err().unwrap().contains("revolute"));
+    }
+
+    #[test]
+    fn a_ray_along_a_body_finds_the_nearest_other_body() {
+        // A sensor at the origin looking along +x (the wall's face is at 0.49 m); turned 90°
+        // about y (and 0.5 m higher) it looks along −z (the post's face is at 0.29 m).
+        let mut w = world(
+            r#"{"gravity":[0,0,0],"bodies":[
+              {"id":"eye","shape":{"box":[0.004,0.02,0.04]},"pos":[0,0,0],"fixed":true},
+              {"id":"wall","shape":{"box":[0.02,0.2,0.2]},"pos":[0.5,0,0],"fixed":true},
+              {"id":"post","shape":{"box":[0.02,0.2,0.02]},"pos":[0,0.5,-0.3],"fixed":true},
+              {"id":"turned","shape":{"box":[0.004,0.02,0.04]},"pos":[0,0.5,0],"rot_deg":[0,90,0],"fixed":true}]}"#,
+        );
+        w.step();
+        let r = w.range(0, 4.0).unwrap();
+        assert!((r - 0.49).abs() < 1e-4, "{r}");
+        let r = w.range(3, 4.0).unwrap();
+        assert!((r - 0.29).abs() < 1e-4, "{r}");
+        assert_eq!(w.range(0, 0.3), None, "out of range");
     }
 }

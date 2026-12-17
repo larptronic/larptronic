@@ -1334,5 +1334,38 @@ fn bumper_car_backs_off_the_wall_in_both_modes() {
         .output()
         .unwrap();
     assert!(!out.status.success());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("a switch rides a body"));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("a switch or a ranger rides a body"));
+}
+
+#[test]
+fn sonar_car_ranges_the_wall_and_brakes_in_both_modes() {
+    let accurate = variant("sonar-car", "accurate", |d| {
+        edit_file(
+            &d.join("project.json"),
+            "\"kind\": \"uno\",",
+            "\"kind\": \"uno\", \"params\": { \"accurate\": 1 },",
+        );
+    });
+    for r in [run("sonar-car", "2s"), run_dir(&accurate, "2s")] {
+        assert!(codes(&r).is_empty(), "{:?}", codes(&r));
+        let serial = r["serial"]["uno"].as_str().unwrap();
+        let cm: Vec<f64> = (serial.lines())
+            .filter_map(|l| l.strip_suffix(" cm")?.parse().ok())
+            .collect();
+        // The bench measures from the module's centre to the wall's face: 0.59 − 0.085 m.
+        assert!((cm[0] - 50.5).abs() < 0.5, "{serial}");
+        assert!(cm.windows(2).all(|w| w[1] <= w[0]), "closing in: {serial}");
+        let brake: f64 = (serial.split("brake at ").nth(1).unwrap())
+            .split(' ')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!((12.0..15.0).contains(&brake), "{serial}");
+        // It coasts a few cm (the L298N model does not brake) and stops short of the wall.
+        let last = *cm.last().unwrap();
+        assert!(last > 3.0 && last < brake, "{serial}");
+        let c = r["mech"]["contacts"].as_array().unwrap();
+        assert!(!c.iter().any(|p| p[0] == "wall" || p[1] == "wall"), "{c:?}");
+    }
 }
