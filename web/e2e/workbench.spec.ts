@@ -372,6 +372,14 @@ test('3D bench: an L298N drives a two-wheel car', async ({ page }) => {
   await expect(page.getByTestId('bench-joints')).toContainText('ground↔wheel_l');
 });
 
+test('3D bench: a servo turns a geared arm half as far', async ({ page }) => {
+  await open(page, 'gear-arm');
+  await page.getByRole('button', { name: '3D bench' }).click();
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByTestId('serial')).toContainText('150');
+  await expect(page.getByTestId('bench-joints')).toContainText('output -3');
+});
+
 test('3D bench: an HC-SR04 ranges the wall and the car brakes', async ({ page }) => {
   await open(page, 'sonar-car');
   await page.getByRole('button', { name: '3D bench' }).click();

@@ -1369,3 +1369,41 @@ fn sonar_car_ranges_the_wall_and_brakes_in_both_modes() {
         assert!(!c.iter().any(|p| p[0] == "wall" || p[1] == "wall"), "{c:?}");
     }
 }
+
+#[test]
+fn gear_arm_turns_half_as_far_the_other_way_in_both_modes() {
+    let accurate = variant("gear-arm", "accurate", |d| {
+        edit_file(
+            &d.join("project.json"),
+            "\"kind\": \"uno\"",
+            "\"kind\": \"uno\", \"params\": { \"accurate\": 1 }",
+        );
+    });
+    for dir in [examples().join("gear-arm"), accurate] {
+        // Level at the start, the SG90 holding the arm through the mesh.
+        let r = run_dir(&dir, "400ms");
+        assert!(codes(&r).is_empty(), "{:?}", codes(&r));
+        let j = &r["mech"]["joints_deg"];
+        assert!(j["output"].as_f64().unwrap().abs() < 1.0, "{j}");
+        // Servo +60°: the arm settles −30°.
+        let r = run_dir(&dir, "1500ms");
+        assert!(codes(&r).is_empty(), "{:?}", codes(&r));
+        let j = &r["mech"]["joints_deg"];
+        let (i, o) = (j["input"].as_f64().unwrap(), j["output"].as_f64().unwrap());
+        assert!((i - 60.0).abs() < 1.0 && (o + 30.0).abs() < 1.0, "{j}");
+    }
+    // The driven shaft turns only through the mesh.
+    let bad = variant("gear-arm", "badgear", |d| {
+        edit_file(
+            &d.join("project.json"),
+            "\"limits_deg\": [",
+            "\"servo\": \"s1\", \"limits_deg\": [",
+        );
+    });
+    let out = Command::new(env!("CARGO_BIN_EXE_lt"))
+        .args(["run", bad.to_str().unwrap(), "--for", "0.1s"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("driven through one mesh only"));
+}

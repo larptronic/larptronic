@@ -20,6 +20,21 @@ pub struct Mech {
     /// Circuit parts riding on the bench: sensors fed from a body's motion or a joint's angle.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mounts: Vec<MountDef>,
+    /// Gear pairs between revolute joints.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gears: Vec<GearDef>,
+}
+
+/// Joint `b` turns `ratio` times as far as joint `a` (negative: the other way, as two spur
+/// gears in mesh), from the start pose, with the torques this takes on both. `b` is driven
+/// through the mesh, so it carries no servo or motor of its own.
+/// shortcut: no backlash, tooth friction or efficiency; add them as a dead band and a loss
+/// factor on the impulse if a gearbox's play or losses matter.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GearDef {
+    pub a: String,
+    pub b: String,
+    pub ratio: f32,
 }
 
 /// A circuit part (`part`, its id) on a body (an IMU) or on a joint (an encoder).
@@ -162,7 +177,24 @@ pub struct World {
     /// Each body's linear velocity before the last step, for its acceleration.
     before: Vec<Vector>,
     joints: Vec<Joint>,
+    gears: Vec<Gear>,
 }
+
+/// A gear pair in the world: joints `a` and `b`, the ratio, each joint's angle unwrapped from
+/// the start (rad) with the raw angle it was last unwrapped from, and `b`'s speed before the
+/// last step (rad/s).
+#[derive(Clone)]
+struct Gear {
+    a: usize,
+    b: usize,
+    ratio: f32,
+    turned: [f32; 2],
+    last: [f32; 2],
+    spun: f32,
+}
+
+/// Share of the gear pair's angle error corrected per step (Baumgarte).
+const GEAR_BETA: f32 = 0.2;
 
 /// Copies the simulation state; Rapier's pipelines are workspaces, not state, and start fresh.
 impl Clone for World {
@@ -185,6 +217,7 @@ impl Clone for World {
             bodies: self.bodies.clone(),
             before: self.before.clone(),
             joints: self.joints.clone(),
+            gears: self.gears.clone(),
         }
     }
 }
@@ -373,11 +406,68 @@ impl World {
                 ));
             }
         }
+        let mut gears = vec![];
+        let mut extras: Vec<(RigidBodyHandle, MassProperties)> = vec![];
+        for g in &m.gears {
+            let at = |id: &str| {
+                let k = m.joints.iter().position(|j| j.id == id);
+                k.filter(|&k| m.joints[k].kind == JointKind::Revolute)
+                    .ok_or_else(|| {
+                        format!("gear `{}`–`{}`: `{id}` is not a revolute joint", g.a, g.b)
+                    })
+            };
+            let (a, b) = (at(&g.a)?, at(&g.b)?);
+            if a == b || !(g.ratio.is_finite() && g.ratio != 0.0) {
+                return Err(format!(
+                    "gear `{}`–`{}`: two different joints and a nonzero ratio",
+                    g.a, g.b
+                ));
+            }
+            let jb = &m.joints[b];
+            if jb.servo.is_some()
+                || jb.motor.is_some()
+                || m.gears.iter().filter(|o| o.b == g.b).count() > 1
+            {
+                return Err(format!(
+                    "gear `{}`–`{}`: `{}` is driven through one mesh only",
+                    g.a, g.b, g.b
+                ));
+            }
+            // `a` swings `b`'s inertia seen through the ratio: Rapier carries it on `a`'s body,
+            // about the axis, so the mesh's inertial coupling is implicit; a servo on `a` is tuned
+            // for it too.
+            let reflected = g.ratio * g.ratio * joints[b].inertia;
+            joints[a].inertia += reflected;
+            let data = &w.impulse_joints.get(joints[a].h).expect("joint").data;
+            let axis = data.local_frame2.rotation * Vector::X;
+            let extra = MassProperties::with_principal_inertia_frame(
+                Vector::ZERO,
+                0.0,
+                Vector::new(reflected, 0.0, 0.0),
+                Rotation::from_rotation_arc(Vector::X, axis),
+            );
+            match extras.iter_mut().find(|(h, _)| *h == joints[a].b) {
+                Some((_, sum)) => *sum += extra,
+                None => extras.push((joints[a].b, extra)),
+            }
+            gears.push(Gear {
+                a,
+                b,
+                ratio: g.ratio,
+                turned: [0.0; 2],
+                last: [0.0; 2],
+                spun: 0.0,
+            });
+        }
+        for (h, extra) in extras {
+            w.bodies[h].set_additional_mass_properties(extra, false);
+        }
         Ok(Self {
             w,
             before: vec![Vector::ZERO; bodies.len()],
             bodies,
             joints,
+            gears,
         })
     }
 
@@ -450,6 +540,35 @@ impl World {
     pub fn step(&mut self) {
         for (v, &h) in self.before.iter_mut().zip(&self.bodies) {
             *v = self.w.bodies[h].linvel();
+        }
+        // Gears: `b`'s motor (in Rapier's solver, so stiff and stable) holds its speed at the
+        // ratio of `a`'s and pulls back a fifth of any angle drift. The load it carried last
+        // step, less what went into `b`'s own inertia (already on `a`'s body), goes back to `a`
+        // through the mesh: τ_a = −ratio·(τ_b − I_b·α_b).
+        let substeps = self.w.integration_parameters.num_solver_iterations as f32;
+        for k in 0..self.gears.len() {
+            let Gear { a, b, ratio, .. } = self.gears[k];
+            for (i, j) in [a, b].into_iter().enumerate() {
+                let raw = self.angle(j);
+                let g = &mut self.gears[k];
+                let d = raw - g.last[i];
+                g.turned[i] +=
+                    d - core::f32::consts::TAU * libm::roundf(d / core::f32::consts::TAU);
+                g.last[i] = raw;
+            }
+            let [ta, tb] = self.gears[k].turned;
+            let target = ratio * self.speed(a) + GEAR_BETA * (ratio * ta - tb) / DT;
+            let alpha = (self.speed(b) - self.gears[k].spun) / DT;
+            self.gears[k].spun = self.speed(b);
+            let Joint { h, inertia, .. } = self.joints[b];
+            let joint = self.w.impulse_joints.get_mut(h, true).expect("joint");
+            // Rapier's motor impulse counts the other way round from `speed`'s axis.
+            let tau_b = -joint.data.motors[JointAxis::AngX as usize].impulse * substeps / DT;
+            joint
+                .data
+                .set_motor_velocity(JointAxis::AngX, target, inertia / DT)
+                .set_motor_max_force(JointAxis::AngX, f32::MAX);
+            self.drive_torque(a, -ratio * (tau_b - inertia * alpha));
         }
         self.w.step();
         for &h in &self.bodies {
@@ -545,6 +664,7 @@ mod tests {
                 },
             ],
             mounts: vec![],
+            gears: vec![],
             joints: vec![JointDef {
                 id: "j".into(),
                 a: "base".into(),
@@ -646,6 +766,7 @@ mod tests {
                 },
             ],
             mounts: vec![],
+            gears: vec![],
             joints: vec![JointDef {
                 id: "axle".into(),
                 a: "frame".into(),
@@ -801,5 +922,93 @@ mod tests {
         let r = w.range(3, 4.0).unwrap();
         assert!((r - 0.29).abs() < 1e-4, "{r}");
         assert_eq!(w.range(0, 0.3), None, "out of range");
+    }
+
+    #[test]
+    fn a_gear_pair_turns_in_ratio_and_carries_the_load() {
+        // A driver shaft and an arm shaft on a fixed plate, in mesh at −0.5: the arm turns half
+        // as far, the other way. Holding the 20 g arm level at 5 cm takes ~9.8 mN·m at the arm,
+        // so half that at the driver.
+        let mut w = world(
+            r#"{"bodies":[
+              {"id":"plate","shape":{"box":[0.1,0.1,0.01]},"pos":[0,0,-0.02],"fixed":true},
+              {"id":"pinion","shape":{"cylinder":{"radius":0.01,"height":0.005,"axis":"z"}},"pos":[0,0,0],"mass_kg":0.005},
+              {"id":"arm","shape":{"box":[0.1,0.01,0.01]},"pos":[0.05,0.03,0],"mass_kg":0.02}],
+             "joints":[
+              {"id":"in","a":"plate","b":"pinion","anchor":[0,0,0],"axis":[0,0,1]},
+              {"id":"out","a":"plate","b":"arm","anchor":[0,0.03,0],"axis":[0,0,1]}],
+             "gears":[{"a":"in","b":"out","ratio":-0.5}]}"#,
+        );
+        run(&mut w, 0.0, 0.176, 500);
+        assert!(w.angle(1).abs() < 0.02, "held level: {}", w.angle(1));
+        let t = w.torque(0);
+        assert!(
+            (t - 0.5 * 0.02 * 9.81 * 0.05).abs() < 1e-3,
+            "driver torque {t}"
+        );
+        run(&mut w, 1.0, 0.176, 1000);
+        assert!(
+            (w.angle(0) - 1.0).abs() < 0.02,
+            "driver at 1 rad: {}",
+            w.angle(0)
+        );
+        assert!(
+            (w.angle(1) + 0.5).abs() < 0.02,
+            "arm at −0.5 rad: {}",
+            w.angle(1)
+        );
+        // Spinning the driver past a full turn keeps the mesh (angles unwrap).
+        let mut w = world(
+            r#"{"gravity":[0,0,0],"bodies":[
+              {"id":"plate","shape":{"box":[0.1,0.1,0.01]},"pos":[0,0,-0.02],"fixed":true},
+              {"id":"x","shape":{"cylinder":{"radius":0.01,"height":0.005,"axis":"z"}},"pos":[0,0,0]},
+              {"id":"y","shape":{"cylinder":{"radius":0.02,"height":0.005,"axis":"z"}},"pos":[0.03,0,0]}],
+             "joints":[
+              {"id":"x","a":"plate","b":"x","anchor":[0,0,0],"axis":[0,0,1],"motor":"m"},
+              {"id":"y","a":"plate","b":"y","anchor":[0.03,0,0],"axis":[0,0,1]}],
+             "gears":[{"a":"x","b":"y","ratio":-0.5}]}"#,
+        );
+        for _ in 0..2000 {
+            w.drive_torque(0, 1e-4);
+            w.step();
+        }
+        let (sx, sy) = (w.speed(0), w.speed(1));
+        assert!(sx > 10.0 && (sy + 0.5 * sx).abs() < 0.01 * sx, "{sx} {sy}");
+        let g = &w.gears[0];
+        assert!(
+            (g.turned[1] + 0.5 * g.turned[0]).abs() < 0.01,
+            "{:?}",
+            g.turned
+        );
+        assert!(g.turned[0] > 2.0 * core::f32::consts::TAU, "{:?}", g.turned);
+    }
+
+    #[test]
+    fn a_gear_needs_two_revolute_joints() {
+        let base = r#""bodies":[{"id":"a","shape":{"ball":{"radius":0.01}},"pos":[0,0,0],"fixed":true},
+                                 {"id":"b","shape":{"ball":{"radius":0.01}},"pos":[0,0.1,0]}],
+                      "joints":[{"id":"h","a":"a","b":"b","anchor":[0,0,0],"axis":[0,0,1]},
+                                {"id":"s","kind":"prismatic","a":"a","b":"b","anchor":[0,0,0],"axis":[0,1,0]}]"#;
+        let make = |g: &str| {
+            World::new(&serde_json::from_str(&format!("{{{base},\"gears\":[{g}]}}")).unwrap())
+        };
+        assert!(
+            make(r#"{"a":"h","b":"s","ratio":2}"#)
+                .err()
+                .unwrap()
+                .contains("not a revolute")
+        );
+        assert!(
+            make(r#"{"a":"h","b":"h","ratio":2}"#)
+                .err()
+                .unwrap()
+                .contains("two different")
+        );
+        assert!(
+            make(r#"{"a":"h","b":"x","ratio":2}"#)
+                .err()
+                .unwrap()
+                .contains("not a revolute")
+        );
     }
 }
