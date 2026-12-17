@@ -34,16 +34,18 @@ export type Shape = { box: [number, number, number] } | { cylinder: { radius: nu
 
 export interface Mech {
   gravity?: [number, number, number];
-  bodies: { id: string; shape: Shape; pos: [number, number, number]; mass_kg?: number; fixed?: boolean; friction?: number }[];
-  joints?: { id: string; a: string; b: string; anchor: [number, number, number]; axis: [number, number, number]; limits_deg?: [number, number]; servo?: string; motor?: string; zero_deg?: number }[];
+  bodies: { id: string; shape: Shape; pos: [number, number, number]; mass_kg?: number; fixed?: boolean; friction?: number; rot_deg?: [number, number, number] }[];
+  joints?: { id: string; kind?: 'revolute' | 'prismatic' | 'fixed' | 'ball'; a: string; b: string; anchor: [number, number, number]; axis?: [number, number, number]; limits_deg?: [number, number]; limits_mm?: [number, number]; servo?: string; motor?: string; zero_deg?: number }[];
   /** Circuit sensors on the bench: an MPU-6050 on a body, an encoder on a joint. */
   mounts?: { part: string; body?: string; joint?: string }[];
 }
 
-/** Body poses (position, quaternion x y z w) and joint angles at the end of the run. */
+/** Body poses (position, quaternion x y z w), hinge angles, slide travels and touching pairs at the end of the run. */
 export interface MechReport {
   bodies: Record<string, { pos: [number, number, number]; quat: [number, number, number, number] }>;
   joints_deg: Record<string, number>;
+  joints_mm?: Record<string, number>;
+  contacts?: [string, string][];
 }
 
 /** Voltmeter: endpoint `a` relative to `b` (ground when absent). */

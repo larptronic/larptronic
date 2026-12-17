@@ -2,6 +2,7 @@
 //! by servos, fixed-step integration with Rapier in its cross-platform deterministic mode, so
 //! native and wasm32 runs give identical poses. Units: m, kg, rad, N·m; y is up.
 
+use rapier3d::math::Pose as Frame;
 use rapier3d::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -61,13 +62,16 @@ pub enum Axis {
     Z,
 }
 
-/// shortcut: bodies start unrotated (position only); add an initial rotation with the CAD bench.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BodyDef {
     pub id: String,
     pub shape: Shape,
     /// Centre position in the world.
     pub pos: [f32; 3],
+    /// Start rotation: Euler angles (°) about x, then y, then z of the turned body (intrinsic,
+    /// three.js's default `XYZ` order).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub rot_deg: [f32; 3],
     #[serde(default = "default_mass")]
     pub mass_kg: f32,
     /// Anchored to the world (the bench).
@@ -78,6 +82,10 @@ pub struct BodyDef {
     pub friction: f32,
 }
 
+fn is_zero(r: &[f32; 3]) -> bool {
+    *r == [0.0; 3]
+}
+
 fn default_mass() -> f32 {
     0.05
 }
@@ -86,16 +94,24 @@ fn default_friction() -> f32 {
     0.5
 }
 
-/// A revolute (hinge) joint between bodies `a` and `b`, at a world point about a world axis.
+/// A joint between bodies `a` and `b`, at a world point (`anchor`) and, for a hinge or a slide,
+/// along a world axis, both taken in the start pose.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct JointDef {
     pub id: String,
+    #[serde(default, skip_serializing_if = "is_revolute")]
+    pub kind: JointKind,
     pub a: String,
     pub b: String,
     pub anchor: [f32; 3],
+    #[serde(default)]
     pub axis: [f32; 3],
+    /// Hinge travel (revolute).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limits_deg: Option<[f32; 2]>,
+    /// Slide travel (prismatic), from the start pose.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limits_mm: Option<[f32; 2]>,
     /// Servo part (circuit id) driving the joint, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub servo: Option<String>,
@@ -111,19 +127,41 @@ fn default_zero() -> f32 {
     90.0
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JointKind {
+    /// Hinge about `axis`: the only kind a servo, a motor or an encoder can sit on.
+    #[default]
+    Revolute,
+    /// Slide along `axis`.
+    Prismatic,
+    /// Glued: no relative motion.
+    Fixed,
+    /// Ball and socket about `anchor`.
+    Ball,
+}
+
+fn is_revolute(k: &JointKind) -> bool {
+    *k == JointKind::Revolute
+}
+
+/// A joint in the world: its handle and the bodies it joins.
+#[derive(Clone)]
+struct Joint {
+    h: ImpulseJointHandle,
+    kind: JointKind,
+    a: RigidBodyHandle,
+    b: RigidBodyHandle,
+    /// Inertia of what a hinge swings, about its axis (servo loop gain).
+    inertia: f32,
+}
+
 pub struct World {
     w: PhysicsWorld,
     bodies: Vec<RigidBodyHandle>,
     /// Each body's linear velocity before the last step, for its acceleration.
     before: Vec<Vector>,
-    /// Handle, axis (world), bodies a and b, b's inertia about the axis.
-    joints: Vec<(
-        ImpulseJointHandle,
-        Vector,
-        RigidBodyHandle,
-        RigidBodyHandle,
-        f32,
-    )>,
+    joints: Vec<Joint>,
 }
 
 /// Copies the simulation state; Rapier's pipelines are workspaces, not state, and start fresh.
@@ -166,9 +204,18 @@ const fn v(a: [f32; 3]) -> Vector {
 /// driven body's inertia.
 const SERVO_BAND: f32 = 0.035;
 
-/// Inertia of body `b` about the axis through `anchor` (parallel-axis theorem).
+/// Body `b`'s start rotation.
+fn rotation(b: &BodyDef) -> Rotation {
+    let [x, y, z] = b.rot_deg.map(f32::to_radians);
+    Rotation::from_euler(glamx::EulerRot::XYZ, x, y, z)
+}
+
+/// Inertia of body `b` about the world axis through `anchor` (parallel-axis theorem).
 fn inertia_about(b: &BodyDef, anchor: Vector, axis: Vector) -> f32 {
     let m = b.mass_kg;
+    let r = v(b.pos) - anchor;
+    let perp = r - axis * r.dot(axis);
+    let axis = rotation(b).inverse() * axis;
     let [ix, iy, iz] = match b.shape {
         Shape::Box([x, y, z]) => {
             [y * y + z * z, x * x + z * z, x * x + y * y].map(|s| m * s / 12.0)
@@ -187,8 +234,6 @@ fn inertia_about(b: &BodyDef, anchor: Vector, axis: Vector) -> f32 {
         }
         Shape::Ball { radius: r } => [0.4 * m * r * r; 3],
     };
-    let r = v(b.pos) - anchor;
-    let perp = r - axis * r.dot(axis);
     axis.x * axis.x * ix + axis.y * axis.y * iy + axis.z * axis.z * iz + m * perp.length_squared()
 }
 
@@ -234,7 +279,11 @@ impl World {
                 return Err(format!("body `{}`: friction must be ≥ 0", b.id));
             }
             let col = col.mass(b.mass_kg).friction(b.friction);
-            let (h, _) = w.insert(rb.translation(v(b.pos)), col);
+            if !b.rot_deg.iter().all(|x| x.is_finite()) {
+                return Err(format!("body `{}`: rotation must be finite", b.id));
+            }
+            let rb = rb.pose(Frame::from_parts(v(b.pos), rotation(b)));
+            let (h, _) = w.insert(rb, col);
             bodies.push(h);
         }
         let find = |id: &str| {
@@ -246,11 +295,21 @@ impl World {
         let mut joints = vec![];
         for j in &m.joints {
             let (a, b) = (find(&j.a)?, find(&j.b)?);
-            let axis = v(j.axis);
-            if axis.length() < 1e-6 {
-                return Err(format!("joint `{}`: axis is zero", j.id));
+            let hinge = j.kind == JointKind::Revolute;
+            if !hinge && (j.servo.is_some() || j.motor.is_some()) {
+                return Err(format!(
+                    "joint `{}`: a servo or a motor turns a revolute joint",
+                    j.id
+                ));
             }
-            let axis = axis.normalize();
+            let axis = v(j.axis);
+            let axis = match j.kind {
+                JointKind::Revolute | JointKind::Prismatic if axis.length() < 1e-6 => {
+                    return Err(format!("joint `{}`: axis is zero", j.id));
+                }
+                JointKind::Revolute | JointKind::Prismatic => axis.normalize(),
+                JointKind::Fixed | JointKind::Ball => Vector::X,
+            };
             let anchor = v(j.anchor);
             // Everything the joint swings: b and the bodies joined to it beyond this joint.
             let mut chain = vec![b];
@@ -271,16 +330,48 @@ impl World {
                 .iter()
                 .map(|&c| inertia_about(&m.bodies[c], anchor, axis))
                 .sum();
-            let mut jb = RevoluteJointBuilder::new(axis)
-                .motor_model(MotorModel::ForceBased)
-                .local_anchor1(anchor - v(m.bodies[a].pos))
-                .local_anchor2(anchor - v(m.bodies[b].pos))
-                .contacts_enabled(false);
-            if let Some([lo, hi]) = j.limits_deg {
-                jb = jb.limits([lo.to_radians(), hi.to_radians()]);
+            let mut data: GenericJoint = match j.kind {
+                JointKind::Revolute => RevoluteJointBuilder::new(Vector::X)
+                    .motor_model(MotorModel::ForceBased)
+                    .into(),
+                JointKind::Prismatic => PrismaticJointBuilder::new(Vector::X).into(),
+                JointKind::Fixed => FixedJointBuilder::new().into(),
+                JointKind::Ball => SphericalJointBuilder::new().into(),
+            };
+            // One world frame at the anchor, its x along the axis, seen from each body.
+            let frame = Frame::from_parts(anchor, Rotation::from_rotation_arc(Vector::X, axis));
+            let pose = |i: usize| Frame::from_parts(v(m.bodies[i].pos), rotation(&m.bodies[i]));
+            data.set_local_frame1(pose(a).inverse() * frame)
+                .set_local_frame2(pose(b).inverse() * frame)
+                .set_contacts_enabled(false);
+            match (j.kind, j.limits_deg, j.limits_mm) {
+                (JointKind::Revolute, Some([lo, hi]), _) => {
+                    data.set_limits(JointAxis::AngX, [lo.to_radians(), hi.to_radians()]);
+                }
+                (JointKind::Prismatic, _, Some([lo, hi])) => {
+                    data.set_limits(JointAxis::LinX, [lo / 1e3, hi / 1e3]);
+                }
+                _ => {}
             }
-            let h = w.insert_impulse_joint(bodies[a], bodies[b], jb);
-            joints.push((h, axis, bodies[a], bodies[b], inertia));
+            let h = w.insert_impulse_joint(bodies[a], bodies[b], data);
+            joints.push(Joint {
+                h,
+                kind: j.kind,
+                a: bodies[a],
+                b: bodies[b],
+                inertia,
+            });
+        }
+        for mt in &m.mounts {
+            let on = |id: &str| m.joints.iter().find(|j| j.id == id);
+            if let Some(j) = mt.joint.as_deref().and_then(on)
+                && j.kind != JointKind::Revolute
+            {
+                return Err(format!(
+                    "mount `{}`: an encoder turns with a revolute joint",
+                    mt.part
+                ));
+            }
         }
         Ok(Self {
             w,
@@ -293,7 +384,7 @@ impl World {
     /// Drives joint `j` to `target` rad with at most `max_torque` N·m (0 = limp). The loop is
     /// critically damped for the joint's whole chain held straight (its start pose).
     pub fn drive(&mut self, j: usize, target: f32, max_torque: f32) {
-        let (h, .., inertia) = self.joints[j];
+        let Joint { h, inertia, .. } = self.joints[j];
         let torque = max_torque.max(0.0);
         let k = torque / SERVO_BAND;
         let joint = self.w.impulse_joints.get_mut(h, true).expect("joint");
@@ -306,26 +397,33 @@ impl World {
     /// Magnitude of the torque (N·m) joint `j`'s motor applied in the last step. Rapier keeps
     /// the impulse of the last substep (`num_solver_iterations` substeps per step).
     pub fn torque(&self, j: usize) -> f32 {
-        let joint = self.w.impulse_joints.get(self.joints[j].0).expect("joint");
+        let joint = self.w.impulse_joints.get(self.joints[j].h).expect("joint");
         let substeps = self.w.integration_parameters.num_solver_iterations as f32;
         (joint.data.motors[JointAxis::AngX as usize].impulse * substeps / DT).abs()
+    }
+
+    /// Joint `j`'s frames in the world, as seen from `a` and from `b` (they coincide at the start).
+    fn frames(&self, j: usize) -> (Frame, Frame) {
+        let Joint { h, a, b, .. } = self.joints[j];
+        let data = &self.w.impulse_joints.get(h).expect("joint").data;
+        let (pa, pb) = (self.w.bodies[a].position(), self.w.bodies[b].position());
+        (*pa * data.local_frame1, *pb * data.local_frame2)
     }
 
     /// Adds a torque `tau` (N·m) about joint `j`'s axis for the next step: on `b`, and its
     /// reaction on `a`. Torques from several joints on one body add up.
     pub fn drive_torque(&mut self, j: usize, tau: f32) {
-        let (_, axis, a, b, _) = self.joints[j];
-        // Bodies start unrotated, so the axis given in the world is the axis in a's frame.
-        let t = *self.w.bodies[a].rotation() * axis * tau;
+        let Joint { a, b, .. } = self.joints[j];
+        let t = self.frames(j).0.rotation * Vector::X * tau;
         self.w.bodies[b].add_torque(t, true);
         self.w.bodies[a].add_torque(-t, true);
     }
 
     /// Angular speed (rad/s) of `b` relative to `a` about joint `j`'s axis.
     pub fn speed(&self, j: usize) -> f32 {
-        let (_, axis, a, b, _) = self.joints[j];
+        let Joint { a, b, .. } = self.joints[j];
         let (ra, rb) = (&self.w.bodies[a], &self.w.bodies[b]);
-        (rb.angvel() - ra.angvel()).dot(*ra.rotation() * axis)
+        (rb.angvel() - ra.angvel()).dot(self.frames(j).0.rotation * Vector::X)
     }
 
     /// What an IMU fixed to body `b` senses, in the body's axes (its start axes are the world's):
@@ -368,13 +466,42 @@ impl World {
         }
     }
 
-    /// Joint angle (rad): the rotation of `b` relative to `a` about the joint axis.
+    /// Joint position from the start pose: a hinge's angle (rad) of `b` relative to `a` about
+    /// the axis, a slide's travel (m) along it; 0 for a fixed or a ball joint.
     pub fn angle(&self, j: usize) -> f32 {
-        let (_, axis, a, b, _) = self.joints[j];
-        let (r1, r2) = (self.w.bodies[a].rotation(), self.w.bodies[b].rotation());
-        let q = r1.inverse() * *r2;
-        let s = q.x * axis.x + q.y * axis.y + q.z * axis.z;
-        2.0 * libm::atan2f(s, q.w)
+        let (f1, f2) = self.frames(j);
+        match self.joints[j].kind {
+            JointKind::Revolute => {
+                let q = f1.rotation.inverse() * f2.rotation;
+                2.0 * libm::atan2f(q.x, q.w)
+            }
+            JointKind::Prismatic => (f2.translation - f1.translation).dot(f1.rotation * Vector::X),
+            JointKind::Fixed | JointKind::Ball => 0.0,
+        }
+    }
+
+    /// Kind of joint `j`.
+    pub fn kind(&self, j: usize) -> JointKind {
+        self.joints[j].kind
+    }
+
+    /// Pairs of bodies (indices, lower first, sorted) touching after the last step. Bodies joined
+    /// by a joint do not collide.
+    pub fn contacts(&self) -> Vec<(usize, usize)> {
+        let body = |c: ColliderHandle| {
+            let h = self.w.colliders[c].parent().expect("parent");
+            self.bodies.iter().position(|&b| b == h).expect("body")
+        };
+        let mut out: Vec<_> = (self.w.narrow_phase.contact_pairs())
+            .filter(|p| p.has_any_active_contact())
+            .map(|p| {
+                let (x, y) = (body(p.collider1), body(p.collider2));
+                (x.min(y), x.max(y))
+            })
+            .collect();
+        out.sort_unstable();
+        out.dedup();
+        out
     }
 }
 
@@ -394,6 +521,7 @@ mod tests {
                     mass_kg: 0.1,
                     fixed: true,
                     friction: 0.5,
+                    rot_deg: [0.0; 3],
                 },
                 BodyDef {
                     id: "arm".into(),
@@ -402,6 +530,7 @@ mod tests {
                     mass_kg: mass,
                     fixed: false,
                     friction: 0.5,
+                    rot_deg: [0.0; 3],
                 },
             ],
             mounts: vec![],
@@ -411,7 +540,9 @@ mod tests {
                 b: "arm".into(),
                 anchor: [0.0, 0.0, 0.0],
                 axis: [0.0, 0.0, 1.0],
+                kind: JointKind::Revolute,
                 limits_deg: None,
+                limits_mm: None,
                 servo: None,
                 motor: None,
                 zero_deg: 90.0,
@@ -487,6 +618,7 @@ mod tests {
                     mass_kg: 1.0,
                     fixed: true,
                     friction: 0.5,
+                    rot_deg: [0.0; 3],
                 },
                 BodyDef {
                     id: "wheel".into(),
@@ -499,6 +631,7 @@ mod tests {
                     mass_kg: 0.1,
                     fixed: false,
                     friction: 1.0,
+                    rot_deg: [0.0; 3],
                 },
             ],
             mounts: vec![],
@@ -508,7 +641,9 @@ mod tests {
                 b: "wheel".into(),
                 anchor: [0.0, 0.0, 0.03],
                 axis: [0.0, 0.0, 1.0],
+                kind: JointKind::Revolute,
                 limits_deg: None,
+                limits_mm: None,
                 servo: None,
                 motor: Some("m".into()),
                 zero_deg: 90.0,
@@ -532,5 +667,109 @@ mod tests {
         // Without torque it coasts (torques last one step).
         w.step();
         assert!((w.speed(0) - 2.222).abs() < 0.03, "coasts {}", w.speed(0));
+    }
+
+    fn world(json: &str) -> World {
+        World::new(&serde_json::from_str(json).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_turned_arm_behaves_like_the_straight_one() {
+        // The arm of `arm()`, modelled upright and turned −90° about z to lie along +x.
+        let mut w = world(
+            r#"{"bodies":[
+              {"id":"base","shape":{"box":[0.04,0.04,0.04]},"pos":[0,-0.03,0],"mass_kg":0.1,"fixed":true},
+              {"id":"arm","shape":{"box":[0.01,0.1,0.01]},"pos":[0.05,0,0],"rot_deg":[0,0,-90],"mass_kg":0.02}],
+             "joints":[{"id":"j","a":"base","b":"arm","anchor":[0,0,0],"axis":[0,0,1]}]}"#,
+        );
+        run(&mut w, 0.0, 0.176, 500);
+        assert!(w.angle(0).abs() < 0.02, "holds level: {}", w.angle(0));
+        assert!((w.torque(0) - 0.02 * 9.81 * 0.05).abs() < 5e-4);
+        // Its own y runs along the world's +x: 1 g up is along its −x.
+        let (f, _) = w.imu(1);
+        assert!((f[0] + 9.81).abs() < 0.05 && f[1].abs() < 0.05, "{f:?}");
+        run(&mut w, 1.0, 0.176, 1000);
+        let p = w.pose(1).pos;
+        assert!((p[0] - 0.05 * 1f32.cos()).abs() < 2e-3, "{p:?}");
+        assert!((p[1] - 0.05 * 1f32.sin()).abs() < 2e-3, "{p:?}");
+    }
+
+    #[test]
+    fn a_slide_stops_at_its_limit_and_glued_or_balled_bodies_hang() {
+        let mut w = world(
+            r#"{"bodies":[
+              {"id":"frame","shape":{"box":[0.02,0.02,0.02]},"pos":[0,0,0],"rot_deg":[0,0,30],"fixed":true},
+              {"id":"slider","shape":{"box":[0.02,0.02,0.02]},"pos":[0,0.05,0]},
+              {"id":"glued","shape":{"box":[0.02,0.02,0.02]},"pos":[0.05,0,0],"rot_deg":[45,0,0]},
+              {"id":"bob","shape":{"ball":{"radius":0.01}},"pos":[0,0,0.1]}],
+             "joints":[
+              {"id":"slide","kind":"prismatic","a":"frame","b":"slider","anchor":[0,0.05,0],"axis":[0,1,0],"limits_mm":[-20,0]},
+              {"id":"glue","kind":"fixed","a":"frame","b":"glued","anchor":[0.03,0,0]},
+              {"id":"ball","kind":"ball","a":"frame","b":"bob","anchor":[0,0,0]}]}"#,
+        );
+        let start = w.pose(2);
+        for _ in 0..1000 {
+            w.step();
+        }
+        assert!(
+            (w.angle(0) + 0.02).abs() < 1e-3,
+            "slid down to the stop: {}",
+            w.angle(0)
+        );
+        assert!((w.pose(1).pos[1] - 0.03).abs() < 1e-3);
+        let g = w.pose(2);
+        assert!(
+            (0..3).all(|i| (g.pos[i] - start.pos[i]).abs() < 1e-3),
+            "{g:?} {start:?}"
+        );
+        assert!((0..4).all(|i| (g.quat[i] - start.quat[i]).abs() < 1e-2));
+        // The bob swings down from level, 10 cm from the socket.
+        let b = w.pose(3).pos;
+        let r = (b[0] * b[0] + b[1] * b[1] + b[2] * b[2]).sqrt();
+        assert!(b[1] < -0.05 && (r - 0.1).abs() < 2e-3, "{b:?}");
+        assert_eq!(w.angle(1), 0.0);
+        assert!(w.contacts().is_empty(), "joined bodies do not collide");
+    }
+
+    #[test]
+    fn a_dropped_ball_reports_touching_the_floor() {
+        let mut w = world(
+            r#"{"bodies":[
+              {"id":"floor","shape":{"box":[0.2,0.02,0.2]},"pos":[0,-0.01,0],"fixed":true},
+              {"id":"ball","shape":{"ball":{"radius":0.01}},"pos":[0,0.05,0]},
+              {"id":"tag","shape":{"ball":{"radius":0.01}},"pos":[1,0,0],"rot_deg":[30,40,50],"fixed":true}]}"#,
+        );
+        // Turned as three.js turns an object with the same Euler angles: Rx · Ry · Rz.
+        let q = Rotation::from_axis_angle(Vector::X, 30f32.to_radians())
+            * Rotation::from_axis_angle(Vector::Y, 40f32.to_radians())
+            * Rotation::from_axis_angle(Vector::Z, 50f32.to_radians());
+        let t = w.pose(2).quat;
+        assert!(
+            (0..4).all(|i| (t[i] - q.to_array()[i]).abs() < 1e-5),
+            "{t:?} {q:?}"
+        );
+        w.step();
+        assert!(w.contacts().is_empty());
+        for _ in 0..300 {
+            w.step();
+        }
+        assert_eq!(w.contacts(), vec![(0, 1)]);
+    }
+
+    #[test]
+    fn only_a_hinge_takes_a_motor_or_an_encoder() {
+        let bodies = r#""bodies":[{"id":"a","shape":{"ball":{"radius":0.01}},"pos":[0,0,0]},
+                                    {"id":"b","shape":{"ball":{"radius":0.01}},"pos":[0,0.1,0]}]"#;
+        let make = |rest: &str| {
+            World::new(&serde_json::from_str(&format!("{{{bodies},{rest}}}")).unwrap())
+        };
+        let e = make(
+            r#""joints":[{"id":"s","kind":"prismatic","a":"a","b":"b","anchor":[0,0,0],"axis":[0,1,0],"servo":"sv"}]"#,
+        );
+        assert!(e.err().unwrap().contains("revolute"));
+        let e = make(
+            r#""joints":[{"id":"s","kind":"ball","a":"a","b":"b","anchor":[0,0,0]}],"mounts":[{"part":"enc","joint":"s"}]"#,
+        );
+        assert!(e.err().unwrap().contains("revolute"));
     }
 }

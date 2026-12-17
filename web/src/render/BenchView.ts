@@ -53,6 +53,7 @@ export class BenchView {
       const mat = new THREE.MeshStandardMaterial({ color: b.fixed ? 0x6b7280 : COLORS[i % COLORS.length], roughness: 0.6 });
       const mesh = new THREE.Mesh(geo, mat);
       mesh.position.set(...b.pos);
+      if (b.rot_deg) mesh.rotation.set(...(b.rot_deg.map(THREE.MathUtils.degToRad) as [number, number, number]));
       this.scene.add(mesh);
       this.bodies.set(b.id, mesh);
     });

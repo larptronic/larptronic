@@ -469,9 +469,11 @@ export function App() {
               <button className={view === 'bench' ? 'on' : ''} onClick={() => setView('bench')}>3D bench</button>
               {bench && report?.mech && (
                 <span className="muted" data-testid="bench-joints">
-                  {Object.entries(report.mech.joints_deg)
-                    .map(([j, d]) => `${j} ${d.toFixed(1)}°`)
-                    .join(' · ')}
+                  {[
+                    ...Object.entries(report.mech.joints_deg).map(([j, d]) => `${j} ${d.toFixed(1)}°`),
+                    ...Object.entries(report.mech.joints_mm ?? {}).map(([j, d]) => `${j} ${d.toFixed(1)} mm`),
+                    ...(report.mech.contacts ?? []).map(([a, b]) => `${a}↔${b}`),
+                  ].join(' · ')}
                 </span>
               )}
             </div>
