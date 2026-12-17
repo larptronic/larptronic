@@ -163,11 +163,6 @@
       "id": "w17",
       "a": "rgb.COM",
       "b": "uno.GND"
-    },
-    {
-      "id": "w18",
-      "a": "bat.-",
-      "b": "uno.GND"
     }
   ]
 }
