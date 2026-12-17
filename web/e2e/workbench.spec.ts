@@ -371,3 +371,11 @@ test('3D bench: an L298N drives a two-wheel car', async ({ page }) => {
   await expect(page.getByTestId('bench-joints')).toContainText('left');
   await expect(page.getByTestId('bench-joints')).toContainText('ground↔wheel_l');
 });
+
+test('3D bench: a bumper microswitch stops the car at a wall', async ({ page }) => {
+  await open(page, 'bumper-car');
+  await page.getByRole('button', { name: '3D bench' }).click();
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByTestId('serial')).toContainText('bump at');
+  await expect(page.getByTestId('serial')).toContainText('clear turn');
+});

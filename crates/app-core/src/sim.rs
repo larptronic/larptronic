@@ -336,6 +336,10 @@ enum Mounted {
         turned: f64,
         last: f64,
     },
+    /// A switch (lever microswitch, bumper) on a body: `on` while the body touches another.
+    /// shortcut: no lever travel or actuation force, any touch closes it; model both with a
+    /// spring-loaded prismatic plunger if bounce or force thresholds matter.
+    Switch { part: usize, body: usize },
 }
 
 /// What a solved circuit depends on besides the project: pin drives, servo loads, back-EMFs.
@@ -684,6 +688,12 @@ impl Simulator {
                                     body: index(m.bodies.iter().map(|b| &b.id).collect(), b)?,
                                 })
                             }
+                            (Some(b), None) if matches!(parts::model(kind), "switch" | "spdt") => {
+                                Ok(Mounted::Switch {
+                                    part,
+                                    body: index(m.bodies.iter().map(|b| &b.id).collect(), b)?,
+                                })
+                            }
                             (None, Some(j))
                                 if project.def(kind).is_some_and(|d| {
                                     d.model.params.contains_key("detents_per_rev")
@@ -697,7 +707,7 @@ impl Simulator {
                                 })
                             }
                             _ => Err(format!(
-                                "mech mount `{}`: an MPU6050 rides a body, an encoder a joint",
+                                "mech mount `{}`: an MPU6050 or a switch rides a body, an encoder a joint",
                                 mt.part
                             )),
                         }
@@ -794,12 +804,17 @@ impl Simulator {
             let script = (self.scripts.iter().enumerate())
                 .filter_map(|(k, s)| s.timer.map(|t| (t, 2, k)))
                 .min();
+            // A bench switch can flip a pin at any bench step: accurate cores stop there to see it.
+            let bench = (self.mech.as_ref())
+                .filter(|m| (m.mounts.iter()).any(|mt| matches!(mt, Mounted::Switch { .. })))
+                .map(|m| m.next);
             for i in 0..self.boards.len() {
                 if self.boards[i].next.is_none() && matches!(self.boards[i].fw, Some(Mcu::Avr(_))) {
                     let limit = [stim, script]
                         .into_iter()
                         .flatten()
                         .map(|e| e.0)
+                        .chain(bench)
                         .chain(self.other_boards_horizon(i))
                         .fold(t_end, SimTime::min);
                     self.run_avr(i, limit);
@@ -1251,8 +1266,19 @@ impl Simulator {
         }
         m.world.step();
         m.steps += 1;
+        let mut flipped = false;
+        let touching = if (m.mounts.iter()).any(|mt| matches!(mt, Mounted::Switch { .. })) {
+            m.world.contacts()
+        } else {
+            vec![]
+        };
         for mt in &mut m.mounts {
             match mt {
+                Mounted::Switch { part, body } => {
+                    let on = f64::from(touching.iter().any(|&(a, b)| a == *body || b == *body));
+                    let old = ov.insert((*part, "on".into()), on);
+                    flipped |= old != Some(on);
+                }
                 Mounted::Imu { part, body } => {
                     let (f, w) = m.world.imu(*body);
                     let g = |x: f32| f64::from(x) / 9.80665;
@@ -1352,6 +1378,10 @@ impl Simulator {
             let m = self.mech.as_mut().expect("mech");
             (m.load, m.emf) = (load, emf);
             self.solved = self.cache.remove(&self.drive_key());
+        }
+        if flipped {
+            self.solved = None;
+            self.cache.clear(); // a bench switch moved: every cached state is stale
         }
     }
 
