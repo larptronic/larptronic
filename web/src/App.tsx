@@ -109,6 +109,10 @@ export function App() {
   const [loaded, setLoaded] = useState('');
   const [tab, setTab] = useState<'serial' | 'sketch' | 'analysis' | 'component' | 'bench'>('serial');
   const [editingMech, setEditingMech] = useState<Mech | null>(null);
+  // Body picked in the 3D bench, and the body the bench editor opens at.
+  const [benchSel, setBenchSel] = useState<string | null>(null);
+  const [mechFocus, setMechFocus] = useState<string | undefined>();
+  const editMech = (focus?: string) => (setEditingMech(mech ?? NEW_MECH), setMechFocus(focus), setTab('bench'));
   const [editing, setEditing] = useState<PartDef | null>(null);
   const [error, setError] = useState('');
   // Live control values (switch/pot/ldr/ntc), injected into the running sim but not saved in the project.
@@ -121,7 +125,7 @@ export function App() {
   };
   const liveValue = (p: Project['parts'][number], key: string) => live[`${p.id}.${key}`] ?? p.params?.[key] ?? partDef(p.kind)!.model.params[key];
   // The view's callbacks are created once; this ref sees the current project and live values.
-  useEffect(() => (setLive({}), setEditingMech(null)), [source]);
+  useEffect(() => (setLive({}), setEditingMech(null), setBenchSel(null)), [source]);
   const pressRef = useRef<(id: string, down: boolean) => void>(() => {});
   pressRef.current = (id, down) => {
     const part = project?.parts.find((p) => p.id === id);
@@ -281,7 +285,7 @@ export function App() {
   const bench = view === 'bench' && !!mech;
   useEffect(() => {
     if (!bench || !benchCanvas.current) return;
-    const b = new BenchView(benchCanvas.current);
+    const b = new BenchView(benchCanvas.current, setBenchSel);
     benchRef.current = b;
     return () => {
       b.dispose();
@@ -289,6 +293,7 @@ export function App() {
     };
   }, [bench]);
   useEffect(() => benchRef.current?.setMech(mech), [mech, bench]);
+  useEffect(() => benchRef.current?.select(benchSel), [benchSel, bench]);
   useEffect(() => benchRef.current?.setPoses(report?.mech), [report, mech, bench]);
 
   useEffect(() => {
@@ -478,7 +483,7 @@ export function App() {
             <div className="views" role="group" aria-label="View">
               {mech && <button className={view === 'circuit' ? 'on' : ''} onClick={() => setView('circuit')}>Circuit</button>}
               {mech && <button className={view === 'bench' ? 'on' : ''} onClick={() => setView('bench')}>3D bench</button>}
-              <button onClick={() => (setEditingMech(mech ?? NEW_MECH), setTab('bench'))}>{mech ? 'Edit bench…' : '+ 3D bench…'}</button>
+              <button onClick={() => editMech()}>{mech ? 'Edit bench…' : '+ 3D bench…'}</button>
               {bench && report?.mech && (
                 <span className="muted" data-testid="bench-joints">
                   {[
@@ -505,6 +510,26 @@ export function App() {
               ))}
             </ul>
           </section>
+          {bench && benchSel && (() => {
+            const b = mech!.bodies.find((x) => x.id === benchSel);
+            if (!b) return null;
+            const pos = report?.mech?.bodies[b.id]?.pos ?? b.pos;
+            const joints = (mech!.joints ?? []).filter((j) => j.a === b.id || j.b === b.id);
+            const touching = (report?.mech?.contacts ?? []).filter((c) => c.includes(b.id)).map(([x, y]) => (x === b.id ? y : x));
+            const mounted = (mech!.mounts ?? []).filter((m) => m.body === b.id).map((m) => m.part);
+            return (
+              <section data-testid="body-info">
+                <div className="title-row">
+                  <h3>{b.id} <span className="muted">{Object.keys(b.shape)[0]}{b.fixed ? ' · fixed' : ''}</span></h3>
+                  <button onClick={() => editMech(b.id)}>Edit…</button>
+                </div>
+                <p>Position {pos.map((v) => (v * 1000).toFixed(1)).join(', ')} mm</p>
+                {joints.length > 0 && <p>Joints {joints.map((j) => `${j.id} (${j.kind ?? 'revolute'}, to ${j.a === b.id ? j.b : j.a})`).join(', ')}</p>}
+                {touching.length > 0 && <p>Touching {touching.join(', ')}</p>}
+                {mounted.length > 0 && <p>Carries {mounted.join(', ')}</p>}
+              </section>
+            );
+          })()}
           <section>
             {!sel ? (
               <p className="muted">Select a part to see its settings. Drag from one pin to another to wire them.</p>
@@ -596,7 +621,7 @@ export function App() {
               {editingMech && <button className={tab === 'bench' ? 'on' : ''} onClick={() => setTab('bench')}>Bench</button>}
             </div>
             {tab === 'bench' && editingMech ? (
-              <MechEditor key={JSON.stringify(editingMech)} mech={editingMech} save={saveMech} remove={mech ? () => saveMech(null) : undefined} close={closeMech} />
+              <MechEditor key={JSON.stringify(editingMech) + mechFocus} mech={editingMech} focus={mechFocus} save={saveMech} remove={mech ? () => saveMech(null) : undefined} close={closeMech} />
             ) : tab === 'component' && editing ? (
               <ComponentEditor
                 key={editing.id}

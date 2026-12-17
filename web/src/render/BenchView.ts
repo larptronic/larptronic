@@ -14,8 +14,14 @@ export class BenchView {
   private bodies = new Map<string, THREE.Mesh>();
   private ro: ResizeObserver;
   private frame = 0;
+  private selected: string | null = null;
+  private down: [number, number] | null = null;
 
-  constructor(private canvas: HTMLCanvasElement) {
+  /** `pick` gets the id of a body clicked (not dragged to orbit), or null for empty space. */
+  constructor(
+    private canvas: HTMLCanvasElement,
+    pick: (id: string | null) => void = () => {},
+  ) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     this.renderer.setPixelRatio(window.devicePixelRatio);
     this.scene.background = new THREE.Color(0x14171c);
@@ -32,6 +38,24 @@ export class BenchView {
     this.ro = new ResizeObserver(() => this.invalidate());
     this.ro.observe(canvas);
     this.controls.update();
+    canvas.addEventListener('pointerdown', (e) => (this.down = [e.clientX, e.clientY]));
+    canvas.addEventListener('pointerup', (e) => {
+      const d = this.down;
+      this.down = null;
+      if (!d || Math.hypot(e.clientX - d[0], e.clientY - d[1]) > 4) return;
+      const r = canvas.getBoundingClientRect();
+      const ray = new THREE.Raycaster();
+      ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), this.camera);
+      const hit = ray.intersectObjects([...this.bodies.values()])[0]?.object;
+      pick([...this.bodies].find(([, m]) => m === hit)?.[0] ?? null);
+    });
+  }
+
+  /** Highlights body `id` (none for null). */
+  select(id: string | null) {
+    this.selected = id;
+    for (const [b, m] of this.bodies) (m.material as THREE.MeshStandardMaterial).emissive.setHex(b === id ? 0x555555 : 0);
+    this.invalidate();
   }
 
   /** Rebuilds the bodies from the project's definitions, at their start poses. */
@@ -59,6 +83,7 @@ export class BenchView {
       this.scene.add(mesh);
       this.bodies.set(b.id, mesh);
     });
+    this.select(this.selected);
     // Frame the start poses, looking from the same side as before.
     const box = new THREE.Box3();
     this.bodies.forEach((m) => box.expandByObject(m));
