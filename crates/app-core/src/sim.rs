@@ -313,6 +313,9 @@ struct MechSim {
     motors: Vec<Option<usize>>,
     /// Per joint: its motor's back-EMF in `EMF_STEP`s (0 without a motor).
     emf: Vec<i32>,
+    /// Per joint: milliseconds its motor has been powered in the current window, and the
+    /// joint angle when the window started.
+    watch: Vec<(u32, f32)>,
     mounts: Vec<Mounted>,
 }
 
@@ -332,6 +335,9 @@ enum Mounted {
 
 /// What a solved circuit depends on besides the project: pin drives, servo loads, back-EMFs.
 type StateKey = (Vec<Drive>, Vec<u8>, Vec<i32>);
+
+/// Current above a battery's continuous rating for this long (ms) is an overload.
+const OVER_MS: u64 = 500;
 
 /// Back-EMF resolution seen by the circuit (V); the bench computes the exact current itself.
 /// shortcut: each step re-solves the circuit while a wheel speeds up; coarser if that is slow.
@@ -440,6 +446,8 @@ pub struct Simulator {
     cache: BTreeMap<StateKey, Solved>,
     /// Battery part index → (charge in A·s, energy in J) drawn so far.
     drawn: BTreeMap<usize, (f64, f64)>,
+    /// Battery part index → since when it has delivered more than its continuous rating.
+    over_since: BTreeMap<usize, SimTime>,
     diagnostics: Vec<Diagnostic>,
     seen: BTreeSet<(String, String)>,
     /// When the shared 2.4 GHz channel is next free.
@@ -693,6 +701,7 @@ impl Simulator {
                 Some(MechSim {
                     mounts,
                     emf: vec![0; motors.len()],
+                    watch: vec![(0, 0.0); motors.len()],
                     motors,
                     world,
                     drives,
@@ -722,6 +731,7 @@ impl Simulator {
             solved: None,
             cache: BTreeMap::new(),
             drawn: BTreeMap::new(),
+            over_since: BTreeMap::new(),
             diagnostics: vec![],
             seen: BTreeSet::new(),
             air_free: 0,
@@ -1098,11 +1108,36 @@ impl Simulator {
         if t > self.now && !batteries.is_empty() {
             self.ensure_solved();
             let dt = (t - self.now) as f64 / (PS_PER_MS as f64 * 1e3);
+            let mut over = vec![];
             for idx in batteries {
                 let (i, p) = self.battery_now(idx);
                 let e = self.drawn.entry(idx).or_default();
                 e.0 += i * dt;
                 e.1 += p * dt;
+                // A continuous rating: start-up and stall peaks shorter than OVER_MS are fine.
+                let max = self.param(idx, "i_max");
+                if i.abs() > max {
+                    let since = *self.over_since.entry(idx).or_insert(self.now);
+                    if t - since >= OVER_MS * PS_PER_MS {
+                        over.push((idx, i.abs(), max));
+                    }
+                } else {
+                    self.over_since.remove(&idx);
+                }
+            }
+            self.now = self.now.max(t);
+            for (idx, i, max) in over {
+                let id = self.project.parts[idx].id.clone();
+                self.diag(
+                    "BATTERY_OVERCURRENT",
+                    Severity::Warning,
+                    &id,
+                    format!(
+                        "draws {:.0} mA for over {OVER_MS} ms, rated {:.0} mA continuous",
+                        i * 1e3,
+                        max * 1e3
+                    ),
+                );
             }
         }
         self.now = self.now.max(t);
@@ -1134,6 +1169,7 @@ impl Simulator {
             .collect();
         // Each wheel's torque from its terminal voltage (PWM-averaged) and its speed now.
         let m = self.mech.as_ref().expect("mech");
+        let mut powered = vec![];
         let wheels: Vec<(usize, f64, f64)> = (m.motors.iter().enumerate())
             .filter_map(|(j, p)| {
                 let p = (*p)?;
@@ -1147,9 +1183,51 @@ impl Simulator {
                 let gear = self.param(p, "gear").max(1e-6);
                 let w = gear * f64::from(m.world.speed(j));
                 let i = (v - k * w) / r;
+                if v.abs() > 0.5 {
+                    powered.push((j, p, v, i, k * gear));
+                }
                 Some((j, gear * (k * i - self.param(p, "friction") * w), k * gear))
             })
             .collect();
+        // Stalled: over a window of STALL_MS powered, the joint turned less than a tenth of
+        // what the voltage would spin it freely (robust to a jammed joint rocking on a limit).
+        let held: Vec<_> = {
+            let m = self.mech.as_mut().expect("mech");
+            let mut held = vec![];
+            for (j, w) in m.watch.iter_mut().enumerate() {
+                let Some(&(_, p, v, i, ke)) = powered.iter().find(|s| s.0 == j) else {
+                    w.0 = 0;
+                    continue;
+                };
+                let a = m.world.angle(j);
+                if w.0 == 0 {
+                    w.1 = a;
+                }
+                w.0 += 1;
+                if w.0 == STALL_MS {
+                    let d = f64::from(a - w.1);
+                    let moved =
+                        (d - core::f64::consts::TAU * (d / core::f64::consts::TAU).round()).abs();
+                    if moved < 0.1 * v.abs() / ke * f64::from(STALL_MS) / 1e3 {
+                        held.push((p, v, i));
+                    }
+                    w.0 = 0;
+                }
+            }
+            held
+        };
+        for (p, v, i) in held {
+            let id = self.project.parts[p].id.clone();
+            self.diag(
+                "MOTOR_STALLED",
+                Severity::Warning,
+                &id,
+                format!(
+                    "{v:.1} V cannot turn the bench load: held for {STALL_MS} ms at {:.0} mA",
+                    i.abs() * 1e3
+                ),
+            );
+        }
         let (m, trace, ov) = (
             self.mech.as_mut().expect("mech"),
             &mut self.trace,
@@ -3233,21 +3311,6 @@ impl Simulator {
                         }
                     }
                 }
-                (Role::Body, Element::Source { .. }) if model == "battery" => {
-                    let max = self.param(tag.part, "i_max");
-                    if i.abs() > max {
-                        self.diag(
-                            "BATTERY_OVERCURRENT",
-                            Severity::Warning,
-                            &id,
-                            format!(
-                                "draws {:.0} mA, rated {:.0} mA continuous",
-                                i.abs() * 1e3,
-                                max * 1e3
-                            ),
-                        );
-                    }
-                }
                 (Role::Body, Element::Diode { .. }) | (Role::Led(_), _)
                     if matches!(tag.role, Role::Led(_)) || parts::model(&part.kind) == "led" =>
                 {
@@ -3822,6 +3885,9 @@ mod tests {
             &[("bat", "core/battery-cr2032"), ("l", "led")],
             &[("bat.+", "l.A"), ("l.K", "bat.-")],
         );
+        sim.run_until(400 * PS_PER_MS);
+        assert!(!codes(&mut sim).contains(&"BATTERY_OVERCURRENT".to_string()));
+        sim.run_until(600 * PS_PER_MS);
         assert!(codes(&mut sim).contains(&"BATTERY_OVERCURRENT".to_string()));
     }
 

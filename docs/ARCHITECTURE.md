@@ -1041,10 +1041,12 @@ Deviations:
 
 **Sensors on the bench** (follow-up): `mech.mounts` puts circuit parts on the bench, and the bench writes their live params every step (the same params stimuli `set`, read by I2C chips and Rhai scripts when the firmware asks). An MPU-6050 on a body lies flat with its x along the body's x: `ax…az` (g) are the specific force, acceleration from the step's velocity change minus gravity, so +1 g on z at rest; `gx…gz` (°/s) are the angular velocity, both in the body's axes. An encoder (a part with `detents_per_rev`, e.g. KY-040 = 20) on a joint gets `position` = unwrapped joint angle in detents; the KY-040 script then plays the quadrature one detent per 8 ms (≤ 125 detents/s). `robot-car` counts left-wheel detents on an interrupt and reads the yaw rate over I2C: ~44 detents for 1 s forward, ≈ −250 °/s while spinning right. Pack `core` 1.15.0 (KY-040 1.1.0: `detents_per_rev`).
 
+**Bench motor diagnostics** (follow-up): `BATTERY_OVERCURRENT` is now a continuous rating. It fires once a battery has delivered more than `i_max` without a break for 500 ms of virtual time, checked where charge is integrated. A start-up inrush or a short slew no longer trips it (`robot-car` starts clean); a sustained overload still does. A bench DC motor raises `MOTOR_STALLED` when, over a 200 ms window with more than 0.5 V across it, its joint turned less than a tenth of what that voltage would spin it freely (`|v| / (k·gear)`). This works on windows rather than instantaneous back-EMF because a jammed joint rocks on its limit. Example: `robot-car` with the left wheel's joint limited to ±5° stalls at ~0.7 A behind the L298N's drop.
+
 Solver: Newton now stops when each node moves < 1 nV + 0.1 ppm of its voltage. Before, nodes held only by GΩ leakage (an L298N with all outputs open and two motors) carried ~1e-8 V of rounding noise, never met the absolute 1 nV, and ran 200 iterations per solve (`SOLVER_NO_CONVERGENCE`).
 
 Deviations:
-- A bench DC motor's start inrush (both TT motors stalled at once, ~1.3 A) trips the battery's continuous-rating check; no time-averaged ratings yet. No stall diagnostic for bench motors, no gearbox losses or backlash.
+- No gearbox losses or backlash.
 - The servo's internal angle is the commanded slew, not the arm's: a back-driven servo does not fight back from a pot reading, and the current is static resistive (no back-EMF, no speed limit under load beyond the PD loop).
 - No meshes, CAD bodies, initial rotations, other joint kinds, gears, collisions checks or URDF yet; contacts between non-jointed bodies are simulated but not reported.
 
