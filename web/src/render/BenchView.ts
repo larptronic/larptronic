@@ -50,7 +50,9 @@ export class BenchView {
           : 'cylinder' in s
             ? cylinder(s.cylinder.radius, s.cylinder.height, s.cylinder.axis ?? 'y')
             : new THREE.SphereGeometry(s.ball.radius, 24, 16);
-      const mat = new THREE.MeshStandardMaterial({ color: b.fixed ? 0x6b7280 : COLORS[i % COLORS.length], roughness: 0.6 });
+      // A body with a set reflectance shows it as a grey level (a black line on white card).
+      const grey = b.reflectance === undefined ? undefined : new THREE.Color().setScalar(b.reflectance);
+      const mat = new THREE.MeshStandardMaterial({ color: grey ?? (b.fixed ? 0x6b7280 : COLORS[i % COLORS.length]), roughness: 0.6 });
       const mesh = new THREE.Mesh(geo, mat);
       mesh.position.set(...b.pos);
       if (b.rot_deg) mesh.rotation.set(...(b.rot_deg.map(THREE.MathUtils.degToRad) as [number, number, number]));

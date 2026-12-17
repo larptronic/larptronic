@@ -1,0 +1,378 @@
+{
+  "format": 1,
+  "name": "line-follower",
+  "parts": [
+    {
+      "id": "uno",
+      "kind": "uno",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": "drv",
+      "kind": "core/l298n-module",
+      "x": 420,
+      "y": -40
+    },
+    {
+      "id": "ml",
+      "kind": "core/dc-gear-motor-tt",
+      "x": 640,
+      "y": -140
+    },
+    {
+      "id": "mr",
+      "kind": "core/dc-gear-motor-tt",
+      "x": 640,
+      "y": 60
+    },
+    {
+      "id": "bat",
+      "kind": "core/battery-4xaa",
+      "x": 420,
+      "y": 180
+    },
+    {
+      "id": "eye_l",
+      "kind": "core/tcrt5000-module",
+      "x": 180,
+      "y": 240
+    },
+    {
+      "id": "eye_r",
+      "kind": "core/tcrt5000-module",
+      "x": 300,
+      "y": 240
+    }
+  ],
+  "wires": [
+    {
+      "id": "w1",
+      "a": "drv.ENA",
+      "b": "uno.D5"
+    },
+    {
+      "id": "w2",
+      "a": "drv.IN1",
+      "b": "uno.D7"
+    },
+    {
+      "id": "w3",
+      "a": "drv.IN2",
+      "b": "uno.D8"
+    },
+    {
+      "id": "w4",
+      "a": "drv.ENB",
+      "b": "uno.D6"
+    },
+    {
+      "id": "w5",
+      "a": "drv.IN3",
+      "b": "uno.D9"
+    },
+    {
+      "id": "w6",
+      "a": "drv.IN4",
+      "b": "uno.D10"
+    },
+    {
+      "id": "w7",
+      "a": "drv.GND",
+      "b": "uno.GND"
+    },
+    {
+      "id": "w8",
+      "a": "drv.VS",
+      "b": "bat.+"
+    },
+    {
+      "id": "w9",
+      "a": "drv.GND",
+      "b": "bat.-"
+    },
+    {
+      "id": "w10",
+      "a": "drv.OUT1",
+      "b": "ml.1"
+    },
+    {
+      "id": "w11",
+      "a": "drv.OUT2",
+      "b": "ml.2"
+    },
+    {
+      "id": "w12",
+      "a": "drv.OUT3",
+      "b": "mr.1"
+    },
+    {
+      "id": "w13",
+      "a": "drv.OUT4",
+      "b": "mr.2"
+    },
+    {
+      "id": "w14",
+      "a": "eye_l.VCC",
+      "b": "uno.5V"
+    },
+    {
+      "id": "w15",
+      "a": "eye_l.GND",
+      "b": "uno.GND"
+    },
+    {
+      "id": "w16",
+      "a": "eye_l.DO",
+      "b": "uno.D2"
+    },
+    {
+      "id": "w17",
+      "a": "eye_r.VCC",
+      "b": "uno.5V"
+    },
+    {
+      "id": "w18",
+      "a": "eye_r.GND",
+      "b": "uno.GND"
+    },
+    {
+      "id": "w19",
+      "a": "eye_r.DO",
+      "b": "uno.D3"
+    }
+  ],
+  "mech": {
+    "bodies": [
+      {
+        "id": "ground",
+        "shape": {
+          "box": [
+            1.6,
+            0.02,
+            0.6
+          ]
+        },
+        "pos": [
+          0.45,
+          -0.01,
+          0
+        ],
+        "mass_kg": 1.0,
+        "fixed": true,
+        "friction": 1.0,
+        "reflectance": 0.9
+      },
+      {
+        "id": "chassis",
+        "shape": {
+          "box": [
+            0.16,
+            0.03,
+            0.1
+          ]
+        },
+        "pos": [
+          0,
+          0.045,
+          0
+        ],
+        "mass_kg": 0.35
+      },
+      {
+        "id": "wheel_l",
+        "shape": {
+          "cylinder": {
+            "radius": 0.033,
+            "height": 0.026,
+            "axis": "z"
+          }
+        },
+        "pos": [
+          0.03,
+          0.033,
+          -0.07
+        ],
+        "mass_kg": 0.03,
+        "friction": 1.0
+      },
+      {
+        "id": "wheel_r",
+        "shape": {
+          "cylinder": {
+            "radius": 0.033,
+            "height": 0.026,
+            "axis": "z"
+          }
+        },
+        "pos": [
+          0.03,
+          0.033,
+          0.07
+        ],
+        "mass_kg": 0.03,
+        "friction": 1.0
+      },
+      {
+        "id": "caster",
+        "shape": {
+          "ball": {
+            "radius": 0.015
+          }
+        },
+        "pos": [
+          -0.06,
+          0.015,
+          0
+        ],
+        "mass_kg": 0.01,
+        "friction": 0.05
+      },
+      {
+        "id": "eye_l",
+        "shape": {
+          "box": [
+            0.01,
+            0.004,
+            0.01
+          ]
+        },
+        "pos": [
+          0.09,
+          0.015,
+          -0.015
+        ],
+        "rot_deg": [
+          0,
+          0,
+          -90
+        ],
+        "mass_kg": 0.005
+      },
+      {
+        "id": "eye_r",
+        "shape": {
+          "box": [
+            0.01,
+            0.004,
+            0.01
+          ]
+        },
+        "pos": [
+          0.09,
+          0.015,
+          0.015
+        ],
+        "rot_deg": [
+          0,
+          0,
+          -90
+        ],
+        "mass_kg": 0.005
+      },
+      {
+        "id": "line",
+        "shape": {
+          "box": [
+            1.0,
+            0.0004,
+            0.02
+          ]
+        },
+        "pos": [
+          0.4456,
+          -0.0001,
+          -0.0626
+        ],
+        "rot_deg": [
+          0,
+          8.0,
+          0
+        ],
+        "fixed": true,
+        "reflectance": 0.05
+      }
+    ],
+    "joints": [
+      {
+        "id": "left",
+        "a": "chassis",
+        "b": "wheel_l",
+        "anchor": [
+          0.03,
+          0.033,
+          -0.07
+        ],
+        "axis": [
+          0,
+          0,
+          -1
+        ],
+        "motor": "ml"
+      },
+      {
+        "id": "right",
+        "a": "chassis",
+        "b": "wheel_r",
+        "anchor": [
+          0.03,
+          0.033,
+          0.07
+        ],
+        "axis": [
+          0,
+          0,
+          -1
+        ],
+        "motor": "mr"
+      },
+      {
+        "id": "caster",
+        "a": "chassis",
+        "b": "caster",
+        "anchor": [
+          -0.06,
+          0.015,
+          0
+        ],
+        "axis": [
+          0,
+          0,
+          1
+        ]
+      },
+      {
+        "id": "eye_l",
+        "kind": "fixed",
+        "a": "chassis",
+        "b": "eye_l",
+        "anchor": [
+          0.09,
+          0.015,
+          -0.015
+        ]
+      },
+      {
+        "id": "eye_r",
+        "kind": "fixed",
+        "a": "chassis",
+        "b": "eye_r",
+        "anchor": [
+          0.09,
+          0.015,
+          0.015
+        ]
+      }
+    ],
+    "mounts": [
+      {
+        "part": "eye_l",
+        "body": "eye_l"
+      },
+      {
+        "part": "eye_r",
+        "body": "eye_r"
+      }
+    ]
+  }
+}

@@ -395,3 +395,10 @@ test('3D bench: a bumper microswitch stops the car at a wall', async ({ page }) 
   await expect(page.getByTestId('serial')).toContainText('bump at');
   await expect(page.getByTestId('serial')).toContainText('clear turn');
 });
+
+test('3D bench: two TCRT5000 boards steer a car along a tape line', async ({ page }) => {
+  await open(page, 'line-follower');
+  await page.getByRole('button', { name: '3D bench' }).click();
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByTestId('serial')).toContainText(/turns L 1 R [1-9]/);
+});

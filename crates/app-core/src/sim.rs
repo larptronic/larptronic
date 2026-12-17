@@ -316,6 +316,8 @@ struct MechSim {
     held_ms: Vec<u32>,
     /// Per joint: the DC motor part turning it, if any.
     motors: Vec<Option<usize>>,
+    /// Per body: its surface reflectance, for reflective sensors.
+    reflectance: Vec<f32>,
     /// Per joint: its motor's back-EMF in `EMF_STEP`s (0 without a motor).
     emf: Vec<i32>,
     /// Per joint: milliseconds its motor has been powered in the current window, and the
@@ -344,7 +346,15 @@ enum Mounted {
     /// body's x from its centre: `distance_cm` to the first other body, 500 when nothing is
     /// within 4.5 m (beyond the module's 4 m, so it times out).
     Ranger { part: usize, body: usize },
+    /// A reflective sensor (a part with `reflectance`, e.g. TCRT5000) on a body, looking along
+    /// the body's x: `reflectance` of the first other body within `REFLECT_M`, 0 (no light
+    /// back) when there is none.
+    /// shortcut: one ray, a sharp edge; blur over the spot size if analog line tracking matters.
+    Reflector { part: usize, body: usize },
 }
+
+/// How far a reflective sensor sees (m): a TCRT5000 reads up to ~15 mm.
+const REFLECT_M: f32 = 0.02;
 
 /// What a solved circuit depends on besides the project: pin drives, servo loads, back-EMFs.
 type StateKey = (Vec<Drive>, Vec<u8>, Vec<i32>);
@@ -708,6 +718,16 @@ impl Simulator {
                                     body: index(m.bodies.iter().map(|b| &b.id).collect(), b)?,
                                 })
                             }
+                            (Some(b), None)
+                                if project.def(kind).is_some_and(|d| {
+                                    d.model.params.contains_key("reflectance")
+                                }) =>
+                            {
+                                Ok(Mounted::Reflector {
+                                    part,
+                                    body: index(m.bodies.iter().map(|b| &b.id).collect(), b)?,
+                                })
+                            }
                             (None, Some(j))
                                 if project.def(kind).is_some_and(|d| {
                                     d.model.params.contains_key("detents_per_rev")
@@ -721,13 +741,14 @@ impl Simulator {
                                 })
                             }
                             _ => Err(format!(
-                                "mech mount `{}`: an MPU6050, a switch or a ranger rides a body, an encoder a joint",
+                                "mech mount `{}`: an MPU6050, a switch, a ranger or a line sensor rides a body, an encoder a joint",
                                 mt.part
                             )),
                         }
                     })
                     .collect::<Result<Vec<_>, String>>()?;
                 Some(MechSim {
+                    reflectance: m.bodies.iter().map(|b| b.reflectance).collect(),
                     mounts,
                     emf: vec![0; motors.len()],
                     watch: vec![(0, 0.0); motors.len()],
@@ -1297,8 +1318,13 @@ impl Simulator {
                     let cm = m
                         .world
                         .range(*body, 4.5)
-                        .map_or(500.0, |r| f64::from(r) * 100.0);
+                        .map_or(500.0, |(_, r)| f64::from(r) * 100.0);
                     ov.insert((*part, "distance_cm".into()), cm);
+                }
+                Mounted::Reflector { part, body } => {
+                    let r =
+                        (m.world.range(*body, REFLECT_M)).map_or(0.0, |(b, _)| m.reflectance[b]);
+                    ov.insert((*part, "reflectance".into()), f64::from(r));
                 }
                 Mounted::Imu { part, body } => {
                     let (f, w) = m.world.imu(*body);

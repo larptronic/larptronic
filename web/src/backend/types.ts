@@ -34,7 +34,7 @@ export type Shape = { box: [number, number, number] } | { cylinder: { radius: nu
 
 export interface Mech {
   gravity?: [number, number, number];
-  bodies: { id: string; shape: Shape; pos: [number, number, number]; mass_kg?: number; fixed?: boolean; friction?: number; rot_deg?: [number, number, number] }[];
+  bodies: { id: string; shape: Shape; pos: [number, number, number]; mass_kg?: number; fixed?: boolean; friction?: number; rot_deg?: [number, number, number]; reflectance?: number }[];
   joints?: { id: string; kind?: 'revolute' | 'prismatic' | 'fixed' | 'ball'; a: string; b: string; anchor: [number, number, number]; axis?: [number, number, number]; limits_deg?: [number, number]; limits_mm?: [number, number]; servo?: string; motor?: string; zero_deg?: number }[];
   /** Circuit sensors on the bench: an MPU-6050 on a body, an encoder on a joint. */
   mounts?: { part: string; body?: string; joint?: string }[];

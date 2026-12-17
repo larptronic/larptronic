@@ -663,6 +663,7 @@ Object.assign(LAYOUTS, {
   joystick: module(84, 48, '#222', ['GND', 'VCC', 'VRx', 'VRy', 'SW'], (p) => `${p.id} · joystick`, 15),
   encoder: module(84, 48, '#1d4d8a', ['CLK', 'DT', 'SW', 'VCC', 'GND'], (p) => `${p.id} · KY-040 ${param(p, 'position')}`, 15),
   soil: module(70, 48, '#7a4a1d', ['VCC', 'GND', 'DO', 'AO'], (p) => `${p.id} · soil ${param(p, 'moisture')} %`),
+  tcrt5000: module(70, 48, '#1d4d8a', ['VCC', 'GND', 'DO', 'AO'], (p) => `${p.id} · line ${param(p, 'reflectance')}`),
   water: module(60, 48, '#a32020', ['S', '+', '-'], (p) => `${p.id} · ${param(p, 'level_mm')} mm`, 16),
 } satisfies Record<string, PartLayout>);
 

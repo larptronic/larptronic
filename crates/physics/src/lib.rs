@@ -95,6 +95,21 @@ pub struct BodyDef {
     /// Coulomb friction coefficient of its surface (rubber tyre ~1, caster ball low).
     #[serde(default = "default_friction")]
     pub friction: f32,
+    /// Share of infrared light its surface reflects (white paper ~0.9, black tape ~0.05), for
+    /// reflective sensors.
+    #[serde(
+        default = "default_reflectance",
+        skip_serializing_if = "is_default_reflectance"
+    )]
+    pub reflectance: f32,
+}
+
+fn default_reflectance() -> f32 {
+    0.5
+}
+
+fn is_default_reflectance(r: &f32) -> bool {
+    *r == default_reflectance()
 }
 
 fn is_zero(r: &[f32; 3]) -> bool {
@@ -310,6 +325,9 @@ impl World {
             }
             if !(b.friction.is_finite() && b.friction >= 0.0) {
                 return Err(format!("body `{}`: friction must be ≥ 0", b.id));
+            }
+            if !(0.0..=1.0).contains(&b.reflectance) {
+                return Err(format!("body `{}`: reflectance must be 0–1", b.id));
             }
             let col = col.mass(b.mass_kg).friction(b.friction);
             if !b.rot_deg.iter().all(|x| x.is_finite()) {
@@ -599,15 +617,17 @@ impl World {
         }
     }
 
-    /// Distance (m) from body `b`'s centre along its own x axis to the first other body, if one
-    /// is within `max`: what a ranging sensor on `b` sees, after the last step.
+    /// The first other body along body `b`'s own x axis from its centre, if one is within
+    /// `max`, and its distance (m): what a sensor on `b` sees, after the last step.
     /// shortcut: one thin ray, no beam cone or surface angle; cast a fan if wide targets matter.
-    pub fn range(&self, b: usize, max: f32) -> Option<f32> {
+    pub fn range(&self, b: usize, max: f32) -> Option<(usize, f32)> {
         let h = self.bodies[b];
         let p = self.w.bodies[h].position();
         let ray = Ray::new(p.translation, p.rotation * Vector::X);
         let filter = QueryFilter::default().exclude_rigid_body(h);
-        self.w.cast_ray(&ray, max, true, filter).map(|(_, t)| t)
+        let (c, t) = self.w.cast_ray(&ray, max, true, filter)?;
+        let hit = self.w.colliders[c].parent().expect("parent");
+        Some((self.bodies.iter().position(|&x| x == hit).expect("body"), t))
     }
 
     /// Kind of joint `j`.
@@ -651,6 +671,7 @@ mod tests {
                     mass_kg: 0.1,
                     fixed: true,
                     friction: 0.5,
+                    reflectance: 0.5,
                     rot_deg: [0.0; 3],
                 },
                 BodyDef {
@@ -660,6 +681,7 @@ mod tests {
                     mass_kg: mass,
                     fixed: false,
                     friction: 0.5,
+                    reflectance: 0.5,
                     rot_deg: [0.0; 3],
                 },
             ],
@@ -749,6 +771,7 @@ mod tests {
                     mass_kg: 1.0,
                     fixed: true,
                     friction: 0.5,
+                    reflectance: 0.5,
                     rot_deg: [0.0; 3],
                 },
                 BodyDef {
@@ -762,6 +785,7 @@ mod tests {
                     mass_kg: 0.1,
                     fixed: false,
                     friction: 1.0,
+                    reflectance: 0.5,
                     rot_deg: [0.0; 3],
                 },
             ],
@@ -917,10 +941,10 @@ mod tests {
               {"id":"turned","shape":{"box":[0.004,0.02,0.04]},"pos":[0,0.5,0],"rot_deg":[0,90,0],"fixed":true}]}"#,
         );
         w.step();
-        let r = w.range(0, 4.0).unwrap();
-        assert!((r - 0.49).abs() < 1e-4, "{r}");
-        let r = w.range(3, 4.0).unwrap();
-        assert!((r - 0.29).abs() < 1e-4, "{r}");
+        let (hit, r) = w.range(0, 4.0).unwrap();
+        assert!(hit == 1 && (r - 0.49).abs() < 1e-4, "{hit} {r}");
+        let (hit, r) = w.range(3, 4.0).unwrap();
+        assert!(hit == 2 && (r - 0.29).abs() < 1e-4, "{hit} {r}");
         assert_eq!(w.range(0, 0.3), None, "out of range");
     }
 
