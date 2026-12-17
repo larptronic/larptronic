@@ -993,7 +993,6 @@ Deviations:
 - Relay switching is instantaneous (no coil inductance, bounce or flyback); the module's input LED/optocoupler is a resistor.
 - 7-segment/RGB dies share one model per part: no per-segment brightness spread.
 - DHT22 (single-wire timing) and 28BYJ-48 + ULN2003 stepper are not in this round.
-- Not ours: a battery that floats (its `-` not wired to a board's GND) with an open LED chain does not converge (pre-existing solver limit); `relay-pir` ties the lamp battery's `-` to GND.
 
 **Parts library v3** done (core pack 1.13.0, 91 parts):
 - I2C models `bmp280` (id 0x58, datasheet example trimming values at 0x88, ctrl_meas/config, soft reset, 20-bit data at 0xF7–0xFC; the raw values are found by bisection on the datasheet's integer compensation, so firmware gets the live `temp_c`/`pressure_hpa` back; forced mode samples once) and `mpu6050` (WHO_AM_I 0x68, asleep after reset until PWR_MGMT_1 clears bit 6, accel/temp/gyro at 0x3B–0x48 scaled by ACCEL_CONFIG/GYRO_CONFIG full-scale ranges; live `ax ay az` in g, `gx gy gz` in °/s, `temp_c`). Data registers are sampled at the first byte of each read transaction. `Chip::read` now takes the part's live params. Library `BMP280.h` (begin, readTemperature, readPressure).
