@@ -1608,9 +1608,12 @@ impl Simulator {
                     avg_ma: Some(round_to(avg_ma, 3)),
                     charge_mah: Some(round_to(charge_mah, 6)),
                     energy_mwh: Some(round_to(w / 3.6, 6)),
-                    // shortcut: constant OCV and full rated capacity, no cutoff voltage or Peukert;
-                    // add the OCV(SoC) curve when batteries discharge in the simulation.
-                    life_h: (avg_ma >= MIN_LIFE_MA).then(|| round_to(capacity / avg_ma, 2)),
+                    // shortcut: OCV follows the `soc` param, not the charge drawn in the run
+                    // (seconds of a run barely move it); integrate SoC for long runs.
+                    life_h: (avg_ma >= MIN_LIFE_MA).then(|| {
+                        let (chem, soc) = (self.param(idx, "chem"), self.param(idx, "soc"));
+                        round_to(battery_life_h(chem, capacity, soc, avg_ma), 2)
+                    }),
                 });
             }
         }
@@ -3257,7 +3260,8 @@ impl Simulator {
                     let el = Element::Source {
                         pos: node(id, "+"),
                         neg: node(id, "-"),
-                        v: self.param(idx, "v"),
+                        v: self.param(idx, "v")
+                            * ocv_frac(self.param(idx, "chem"), self.param(idx, "soc")),
                         r: self.param(idx, "r_int").max(1e-3),
                     };
                     push(&mut c, el, idx, Role::Body);
@@ -3485,6 +3489,23 @@ impl Simulator {
                             Severity::Error,
                             &part.id.clone(),
                             format!("dissipates {p:.3} W, rated {max:.3} W"),
+                        );
+                    }
+                }
+                (Role::Body, &Element::Source { pos, neg, .. }) if model == "battery" => {
+                    let cut =
+                        self.param(tag.part, "v") * ocv_frac(self.param(tag.part, "chem"), 0.0);
+                    let v = s.v[pos] - s.v[neg];
+                    if i > 0.0 && v < cut {
+                        self.diag(
+                            "BATTERY_LOW",
+                            Severity::Warning,
+                            &id,
+                            format!(
+                                "{v:.2} V at its terminals under {:.0} mA, below its {cut:.2} V \
+                                 cutoff: expect brown-outs",
+                                i * 1e3
+                            ),
                         );
                     }
                 }
@@ -3805,6 +3826,47 @@ fn check_target(project: &Project, part: &str, action: &Action) -> Result<(), St
 
 /// Below 1 µA the average is solver leakage (GMIN), not a load: no life estimate.
 const MIN_LIFE_MA: f64 = 1e-3;
+
+/// Battery chemistry (`chem` param): open-circuit voltage as a fraction of the nominal `v` at
+/// state of charge 0, 0.1, 0.3, 0.6, 0.9 and 1 (the first point is the cutoff), the Peukert
+/// exponent and the hours of discharge the rated capacity is quoted at.
+/// Alkaline (1.5 V cell, cut at 0.9 V), Li-ion/LiPo (3.7 V, 3.0–4.2 V), lithium coin (3.0 V,
+/// flat until a cliff to 2.0 V).
+/// shortcut: one generic curve per chemistry, no temperature or ageing; per-part curves when a
+/// cell's datasheet differs enough to matter.
+const CHEMS: [([f64; 6], f64, f64); 3] = [
+    ([0.6, 0.75, 0.82, 0.88, 0.95, 1.0], 1.3, 20.0),
+    ([0.811, 0.92, 0.97, 1.0, 1.08, 1.135], 1.05, 5.0),
+    ([0.667, 0.9, 0.95, 0.97, 0.99, 1.0], 1.2, 1000.0),
+];
+const SOC_POINTS: [f64; 6] = [0.0, 0.1, 0.3, 0.6, 0.9, 1.0];
+
+fn chem(code: f64) -> &'static ([f64; 6], f64, f64) {
+    &CHEMS[(code.max(0.0) as usize).min(CHEMS.len() - 1)]
+}
+
+/// Open-circuit voltage as a fraction of nominal at state of charge `soc` (clamped to 0..1).
+fn ocv_frac(code: f64, soc: f64) -> f64 {
+    let (curve, ..) = chem(code);
+    let soc = soc.clamp(0.0, 1.0);
+    let k = SOC_POINTS
+        .iter()
+        .rposition(|&p| p <= soc)
+        .unwrap_or(0)
+        .min(4);
+    let t = (soc - SOC_POINTS[k]) / (SOC_POINTS[k + 1] - SOC_POINTS[k]);
+    curve[k] + t * (curve[k + 1] - curve[k])
+}
+
+/// Hours a battery lasts at `ma` from state of charge `soc` down to its cutoff: the rated
+/// capacity, cut by Peukert's law above the current it is rated at (none below: the law
+/// would promise more than the cell holds).
+fn battery_life_h(code: f64, capacity_mah: f64, soc: f64, ma: f64) -> f64 {
+    let (_, k, hours) = *chem(code);
+    let rated_ma = capacity_mah / hours;
+    let usable = capacity_mah * soc.clamp(0.0, 1.0) * pow(rated_ma / ma, k - 1.0).min(1.0);
+    usable / ma
+}
 
 /// Ambient temperature when the project sets none (°C).
 const AMBIENT_C: f64 = 25.0;
@@ -4351,6 +4413,36 @@ mod tests {
         let mut sim = bench(&[("bat", "core/battery-aa")], &[]);
         sim.run_until(1000 * PS_PER_MS);
         assert_eq!(supply(&mut sim, "bat").life_h, None);
+    }
+
+    #[test]
+    fn battery_voltage_follows_charge_and_heavy_loads_cost_capacity() {
+        let within = |got: f64, hand: f64| (got / hand - 1.0).abs() < 0.10;
+        // An 18650 (Li-ion, 3.7 V nominal) reads 4.2 V full, 3.7 V at 60 %, 3.0 V empty.
+        assert!((3.7 * ocv_frac(1.0, 1.0) - 4.2).abs() < 0.01);
+        assert!((3.7 * ocv_frac(1.0, 0.6) - 3.7).abs() < 1e-9);
+        assert!((3.7 * ocv_frac(1.0, 0.0) - 3.0).abs() < 0.01);
+        // AA into 3 Ω: ~455 mA, past the 125 mA (C/20) it is rated at, so Peukert (k 1.3)
+        // leaves 2500·(125/455)^0.3 = 1696 mAh → 3.7 h, not the naive 5.5 h.
+        let mut sim = bench(
+            &[("bat", "core/battery-aa"), ("r", "resistor")],
+            &[("bat.+", "r.1"), ("r.2", "bat.-")],
+        );
+        set(&mut sim, "r", "ohms", 3.0);
+        sim.run_until(1000 * PS_PER_MS);
+        let b = supply(&mut sim, "bat");
+        let ma = b.avg_ma.unwrap();
+        let hand = 2500.0 * (125.0 / ma).powf(0.3) / ma;
+        assert!(within(b.life_h.unwrap(), hand) && hand < 4.0, "{b:?}");
+        // Half charged: half the life, and the terminal voltage sags with the curve.
+        set(&mut sim, "bat", "soc", 0.5);
+        sim.run_until(2000 * PS_PER_MS);
+        let half = supply(&mut sim, "bat");
+        assert!(half.v < b.v, "{half:?} vs {b:?}");
+        assert!(!codes(&mut sim).contains(&"BATTERY_LOW".to_string()));
+        // Nearly flat under the same load: below the 0.9 V cutoff at its terminals.
+        set(&mut sim, "bat", "soc", 0.02);
+        assert!(codes(&mut sim).contains(&"BATTERY_LOW".to_string()));
     }
 
     #[test]
