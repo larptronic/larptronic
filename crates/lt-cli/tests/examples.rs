@@ -1753,3 +1753,115 @@ fn espnow_frames_are_lost_at_full_radio_loss() {
     assert!(!r["serial"]["light"].as_str().unwrap().contains("got"));
     assert!(!r["serial"]["remote"].as_str().unwrap().contains("reply"));
 }
+
+/// Runs `sketch` on an example's Uno in fast and in accurate mode.
+fn both_modes(example: &str, sketch: &str, dur: &str) -> (serde_json::Value, serde_json::Value) {
+    let write = |d: &Path| std::fs::write(d.join("firmware/uno/sketch.ino"), sketch).unwrap();
+    let fast = variant(example, "corpus-fast", write);
+    let accurate = variant(example, "corpus-accurate", |d| {
+        write(d);
+        edit_file(
+            &d.join("project.json"),
+            r#""kind": "uno","#,
+            r#""kind": "uno", "params": { "accurate": 1 },"#,
+        );
+    });
+    (run_dir(&fast, dur), run_dir(&accurate, dur))
+}
+
+/// The firmware corpus (ARCHITECTURE.md §10.4): the classic Arduino examples, written here
+/// from their published behaviour, agree in both CPU modes (Blink and Button are covered by
+/// `examples_match_in_both_modes`). Timing-dependent values within 5% of full scale.
+#[test]
+fn arduino_corpus_agrees_in_both_modes() {
+    // AnalogReadSerial: the pot reading every 100 ms.
+    let (f, a) = both_modes(
+        "analog",
+        "void setup() { Serial.begin(9600); }\n\
+         void loop() { Serial.println(analogRead(A0)); delay(100); }\n",
+        "1s",
+    );
+    assert_eq!(f["serial"]["uno"].as_str().unwrap().lines().count(), 10);
+    assert_eq!(f["serial"], a["serial"]);
+
+    // Fade: PWM brightness ramps 0..255..0 in steps of 5 every 30 ms (LED behind a transistor).
+    let fade = "int b = 0, step = 5;\n\
+        void setup() { pinMode(9, OUTPUT); }\n\
+        void loop() { analogWrite(9, b); b += step; if (b <= 0 || b >= 255) step = -step; delay(30); }\n";
+    for dur in ["0.5s", "1.3s", "2s"] {
+        let (f, a) = both_modes("night-light", fade, dur);
+        let (f, a) = (
+            f["leds_ma"]["led1"].as_f64().unwrap(),
+            a["leds_ma"]["led1"].as_f64().unwrap(),
+        );
+        assert!(
+            f > 0.5 && (f - a).abs() < 0.05 * 20.0,
+            "{dur}: {f} vs {a} mA"
+        );
+    }
+
+    // Sweep: the servo steps 1° every 15 ms from 0°, so ~140° at 2.1 s.
+    let (f, a) = both_modes(
+        "actuators",
+        "#include <Servo.h>\nServo s; int pos = 0;\n\
+         void setup() { s.attach(9); }\n\
+         void loop() { s.write(pos); pos = pos < 180 ? pos + 1 : 0; delay(15); }\n",
+        "2.1s",
+    );
+    let (f, a) = (
+        f["actuators"]["arm"]["angle_deg"].as_f64().unwrap(),
+        a["actuators"]["arm"]["angle_deg"].as_f64().unwrap(),
+    );
+    assert!(
+        (130.0..=141.0).contains(&f) && (f - a).abs() <= 0.05 * 180.0,
+        "{f} vs {a}"
+    );
+
+    // Wire scanner: every address that acknowledges.
+    let (f, a) = both_modes(
+        "i2c-displays",
+        "#include <Wire.h>\n\
+         void setup() {\n  Serial.begin(9600);\n  Wire.begin();\n  \
+         for (int addr = 1; addr < 127; addr++) {\n    Wire.beginTransmission(addr);\n    \
+         if (Wire.endTransmission() == 0) { Serial.print(\"found 0x\"); Serial.println(addr, HEX); }\n  }\n  \
+         Serial.println(\"done\");\n}\nvoid loop() {}\n",
+        "1s",
+    );
+    assert_eq!(
+        f["serial"]["uno"],
+        "found 0x27\r\nfound 0x3C\r\nfound 0x48\r\ndone\r\n"
+    );
+    assert_eq!(f["serial"], a["serial"]);
+}
+
+/// FreeRTOS on two cores: pinned tasks stay on their core and run side by side; an unpinned
+/// task takes the core that is free; the higher priority wins on each core.
+#[test]
+fn freertos_tasks_run_on_both_cores() {
+    let dir = variant("esp32-freertos", "cores", |d| {
+        std::fs::write(
+            d.join("firmware/esp32/sketch.ino"),
+            "SemaphoreHandle_t lock;\n\
+             void say(const char* who) {\n  xSemaphoreTake(lock, portMAX_DELAY);\n  \
+             Serial.print(who); Serial.print(\" core \"); Serial.print(xPortGetCoreID());\n  \
+             Serial.print(\" at \"); Serial.println(millis());\n  xSemaphoreGive(lock);\n}\n\
+             void spin(void* who) {\n  unsigned long t0 = millis();\n  while (millis() - t0 < 100) {}\n  \
+             say((const char*)who);\n  vTaskDelete(nullptr);\n}\n\
+             void setup() {\n  Serial.begin(115200);\n  lock = xSemaphoreCreateMutex();\n  \
+             xTaskCreatePinnedToCore(spin, \"a\", 2048, (void*)\"a\", 1, nullptr, 0);\n  \
+             xTaskCreatePinnedToCore(spin, \"b\", 2048, (void*)\"b\", 2, nullptr, 1);\n  \
+             xTaskCreate(spin, \"c\", 2048, (void*)\"c\", 3, nullptr);\n}\n\
+             void loop() { say(\"loop\"); delay(1000); }\n",
+        )
+        .unwrap();
+        std::fs::write(d.join("stimuli/default.json"), "[]").unwrap();
+    });
+    let r = run_dir(&dir, "350ms");
+    // Creating b (priority 2) preempts setup() (priority 1) on core 1, so a and b spin side by
+    // side; setup then creates c (unpinned, highest): both cores are free and the tie goes to
+    // core 1; loop() last. On one core the ends would be 100/200/300/300.
+    assert_eq!(
+        r["serial"]["esp32"],
+        "b core 1 at 100\r\na core 0 at 100\r\nc core 1 at 200\r\nloop core 1 at 200\r\n"
+    );
+}
