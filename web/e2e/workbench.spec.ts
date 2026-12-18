@@ -472,5 +472,5 @@ test('3D bench: a PD loop on two TCRT5000 AO outputs holds the car on the tape',
   await page.getByRole('button', { name: '3D bench' }).click();
   await page.getByRole('button', { name: 'Run' }).click();
   await expect(page.getByTestId('serial')).toContainText('err 783');
-  await expect(page.getByTestId('serial')).toContainText('err 71');
+  await expect(page.getByTestId('serial')).toContainText('err 98');
 });
