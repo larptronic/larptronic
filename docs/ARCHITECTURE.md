@@ -989,9 +989,15 @@ Deviations:
 - Example `esp32-freertos` (button ISR → semaphore → priority-3 task → queue → logger task; periodic sampler with `vTaskDelayUntil`; loop() blinks): acceptance (exact serial order), determinism and e2e; a test checks round-robin between two busy equal-priority tasks and preemption by a higher one.
 
 Deviations:
-- One core: `xTaskCreatePinnedToCore` ignores the core and tasks never run in parallel; no priority inheritance; no task notifications, suspend/resume, software timers, event groups or recursive mutexes; task stacks and queues come from a 96 KB arena that is never freed. Critical sections do not nest.
+- (Lifted by the two-core scheduler below.) No priority inheritance; no task notifications, suspend/resume, software timers, event groups or recursive mutexes; task stacks and queues come from a 96 KB arena that is never freed. Critical sections do not nest.
 - `sketch_ps_per_fuel` is estimated (≈ 7 Xtensa cycles at 240 MHz for a 9-instruction wasm loop body), not measured on hardware.
 - Switching a board's `sketch` flag in the web keeps code already edited for the other language.
+
+**Two cores and the firmware corpus** done:
+- `FastBoard` schedules two cores. Each keeps its own clock and picks the highest ready task among those pinned to it (`xTaskCreatePinnedToCore`) or unpinned (`xTaskCreate`, `tskNO_AFFINITY`) and not running on the other core; the core whose clock is behind runs the next slice (core 1 on a tie), so pinned tasks run side by side. An idle core keeps pace with the busy one. Task 0 (setup/loop), interrupt handlers and timers run on core 1, as in Arduino-ESP32. `xPortGetCoreID` reads the running core (HAL `core_id`); `portNUM_PROCESSORS` is 2.
+- Corpus tests: two pinned spinners finish together and an unpinned higher-priority task takes the free core (`freertos_tasks_run_on_both_cores`, exact serial trace); AnalogReadSerial, Fade, Servo Sweep and an I2C scanner, written from the published behaviour of the Arduino examples, agree in fast and accurate mode within 5% of full scale (`arduino_corpus_agrees_in_both_modes`), next to Blink, Button and the other examples already compared in both modes.
+
+Deviations: requests from the two cores can reach the simulator up to one slice (10 µs) out of order; a critical section stops both cores (no spinlocks); handlers never run on core 0; the corpus is checked through serial, LED current and servo angle, not VCD pin traces.
 
 **Parts library v2** done (core pack 1.12.0, 69 parts):
 - Arduino `pulseIn`/`pulseInLong`, `shiftOut`, `shiftIn` (`LSBFIRST`/`MSBFIRST`) in both cores, as loops over `digitalRead`/`digitalWrite`/`micros()`.

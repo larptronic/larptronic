@@ -15,8 +15,11 @@
 //! ready priority runs; equal priorities take turns at each 1 ms tick; switches happen at
 //! slice and host-call boundaries. Blocking (`delay`, `rtos_wait`) is kept here; queues and
 //! semaphores live in the firmware (toolchain/libraries/FreeRTOS.h) on top of wait/signal.
-//! shortcut: one core (xTaskCreatePinnedToCore ignores the core), no priority inheritance;
-//! model the second core if a sketch depends on true parallelism.
+//! Two cores: each has its own clock and picks among the tasks pinned to it or unpinned; the
+//! core that is behind runs next, one slice at a time, so the two run side by side. Task 0
+//! (setup/loop), interrupt handlers and timers are on core 1, as in Arduino-ESP32.
+//! shortcut: requests from the two cores may reach the caller up to one slice out of order
+//! (10 µs on the ESP32); a critical section stops both cores. No priority inheritance.
 
 use sim_core::{DETACH, PS_PER_MS, PS_PER_US, SimTime};
 pub use sim_core::{Request, Step};
@@ -63,6 +66,8 @@ enum Rtos {
         arg: u32,
         sp: u32,
         prio: u32,
+        /// `None`: either core.
+        core: Option<usize>,
     },
     /// 0: the calling task.
     Delete(u32),
@@ -101,6 +106,8 @@ struct Host {
     wake: bool,
     /// The main call waits for any interrupt (`wait_irq`): the next handler ends the wait.
     irq_sleep: bool,
+    /// The core running the current slice (`xPortGetCoreID`).
+    core: usize,
 }
 
 /// A board timer: its handler, next deadline and period (`None`: one shot).
@@ -155,6 +162,8 @@ struct Task {
     sp: i32,
     /// Blocked in `rtos_wait` on this address (until `frame.delay_end`, if set).
     waiting: Option<u32>,
+    /// Pinned to this core (`None`: either).
+    core: Option<usize>,
 }
 
 impl Task {
@@ -181,9 +190,13 @@ pub struct FastBoard {
     setup_done: bool,
     /// FreeRTOS tasks by handle − 1 (`None`: deleted); task 0 runs setup/loop.
     tasks: Vec<Option<Task>>,
+    /// The task whose shadow stack is in place.
     cur: usize,
-    /// The tick (ms) at the last scheduling decision: a new one rotates equal priorities.
-    tick: u64,
+    /// Per core: the task it runs (or last ran), the time it has reached, and the tick (ms)
+    /// of its last scheduling decision (a new one rotates equal priorities).
+    on_core: [Option<usize>; 2],
+    clock: [SimTime; 2],
+    tick: [u64; 2],
     /// The running interrupt handler, above the current task.
     handler: Option<Frame>,
     halted: Option<String>,
@@ -356,11 +369,22 @@ impl FastBoard {
             .func_wrap(
                 "hal",
                 "task_create",
-                |_: Caller<Host>, f: i32, arg: i32, sp: i32, prio: i32| {
+                |_: Caller<Host>, f: i32, arg: i32, sp: i32, prio: i32, core: i32| {
                     let (f, arg, sp, prio) = (f as u32, arg as u32, sp as u32, prio.max(0) as u32);
-                    trap::<i32>(Trap::Rtos(Rtos::Create { f, arg, sp, prio }))
+                    let core = matches!(core, 0 | 1).then_some(core as usize);
+                    trap::<i32>(Trap::Rtos(Rtos::Create {
+                        f,
+                        arg,
+                        sp,
+                        prio,
+                        core,
+                    }))
                 },
             )
+            .map_err(e)?
+            .func_wrap("hal", "core_id", |caller: Caller<Host>| {
+                caller.data().core as i32
+            })
             .map_err(e)?
             .func_wrap("hal", "task_delete", |_: Caller<Host>, h: i32| {
                 trap::<()>(Trap::Rtos(Rtos::Delete(h as u32)))
@@ -613,6 +637,7 @@ impl FastBoard {
                 timers: BTreeMap::new(),
                 wake: false,
                 irq_sleep: false,
+                core: 1,
             },
         );
         store.set_fuel(u64::MAX / 2).map_err(e)?;
@@ -676,9 +701,12 @@ impl FastBoard {
                 prio: 1, // Arduino-ESP32's loopTask
                 sp: 0,
                 waiting: None,
+                core: Some(1),
             })],
             cur: 0,
-            tick: 0,
+            on_core: [None, Some(0)],
+            clock: [time; 2],
+            tick: [0; 2],
             handler: None,
             halted: None,
             queued: vec![],
@@ -710,20 +738,16 @@ impl FastBoard {
             return false;
         }
         self.queued.push(irq);
-        let now = self.store.data().time;
         let idle = match &self.handler {
             Some(f) => f.delay_end.is_some(),
-            None => !self.live().any(|(_, t)| t.ready(now)),
+            None => !self.ready_on(1, self.clock[1]),
         };
         if idle {
             let h = self.store.data_mut();
             h.time = h.time.max(at);
+            self.clock[1] = self.clock[1].max(at);
         }
         true
-    }
-
-    fn live(&self) -> impl Iterator<Item = (usize, &Task)> {
-        (self.tasks.iter().enumerate()).filter_map(|(i, t)| Some((i, t.as_ref()?)))
     }
 
     fn task(&mut self) -> &mut Task {
@@ -737,41 +761,63 @@ impl FastBoard {
         if let Some(f) = &self.handler {
             return f.delay_end.unwrap_or(now).max(now);
         }
-        if !self.queued.is_empty() || self.live().any(|(_, t)| t.ready(now)) {
+        if !self.queued.is_empty() {
             return now;
         }
-        (self.live().filter_map(|(_, t)| t.frame.delay_end))
-            .chain(self.next_timer())
+        (0..2)
+            .filter_map(|c| self.core_next(c))
+            .chain(self.next_timer().map(|t| t.max(now)))
             .min()
-            .map_or(SimTime::MAX, |t| t.max(now))
+            .unwrap_or(SimTime::MAX)
+    }
+
+    /// Whether core `c` may run task `i`: live, pinned to `c` or unpinned, not on the other core.
+    fn eligible(&self, c: usize, i: usize) -> bool {
+        self.tasks[i]
+            .as_ref()
+            .is_some_and(|t| t.core.is_none_or(|k| k == c))
+            && self.on_core[1 - c] != Some(i)
+    }
+
+    fn ready_on(&self, c: usize, now: SimTime) -> bool {
+        (0..self.tasks.len())
+            .any(|i| self.eligible(c, i) && self.tasks[i].as_ref().is_some_and(|t| t.ready(now)))
+    }
+
+    /// When core `c` can next run: its clock if a task is ready then, else its earliest delay
+    /// or timeout end (`None`: only a signal or an interrupt can give it work).
+    fn core_next(&self, c: usize) -> Option<SimTime> {
+        let now = self.clock[c];
+        if self.ready_on(c, now) {
+            return Some(now);
+        }
+        (0..self.tasks.len())
+            .filter(|&i| self.eligible(c, i))
+            .filter_map(|i| self.tasks[i].as_ref()?.frame.delay_end)
+            .min()
+            .map(|t| t.max(now))
     }
 
     /// The task to run: the highest ready priority; among equals the current one keeps the
     /// CPU until the tick changes (or it yields), then the next in handle order.
-    fn pick(&mut self) -> Option<usize> {
-        let now = self.store.data().time;
-        let cur_ready = self.tasks[self.cur].as_ref().is_some_and(|t| t.ready(now));
-        if cur_ready && !self.store.data().irq_on {
-            return Some(self.cur); // critical section: no switch
-        }
-        let best = self
-            .live()
-            .filter(|(_, t)| t.ready(now))
-            .map(|(_, t)| t.prio)
+    fn pick(&mut self, c: usize, now: SimTime) -> Option<usize> {
+        let ready = |b: &Self, i: usize| {
+            b.eligible(c, i) && b.tasks[i].as_ref().is_some_and(|t| t.ready(now))
+        };
+        let cur = self.on_core[c];
+        let cur_ready = cur.is_some_and(|i| ready(self, i));
+        let n = self.tasks.len();
+        let best = (0..n)
+            .filter(|&i| ready(self, i))
+            .filter_map(|i| Some(self.tasks[i].as_ref()?.prio))
             .max()?;
         let tick = now / PS_PER_MS;
-        let turn = std::mem::replace(&mut self.tick, tick) != tick;
-        let n = self.tasks.len();
-        let start = if turn || !cur_ready {
-            self.cur + 1
-        } else {
-            self.cur
-        };
-        (start..start + n).map(|i| i % n).find(|&i| {
-            self.tasks[i]
-                .as_ref()
-                .is_some_and(|t| t.ready(now) && t.prio == best)
-        })
+        let turn = std::mem::replace(&mut self.tick[c], tick) != tick;
+        let base = cur.unwrap_or(n - 1);
+        let start = if turn || !cur_ready { base + 1 } else { base };
+        (start..start + n)
+            .map(|i| i % n)
+            .find(|&i| ready(self, i) && self.tasks[i].as_ref().is_some_and(|t| t.prio == best))
     }
 
     /// Makes task `next` current, swapping shadow stacks.
@@ -796,7 +842,13 @@ impl FastBoard {
         let in_handler = self.handler.is_some();
         let mut ret = None;
         match op {
-            Rtos::Create { f, arg, sp, prio } if !in_handler => {
+            Rtos::Create {
+                f,
+                arg,
+                sp,
+                prio,
+                core,
+            } if !in_handler => {
                 if self.stack_pointer.is_none() || self.task_entry.is_none() {
                     return Err(
                         "firmware cannot run tasks (no __stack_pointer or lt_task export)".into(),
@@ -807,6 +859,7 @@ impl FastBoard {
                     prio,
                     sp: sp as i32,
                     waiting: None,
+                    core,
                 }));
                 ret = Some(self.tasks.len() as i32);
             }
@@ -816,7 +869,7 @@ impl FastBoard {
                     *slot = None;
                 }
             }
-            Rtos::Yield if !in_handler => self.tick = u64::MAX,
+            Rtos::Yield if !in_handler => self.tick[self.store.data().core] = u64::MAX,
             Rtos::Wait { addr, timeout } if !in_handler => {
                 let t = self.task();
                 match timeout {
@@ -908,18 +961,49 @@ impl FastBoard {
                     Irq::Timer(_, f) => Some(f),
                 };
                 if let Some(f) = f {
+                    // Handlers run on core 1, above the task it was running.
+                    if let Some(i) = self.on_core[1].filter(|&i| self.tasks[i].is_some()) {
+                        self.switch(i);
+                    }
+                    let h = self.store.data_mut();
+                    h.core = 1;
+                    h.time = h.time.max(self.clock[1]);
+                    self.clock[1] = h.time;
                     self.handler = Some(Frame::new(Pending::Isr(f)));
                     break;
                 }
             }
         }
         if self.handler.is_none() && self.answer.is_none() {
-            match self.pick() {
-                Some(next) => self.switch(next),
-                None => return Step::Wait(self.resume_at()),
+            let c = self.store.data().core;
+            let critical = !self.store.data().irq_on
+                && (self.tasks[self.cur].as_ref()).is_some_and(|t| t.ready(self.clock[c]));
+            if !critical {
+                // The core that is behind runs next (core 1 on a tie).
+                let next = [1, 0]
+                    .into_iter()
+                    .filter_map(|c| Some((self.core_next(c)?, c)))
+                    .min_by_key(|&(t, c)| (t, c == 0));
+                let frontier = self.clock.into_iter().fold(self.time(), SimTime::max);
+                let (t, c) = match next {
+                    Some((t, _)) if t > frontier => return Step::Wait(t),
+                    Some(next) => next,
+                    None => return Step::Wait(self.resume_at()),
+                };
+                let task = self.pick(c, t).expect("core_next found a ready task");
+                let h = self.store.data_mut();
+                (h.core, h.time) = (c, t);
+                self.clock[c] = t;
+                self.on_core[c] = Some(task);
+                self.switch(task);
             }
         }
         let in_handler = self.handler.is_some();
+        // An idle other core keeps pace: it waits up to its next deadline, at most to the end
+        // of this slice.
+        let core = self.store.data().core;
+        let other = 1 - core;
+        let other_idle = (!self.ready_on(other, self.clock[other])).then(|| self.core_next(other));
         let Some(frame) = self.frame_mut() else {
             return Step::Wait(self.resume_at());
         };
@@ -968,6 +1052,10 @@ impl FastBoard {
         let host = self.store.data_mut();
         host.time += used * host.ps_per_fuel;
         let now = host.time;
+        self.clock[core] = now;
+        if let Some(next) = other_idle {
+            self.clock[other] = self.clock[other].max(now.min(next.unwrap_or(SimTime::MAX)));
+        }
         match result {
             Ok(TypedResumableCall::Finished(())) if in_handler => {
                 self.handler = None;

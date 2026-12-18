@@ -2,14 +2,16 @@
 // written from the public FreeRTOS reference. The board schedules the tasks (crates/mcu-fast):
 // priorities, 1 ms tick round-robin, blocking. Queues and semaphores are implemented here on
 // top of two kernel calls: wait on an address (with timeout) and signal it.
-// shortcut: one core (the core argument is ignored), no priority inheritance, no task
+// Two cores: xTaskCreatePinnedToCore pins a task, xTaskCreate lets either core run it.
+// shortcut: no priority inheritance, no task
 // notifications, suspend/resume or software timers; memory is never freed (vTaskDelete,
 // vQueueDelete). Add them when a sketch needs them.
 #pragma once
 #include <Arduino.h>
 
 extern "C" {
-HAL_IMPORT(task_create) int32_t __hal_task_create(void (*fn)(void*), void* arg, void* sp, int32_t prio);
+HAL_IMPORT(task_create) int32_t __hal_task_create(void (*fn)(void*), void* arg, void* sp, int32_t prio, int32_t core);
+HAL_IMPORT(core_id) int32_t __hal_core_id(void);
 HAL_IMPORT(task_delete) void __hal_task_delete(int32_t handle);
 HAL_IMPORT(task_yield) void __hal_task_yield(void);
 HAL_IMPORT(rtos_wait) int32_t __hal_rtos_wait(const void* addr, int64_t timeout_us);
@@ -37,7 +39,7 @@ typedef void* TaskHandle_t; // handle number (1-based), as a pointer
 #define tskIDLE_PRIORITY 0
 #define configMAX_PRIORITIES 25
 #define tskNO_AFFINITY 0x7fffffff
-#define portNUM_PROCESSORS 1
+#define portNUM_PROCESSORS 2
 
 // Task stacks and queue storage: a bump allocator (nothing is freed).
 inline void* __lt_rtos_alloc(size_t n) {
@@ -51,15 +53,15 @@ inline void* __lt_rtos_alloc(size_t n) {
 
 // ---- tasks ----
 
-inline BaseType_t xTaskCreate(TaskFunction_t fn, const char*, uint32_t stack_bytes, void* arg, UBaseType_t prio, TaskHandle_t* out) {
+inline BaseType_t xTaskCreatePinnedToCore(TaskFunction_t fn, const char*, uint32_t stack_bytes, void* arg, UBaseType_t prio, TaskHandle_t* out, BaseType_t core) {
   uint8_t* stack = (uint8_t*)__lt_rtos_alloc(stack_bytes);
   if (!stack) return pdFAIL;
-  int32_t h = __hal_task_create(fn, arg, stack + ((stack_bytes + 15) & ~15u), (int32_t)prio);
+  int32_t h = __hal_task_create(fn, arg, stack + ((stack_bytes + 15) & ~15u), (int32_t)prio, (int32_t)core);
   if (out) *out = (TaskHandle_t)(intptr_t)h;
   return pdPASS;
 }
-inline BaseType_t xTaskCreatePinnedToCore(TaskFunction_t fn, const char* name, uint32_t stack_bytes, void* arg, UBaseType_t prio, TaskHandle_t* out, BaseType_t) {
-  return xTaskCreate(fn, name, stack_bytes, arg, prio, out);
+inline BaseType_t xTaskCreate(TaskFunction_t fn, const char* name, uint32_t stack_bytes, void* arg, UBaseType_t prio, TaskHandle_t* out) {
+  return xTaskCreatePinnedToCore(fn, name, stack_bytes, arg, prio, out, tskNO_AFFINITY);
 }
 inline void vTaskDelete(TaskHandle_t h) { __hal_task_delete((int32_t)(intptr_t)h); }
 inline void vTaskDelay(TickType_t ticks) { __hal_delay_us((int64_t)ticks * 1000); }
@@ -73,7 +75,7 @@ inline void vTaskDelayUntil(TickType_t* last, TickType_t inc) {
 }
 inline BaseType_t xTaskDelayUntil(TickType_t* last, TickType_t inc) { vTaskDelayUntil(last, inc); return pdTRUE; }
 inline void taskYIELD() { __hal_task_yield(); }
-inline BaseType_t xPortGetCoreID() { return 1; } // Arduino's loop() runs on core 1
+inline BaseType_t xPortGetCoreID() { return __hal_core_id(); }
 #define portYIELD_FROM_ISR(...) ((void)0)
 
 // Critical sections mask interrupts and task switches (no nesting count).
