@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/sim-core", "crates/circuit-solver", "crates/mcu-fast", "crates/mcu-accurate", "crates/part-library", "crates/script-host", "crates/physics", "crates/app-core", "crates/lt-cli", "crates/sim-wasm", "src-tauri"]
+members = ["crates/sim-core", "crates/flasher", "crates/circuit-solver", "crates/mcu-fast", "crates/mcu-accurate", "crates/part-library", "crates/script-host", "crates/physics", "crates/app-core", "crates/lt-cli", "crates/sim-wasm", "src-tauri"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,6 +12,7 @@ sim-core = { path = "crates/sim-core" }
 circuit-solver = { path = "crates/circuit-solver" }
 mcu-fast = { path = "crates/mcu-fast" }
 mcu-accurate = { path = "crates/mcu-accurate" }
+flasher = { path = "crates/flasher" }
 app-core = { path = "crates/app-core" }
 part-library = { path = "crates/part-library" }
 script-host = { path = "crates/script-host" }

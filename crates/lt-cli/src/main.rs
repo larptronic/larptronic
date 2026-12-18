@@ -4,6 +4,7 @@
 //!   lt run <project-dir> [--for 2s] [--stim file.json] [--json]
 //!   lt pack validate <pack-dir>
 //!   lt pack schema
+//!   lt flash <firmware.hex | app.bin> --port <port> [--baud 115200]   (no args: list ports)
 
 use app_core::{Stimulus, Timeline};
 use sim_core::PS_PER_MS;
@@ -17,7 +18,8 @@ fn main() -> ExitCode {
         Some("build") => build_cmd(&args[1..]),
         Some("run") => run_cmd(&args[1..]),
         Some("pack") => pack_cmd(&args[1..]),
-        _ => Err("usage:\n  lt build <sketch.ino> [-o out.wasm] [--board mega]\n  lt run <project-dir> [--for 2s] [--stim file.json] [--json]\n  lt pack validate <pack-dir>\n  lt pack schema".into()),
+        Some("flash") => flash_cmd(&args[1..]),
+        _ => Err("usage:\n  lt build <sketch.ino> [-o out.wasm] [--board mega]\n  lt run <project-dir> [--for 2s] [--stim file.json] [--json]\n  lt pack validate <pack-dir>\n  lt pack schema\n  lt flash <firmware.hex | app.bin> --port <port> [--baud 115200]".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -33,6 +35,46 @@ fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
         .position(|a| a == name)
         .and_then(|i| args.get(i + 1))
         .map(String::as_str)
+}
+
+/// Programs a real board: an Intel HEX into an Uno/Nano bootloader, a `.bin` into an ESP32.
+fn flash_cmd(args: &[String]) -> Result<(), String> {
+    let Some(file) = args.first().filter(|a| !a.starts_with("--")) else {
+        let ports = flasher::ports();
+        println!(
+            "{}",
+            if ports.is_empty() {
+                "no serial ports".into()
+            } else {
+                ports.join("\n")
+            }
+        );
+        return Ok(());
+    };
+    let port = flag(args, "--port").ok_or("missing --port (run `lt flash` to list ports)")?;
+    let path = Path::new(file);
+    if path.extension().is_some_and(|e| e == "bin") {
+        flasher::flash_esp32(port, path)?;
+    } else {
+        let hex = std::fs::read_to_string(path).map_err(|e| format!("{file}: {e}"))?;
+        let image = flasher::image_from_hex(&hex)?;
+        let baud = flag(args, "--baud")
+            .map_or(Ok(115_200), str::parse)
+            .map_err(|e| format!("--baud: {e}"))?;
+        flasher::flash_avr(port, baud, &image, |done, total| {
+            eprint!(
+                "\r{} {done}/{total} pages",
+                if done * 2 <= total {
+                    "writing"
+                } else {
+                    "verifying"
+                }
+            );
+        })?;
+        eprintln!();
+    }
+    println!("flashed {file} to {port}");
+    Ok(())
 }
 
 fn pack_cmd(args: &[String]) -> Result<(), String> {

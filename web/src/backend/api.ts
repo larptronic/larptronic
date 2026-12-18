@@ -20,6 +20,10 @@ export interface SimBackend {
   /** Compiles a sketch to fast-mode wasm for the board variant `defines`, or with `accurate` to
    *  ATmega328P Intel HEX (desktop only). */
   compile?(source: string, accurate?: boolean, defines?: string[]): Promise<Uint8Array>;
+  /** Serial ports to program real boards through (desktop; the web asks the browser instead). */
+  ports?(): Promise<string[]>;
+  /** Programs a real board on `port`: Intel HEX into an Uno/Nano bootloader, or an ESP32 `.bin`. */
+  flash?(port: string, image: Uint8Array, esp32: boolean): Promise<void>;
   onFrame(cb: (r: RunReport) => void): void;
   onError(cb: (message: string) => void): void;
 }
