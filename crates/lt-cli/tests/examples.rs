@@ -1479,10 +1479,10 @@ fn pid_line_follower_settles_on_the_tape_in_both_modes() {
             .filter_map(|l| l.strip_prefix("err ")?.parse().ok())
             .collect();
         // Square to the axes over a tape veering 8° left, it first sees the line to its left
-        // (783 counts: one board on black, the other on white), then settles within about two
-        // steps of the 11 × 11 spot grid (71 counts each, ~0.6 mm).
+        // (783 counts: one board on black, the other on white), then settles within one step
+        // of the 16-ray spot each side (~49 counts a board, ~98 between the two).
         assert!(err[1] > 500, "{serial}");
-        assert!(err[10..].iter().all(|e| e.abs() <= 150), "{serial}");
+        assert!(err[14..].iter().all(|e| e.abs() <= 100), "{serial}");
         let p = &r["mech"]["bodies"]["chassis"]["pos"];
         let (x, z) = (p[0].as_f64().unwrap(), p[2].as_f64().unwrap());
         let t = 8f64.to_radians();
