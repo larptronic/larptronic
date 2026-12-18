@@ -249,6 +249,24 @@ impl Project {
                 let mut cmds = vec![Command::AddPart { part }];
                 cmds.extend(gone.into_iter().map(|wire| Command::AddWire { wire }));
                 cmds.extend(lost.into_iter().map(|probe| Command::AddProbe { probe }));
+                // The bench lets go of it too, as wires do: its joints lose their servo or motor
+                // and its mounts go. Undo puts the old bench back.
+                if let Some(m) = &mut self.mech {
+                    let old = m.clone();
+                    let named = |x: &Option<String>| x.as_deref() == Some(id.as_str());
+                    for j in &mut m.joints {
+                        if named(&j.servo) {
+                            j.servo = None;
+                        }
+                        if named(&j.motor) {
+                            j.motor = None;
+                        }
+                    }
+                    m.mounts.retain(|mt| mt.part != id);
+                    if *m != old {
+                        cmds.push(Command::SetMech { mech: Some(old) });
+                    }
+                }
                 Command::Batch { cmds }
             }
             Command::AddWire { wire } => {
@@ -697,5 +715,38 @@ mod tests {
         assert_eq!(d.project.mech, None);
         assert!(d.redo());
         assert_eq!(d.project.mech, mech("s1"));
+    }
+
+    #[test]
+    fn removing_a_part_lets_the_bench_go_of_it_and_undoes() {
+        let mut p = Project::new("t");
+        p.apply(Command::AddPart {
+            part: part("s1", "core/servo-sg90"),
+        })
+        .unwrap();
+        p.apply(Command::AddPart {
+            part: part("imu", "core/mpu6050-gy521"),
+        })
+        .unwrap();
+        p.mech = serde_json::from_value(serde_json::json!({
+            "bodies": [
+                { "id": "base", "shape": { "box": [0.1, 0.1, 0.1] }, "pos": [0, 0, 0], "fixed": true },
+                { "id": "arm", "shape": { "box": [0.1, 0.02, 0.02] }, "pos": [0.1, 0, 0] }
+            ],
+            "joints": [{ "id": "j", "a": "base", "b": "arm", "anchor": [0.05, 0, 0], "axis": [0, 0, 1], "servo": "s1" }],
+            "mounts": [{ "part": "imu", "body": "arm" }]
+        }))
+        .unwrap();
+        let before = p.mech.clone();
+        let mut d = Document::new(p);
+        d.execute(Command::RemovePart { id: "s1".into() }).unwrap();
+        d.execute(Command::RemovePart { id: "imu".into() }).unwrap();
+        let m = d.project.mech.as_ref().unwrap();
+        assert_eq!(m.joints[0].servo, None);
+        assert!(m.mounts.is_empty());
+        // What is left still builds.
+        Simulator::new(d.project.clone(), &BTreeMap::new(), vec![]).unwrap();
+        assert!(d.undo() && d.undo());
+        assert_eq!(d.project.mech, before);
     }
 }

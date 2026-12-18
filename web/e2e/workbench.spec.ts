@@ -449,3 +449,19 @@ test('3D bench: picking a body shows it and opens the editor at its entry', asyn
   await page.mouse.click(box.x + 5, box.y + 5);
   await expect(info).toHaveCount(0);
 });
+
+test('deleting a servo frees its bench joint, and undo binds it again', async ({ page }) => {
+  await open(page, 'servo-arm');
+  await page.mouse.click(...(await toScreen(page, 575, 15))); // s2
+  await page.getByTitle('Delete (Del)').click();
+  await page.getByRole('button', { name: 'Edit bench…' }).click();
+  await expect(page.getByLabel('Bench JSON')).not.toHaveValue(/"servo": "s2"/);
+  await page.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: '3D bench' }).click();
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByTestId('bench-joints')).toContainText('elbow');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.getByTitle('Undo (Ctrl+Z)').click();
+  await page.getByRole('button', { name: 'Edit bench…' }).click();
+  await expect(page.getByLabel('Bench JSON')).toHaveValue(/"servo": "s2"/);
+});
