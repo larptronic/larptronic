@@ -1083,3 +1083,15 @@ Some §5.4 rows need no rule yet:
 - The relay module and ULN2003 carry their own diodes.
 
 Deviations: a gate or base fed from a fixed rail is not treated as a switch, to keep linear stages quiet. A motor driven high-side through a transistor counts as switched; a diode anywhere across the motor's pins counts as its flyback, whatever its orientation.
+
+**Battery discharge model** (M1a, §5.5): battery parts carry two more parameters.
+- `chem`: 0 alkaline, 1 Li-ion/LiPo, 2 lithium coin.
+- `soc`: state of charge, 1 = full; it can be set live like any parameter.
+
+What they change:
+- The source voltage is the nominal `v` times the chemistry's OCV(SoC) curve, linear between 6 points. Alkaline reads `v` when full, so existing projects are unchanged. Li-ion reads 4.2/3.7/3.0 V full, at 60 % and empty; coin cells are flat down to a cliff at 2.0 V.
+- The curve's 0 % point is the cutoff. `BATTERY_LOW` (warning) fires when the terminal voltage under load falls below it.
+- Life = `soc` × capacity ÷ average current. Peukert's law (k 1.3 alkaline, 1.05 Li-ion, 1.2 coin) cuts the capacity above the current it is rated at: C/20 h, C/5 h, C/1000 h. Below that current no correction applies, because the law would promise more than the cell holds.
+- An AA at 455 mA lasts 3.7 h, not the naive 5.5 h. The earlier low-current hand calculations are unchanged.
+
+Deviations: SoC does not fall with the charge drawn during a run, since seconds of virtual time barely move it. There is one generic curve per chemistry, with no temperature or ageing.

@@ -31,7 +31,9 @@
         "v": 1.5,
         "r_int": 0.15,
         "i_max": 1.0,
-        "capacity_mah": 2500
+        "capacity_mah": 2500,
+        "chem": 0,
+        "soc": 1.0
       }
     },
     "visual": {
@@ -73,7 +75,9 @@
         "v": 3.0,
         "r_int": 0.3,
         "i_max": 1.0,
-        "capacity_mah": 2500
+        "capacity_mah": 2500,
+        "chem": 0,
+        "soc": 1.0
       }
     },
     "visual": {
@@ -112,7 +116,9 @@
         "v": 6.0,
         "r_int": 0.6,
         "i_max": 1.0,
-        "capacity_mah": 2500
+        "capacity_mah": 2500,
+        "chem": 0,
+        "soc": 1.0
       }
     },
     "visual": {
@@ -151,7 +157,9 @@
         "v": 9.0,
         "r_int": 1.7,
         "i_max": 0.3,
-        "capacity_mah": 550
+        "capacity_mah": 550,
+        "chem": 0,
+        "soc": 1.0
       }
     },
     "visual": {
@@ -193,7 +201,9 @@
         "v": 3.0,
         "r_int": 15,
         "i_max": 0.003,
-        "capacity_mah": 225
+        "capacity_mah": 225,
+        "chem": 2,
+        "soc": 1.0
       }
     },
     "visual": {
@@ -235,7 +245,9 @@
         "v": 3.7,
         "r_int": 0.05,
         "i_max": 5.0,
-        "capacity_mah": 2600
+        "capacity_mah": 2600,
+        "chem": 1,
+        "soc": 1.0
       }
     },
     "visual": {
@@ -274,7 +286,9 @@
         "v": 3.7,
         "r_int": 0.1,
         "i_max": 1.0,
-        "capacity_mah": 1000
+        "capacity_mah": 1000,
+        "chem": 1,
+        "soc": 1.0
       }
     },
     "visual": {
@@ -313,7 +327,9 @@
         "v": 4.5,
         "r_int": 0.45,
         "i_max": 1.0,
-        "capacity_mah": 2500
+        "capacity_mah": 2500,
+        "chem": 0,
+        "soc": 1.0
       }
     },
     "visual": {
@@ -352,7 +368,9 @@
         "v": 7.4,
         "r_int": 0.2,
         "i_max": 1.0,
-        "capacity_mah": 1000
+        "capacity_mah": 1000,
+        "chem": 1,
+        "soc": 1.0
       }
     },
     "visual": {
@@ -391,7 +409,9 @@
         "v": 3.0,
         "r_int": 20,
         "i_max": 0.003,
-        "capacity_mah": 160
+        "capacity_mah": 160,
+        "chem": 2,
+        "soc": 1.0
       }
     },
     "visual": {
@@ -430,7 +450,9 @@
         "v": 7.4,
         "r_int": 0.1,
         "i_max": 5.0,
-        "capacity_mah": 2600
+        "capacity_mah": 2600,
+        "chem": 1,
+        "soc": 1.0
       }
     },
     "visual": {

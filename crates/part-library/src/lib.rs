@@ -330,7 +330,7 @@ pub const BUILTINS: &[Builtin] = &[
     Builtin {
         id: "battery",
         pins: Some(&["+", "-"]),
-        params: &["v", "r_int", "i_max", "capacity_mah"],
+        params: &["v", "r_int", "i_max", "capacity_mah", "chem", "soc"],
     },
     Builtin {
         id: "ldr",
