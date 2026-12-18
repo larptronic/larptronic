@@ -1144,3 +1144,11 @@ Deviations:
 - The regulators are ideal (no dropout or quiescent current beyond `i_active`/`i_sleep`), and every sleep mode draws the same current.
 - No ESP32 wake sources other than the timer (and any interrupt for light sleep), no RTC memory and no `esp_sleep_get_wakeup_cause`/`machine.reset_cause()`.
 - Accurate mode samples the sleep state at the end of each batch.
+
+M1b started. **CAD kernel: parameters and sketch solver** done (crate `cad-kernel`, pure Rust, `libm` only, builds for wasm32):
+- `ParamTable`: named expressions (`2 * wall + 40 mm`) with `+ - * /`, parentheses and units `mm`, `cm`, `m`, `in`, `deg`, `rad`. Values carry their length and angle powers, held in mm and rad; `+`/`-` between different dimensions is an error. Parameters evaluate in dependency order; each failure is reported under its own name (parse error, unknown name, the whole cycle, or `Depends` on a failed parameter).
+- `Sketch`: points, lines, circles and arcs (radius implied by center and start), and the §6.3 constraints: coincident, horizontal/vertical, parallel, perpendicular, equal, distance, angle, radius, fix, midpoint, point on curve, line–circle tangent, symmetric.
+- `Sketch::solve` runs Levenberg–Marquardt with `(JᵀJ + λI)` steps, so unconstrained geometry stays where it was. It then reduces the Jacobian at the solution, in constraint order, to get: the sketch's DOF, the under- or fully-constrained status of each point and curve (from the null space), constraints implied by earlier ones (redundant), and constraints left unsatisfied (conflicting).
+- Tests: rectangles from rough starts (fully constrained, one dimension missing, a redundant parallel, a conflicting length), circle/arc/tangent/symmetry cases, 50 random rectangles with a fixed seed, JSON round trip.
+
+Deviations: no `faer`, no cluster decomposition and a numeric Jacobian: one dense solve for the whole sketch, ≈ 33 ms for 200 points + 200 lines in release (the 2 ms drag target needs clusters and an analytic Jacobian); no ellipses or splines; tangency only line–circle; sketch dimensions are numbers, not yet bound to parameters; no timeline, features or op IR yet.

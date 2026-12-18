@@ -246,6 +246,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "cad-kernel"
+version = "0.1.0"
+dependencies = [
+ "libm",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "cairo-rs"
 version = "0.22.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
