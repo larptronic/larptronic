@@ -152,9 +152,67 @@ pub fn build_sketch(tc: &Path, src: &Path, out: &Path, defines: &[String]) -> Re
     std::fs::rename(&tmp, out).map_err(|e| format!("{}: {e}", out.display()))
 }
 
+/// Builds a sketch for accurate mode: against the clean-room core in `toolchain/avr`, or, when
+/// that fails (a library only the real Arduino ecosystem has, say) and an `arduino-cli` is
+/// installed, with arduino-cli and its own AVR core and libraries.
+pub fn build_avr_sketch(tc: &Path, src: &Path, out: &Path) -> Result<(), String> {
+    let err = match build_avr_clean_room(tc, src, out) {
+        Ok(()) => return Ok(()),
+        Err(e) => e,
+    };
+    match arduino_cli() {
+        Some(cli) => build_with_arduino_cli(&cli, src, out)
+            .map_err(|e| format!("{err}\n\nretried with {cli}: {e}")),
+        None => Err(format!(
+            "{err}\n(install arduino-cli, or set LT_ARDUINO_CLI, to build with Arduino libraries)"
+        )),
+    }
+}
+
+/// `LT_ARDUINO_CLI`, else `arduino-cli` if it runs.
+fn arduino_cli() -> Option<String> {
+    if let Some(cli) = std::env::var_os("LT_ARDUINO_CLI") {
+        return Some(cli.to_string_lossy().into_owned());
+    }
+    let ok = Command::new("arduino-cli").arg("version").output();
+    ok.is_ok_and(|o| o.status.success())
+        .then(|| "arduino-cli".into())
+}
+
+/// `arduino-cli compile` in a scratch sketch folder next to `out`; copies the `.ino.hex` out.
+/// shortcut: always the Uno FQBN (accurate mode runs ATmega328P boards only, and a Nano's
+/// application image is the same); pass the board's FQBN when other MCUs get accurate mode.
+fn build_with_arduino_cli(cli: &str, src: &Path, out: &Path) -> Result<(), String> {
+    let work = out.with_extension(format!("arduino-cli.{}", std::process::id()));
+    let sketch = work.join("sketch");
+    std::fs::create_dir_all(&sketch).map_err(|e| format!("{}: {e}", sketch.display()))?;
+    let result = std::fs::copy(src, sketch.join("sketch.ino"))
+        .map_err(|e| format!("{}: {e}", src.display()))
+        .and_then(|_| {
+            let o = Command::new(cli)
+                .args(["compile", "--fqbn", "arduino:avr:uno", "--output-dir"])
+                .arg(work.join("out"))
+                .arg(&sketch)
+                .output()
+                .map_err(|e| format!("cannot start {cli}: {e}"))?;
+            if !o.status.success() {
+                return Err(format!(
+                    "{}{}",
+                    String::from_utf8_lossy(&o.stdout),
+                    String::from_utf8_lossy(&o.stderr)
+                ));
+            }
+            std::fs::copy(work.join("out/sketch.ino.hex"), out)
+                .map(|_| ())
+                .map_err(|e| format!("arduino-cli left no sketch.ino.hex: {e}"))
+        });
+    let _ = std::fs::remove_dir_all(&work);
+    result
+}
+
 /// Compiles `src` against the AVR Arduino core in `toolchain/avr` into Intel HEX at `out`, for
 /// accurate mode (ATmega328P, 16 MHz). Needs avr-gcc + avr-libc (`LT_AVR_GCC` overrides).
-pub fn build_avr_sketch(tc: &Path, src: &Path, out: &Path) -> Result<(), String> {
+fn build_avr_clean_room(tc: &Path, src: &Path, out: &Path) -> Result<(), String> {
     if let Some(dir) = out.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }

@@ -999,6 +999,10 @@ Deviations:
 
 Deviations: requests from the two cores can reach the simulator up to one slice (10 µs) out of order; a critical section stops both cores (no spinlocks); handlers never run on core 0; the corpus is checked through serial, LED current and servo angle, not VCD pin traces.
 
+**arduino-cli for real libraries** done: an accurate-mode build (`lt run`, and the desktop's `compile` command) first compiles against the clean-room core in `toolchain/avr`; if that fails and an `arduino-cli` is installed (`LT_ARDUINO_CLI`, else on `PATH`), it runs `arduino-cli compile --fqbn arduino:avr:uno` in a scratch sketch folder and takes its `.ino.hex`, so sketches that include libraries from the user's Arduino setup build with the official AVR core. Without arduino-cli the clean-room error says how to get it. A test drives the call through a stand-in `arduino-cli`.
+
+Deviations: arduino-cli is used where installed, not bundled as a sidecar (it is GPL-3.0; bundling per platform is packaging work for the installers); always the Uno FQBN; not checked here against a real arduino-cli and the official core (the session's network has no access to the Arduino downloads), so whether the accurate core runs everything the official core uses is unverified; the web build has no arduino-cli path.
+
 **Parts library v2** done (core pack 1.12.0, 69 parts):
 - Arduino `pulseIn`/`pulseInLong`, `shiftOut`, `shiftIn` (`LSBFIRST`/`MSBFIRST`) in both cores, as loops over `digitalRead`/`digitalWrite`/`micros()`.
 - Script parts (Rhai, `model.kind: "script"`): `core/hc-sr04` (TRIG high ≥ 10 µs, then after 0.2 ms ECHO high for 58.3 µs/cm, 2–400 cm, 38 ms with nothing in range; param `distance_cm`), `core/pir-hc-sr501` (OUT 3.3 V while `motion` is set and for `hold_s` after it ends, polled every 20 ms), `core/74hc595` (SRCLK shift, RCLK latch, SRCLR clear, OE high releases the outputs, Q7S cascade).
