@@ -38,6 +38,13 @@ HAL(radio_recv) int32_t hal_radio_recv(void *out, int32_t cap);
 HAL(sleep) void hal_sleep(int32_t on);
 HAL(deep_sleep) void hal_deep_sleep(int64_t us);
 HAL(wait_irq) void hal_wait_irq(int64_t us);
+HAL(wifi_connect) void hal_wifi_connect(int32_t on);
+HAL(wifi_status) int32_t hal_wifi_status(void);
+HAL(wifi_ip) int32_t hal_wifi_ip(void);
+HAL(udp_bind) void hal_udp_bind(int32_t port, int32_t on);
+HAL(udp_send) int32_t hal_udp_send(int32_t ip, int32_t port, int32_t from, const void *ptr, int32_t len);
+HAL(udp_available) int32_t hal_udp_available(int32_t port);
+HAL(udp_recv) int32_t hal_udp_recv(int32_t port, void *ptr, int32_t cap);
 
 void lt_run(void (*fn)(void));
 void *lt_get_sp(void);
@@ -957,7 +964,7 @@ static MP_DEFINE_CONST_DICT(machine_globals, machine_globals_table);
 const mp_obj_module_t lt_machine_module = { .base = { &mp_type_module }, .globals = (mp_obj_dict_t *)&machine_globals };
 MP_REGISTER_MODULE(MP_QSTR_machine, lt_machine_module);
 
-// ---- network.WLAN + espnow.ESPNow: just enough Wi-Fi for ESP-NOW (no access points, no IP) ----
+// ---- network.WLAN + espnow.ESPNow + socket: ESP-NOW, and UDP over the simulated access point ----
 
 #define ESPNOW_MAX_DATA 250
 #define ESPNOW_MAX_PEERS 20
@@ -1002,21 +1009,45 @@ static mp_obj_t wlan_config(size_t n_args, const mp_obj_t *args, mp_map_t *kw) {
     }
     return mp_const_none;
 }
-static mp_obj_t wlan_none(mp_obj_t self) {
+// connect(ssid, key) joins the one simulated access point whatever the credentials.
+static mp_obj_t wlan_connect(size_t n_args, const mp_obj_t *args, mp_map_t *kw) {
+    hal_wifi_connect(1);
+    return mp_const_none;
+}
+static mp_obj_t wlan_disconnect(mp_obj_t self) {
+    hal_wifi_connect(0);
     return mp_const_none;
 }
 static mp_obj_t wlan_isconnected(mp_obj_t self) {
-    return mp_const_false;
+    return mp_obj_new_bool(hal_wifi_status() == 3);
+}
+static mp_obj_t ip_str(uint32_t ip) {
+    vstr_t v;
+    vstr_init(&v, 16);
+    for (int i = 0; i < 4; ++i) {
+        vstr_printf(&v, i ? ".%u" : "%u", (unsigned)(ip >> (8 * i) & 0xff));
+    }
+    return mp_obj_new_str_from_vstr(&v);
+}
+// ifconfig() -> (ip, netmask, gateway, dns); 0.0.0.0 until joined.
+static mp_obj_t wlan_ifconfig(size_t n_args, const mp_obj_t *args) {
+    mp_obj_t t[4] = { ip_str((uint32_t)hal_wifi_ip()), mp_obj_new_str("255.255.255.0", 13),
+                      mp_obj_new_str("192.168.4.1", 11), mp_obj_new_str("192.168.4.1", 11) };
+    return mp_obj_new_tuple(4, t);
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(wlan_active_obj, 1, 2, wlan_active);
 static MP_DEFINE_CONST_FUN_OBJ_KW(wlan_config_obj, 1, wlan_config);
-static MP_DEFINE_CONST_FUN_OBJ_1(wlan_disconnect_obj, wlan_none);
+static MP_DEFINE_CONST_FUN_OBJ_KW(wlan_connect_obj, 1, wlan_connect);
+static MP_DEFINE_CONST_FUN_OBJ_1(wlan_disconnect_obj, wlan_disconnect);
 static MP_DEFINE_CONST_FUN_OBJ_1(wlan_isconnected_obj, wlan_isconnected);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(wlan_ifconfig_obj, 1, 2, wlan_ifconfig);
 static const mp_rom_map_elem_t wlan_locals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_active), MP_ROM_PTR(&wlan_active_obj) },
     { MP_ROM_QSTR(MP_QSTR_config), MP_ROM_PTR(&wlan_config_obj) },
+    { MP_ROM_QSTR(MP_QSTR_connect), MP_ROM_PTR(&wlan_connect_obj) },
     { MP_ROM_QSTR(MP_QSTR_disconnect), MP_ROM_PTR(&wlan_disconnect_obj) },
     { MP_ROM_QSTR(MP_QSTR_isconnected), MP_ROM_PTR(&wlan_isconnected_obj) },
+    { MP_ROM_QSTR(MP_QSTR_ifconfig), MP_ROM_PTR(&wlan_ifconfig_obj) },
 };
 static MP_DEFINE_CONST_DICT(wlan_locals, wlan_locals_table);
 static MP_DEFINE_CONST_OBJ_TYPE(wlan_type, MP_QSTR_WLAN, MP_TYPE_FLAG_NONE, make_new, wlan_make_new, locals_dict, &wlan_locals);
@@ -1151,3 +1182,149 @@ static const mp_rom_map_elem_t espnow_globals_table[] = {
 static MP_DEFINE_CONST_DICT(espnow_globals, espnow_globals_table);
 const mp_obj_module_t lt_espnow_module = { .base = { &mp_type_module }, .globals = (mp_obj_dict_t *)&espnow_globals };
 MP_REGISTER_MODULE(MP_QSTR_espnow, lt_espnow_module);
+
+// socket: UDP datagrams only (SOCK_DGRAM), addresses as ('a.b.c.d', port) tuples.
+typedef struct {
+    mp_obj_base_t base;
+    int32_t port; // 0 until bound or first sendto
+    int64_t timeout_us; // < 0: block forever
+} sock_obj_t;
+static int32_t next_ephemeral = 49152;
+
+static mp_obj_t sock_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_kw, const mp_obj_t *args) {
+    mp_arg_check_num(n_args, n_kw, 0, 3, false);
+    if (n_args > 1 && mp_obj_get_int(args[1]) != 2) {
+        mp_raise_OSError(MP_EOPNOTSUPP); // only SOCK_DGRAM
+    }
+    sock_obj_t *self = mp_obj_malloc(sock_obj_t, type);
+    self->port = 0;
+    self->timeout_us = -1;
+    return MP_OBJ_FROM_PTR(self);
+}
+static int32_t parse_ip(mp_obj_t str) {
+    const char *p = mp_obj_str_get_str(str);
+    uint32_t ip = 0;
+    for (int i = 0; i < 4; ++i) {
+        uint32_t part = 0;
+        const char *start = p;
+        while (*p >= '0' && *p <= '9') {
+            part = part * 10 + (uint32_t)(*p++ - '0');
+        }
+        if (p == start || part > 255 || *p != (i < 3 ? '.' : 0)) {
+            mp_raise_ValueError(MP_ERROR_TEXT("invalid IPv4 address"));
+        }
+        ip |= part << (8 * i);
+        p += i < 3;
+    }
+    return (int32_t)ip;
+}
+static void addr_arg(mp_obj_t addr, int32_t *ip, int32_t *port) {
+    size_t n;
+    mp_obj_t *items;
+    mp_obj_get_array(addr, &n, &items);
+    if (n != 2) {
+        mp_raise_TypeError(MP_ERROR_TEXT("address must be (host, port)"));
+    }
+    *ip = parse_ip(items[0]);
+    *port = mp_obj_get_int(items[1]);
+}
+static mp_obj_t sock_bind(mp_obj_t self_in, mp_obj_t addr) {
+    sock_obj_t *self = MP_OBJ_TO_PTR(self_in);
+    int32_t ip, port;
+    addr_arg(addr, &ip, &port);
+    self->port = port;
+    hal_udp_bind(port, 1);
+    return mp_const_none;
+}
+static mp_obj_t sock_sendto(mp_obj_t self_in, mp_obj_t data, mp_obj_t addr) {
+    sock_obj_t *self = MP_OBJ_TO_PTR(self_in);
+    int32_t ip, port;
+    addr_arg(addr, &ip, &port);
+    if (self->port == 0) {
+        self->port = next_ephemeral++;
+        hal_udp_bind(self->port, 1);
+    }
+    mp_buffer_info_t b;
+    mp_get_buffer_raise(data, &b, MP_BUFFER_READ);
+    if (hal_udp_send(ip, port, self->port, b.buf, b.len) == 0) {
+        mp_raise_OSError(MP_EHOSTUNREACH); // not joined to the access point
+    }
+    return mp_obj_new_int(b.len);
+}
+// recvfrom(bufsize) -> (bytes, (ip, port)); waits per settimeout().
+static mp_obj_t sock_recvfrom(mp_obj_t self_in, mp_obj_t size_in) {
+    sock_obj_t *self = MP_OBJ_TO_PTR(self_in);
+    int64_t start = hal_micros();
+    while (self->port == 0 || hal_udp_available(self->port) < 0) {
+        int64_t left = self->timeout_us - (hal_micros() - start);
+        if (self->timeout_us >= 0 && left <= 0) {
+            mp_raise_OSError(self->timeout_us == 0 ? MP_EAGAIN : MP_ETIMEDOUT);
+        }
+        hal_delay_us(self->timeout_us < 0 || left > RECV_POLL_US ? RECV_POLL_US : left);
+    }
+    mp_int_t cap = mp_obj_get_int(size_in);
+    uint8_t frame[6 + 1472];
+    int32_t n = hal_udp_recv(self->port, frame, 6 + (cap < 1472 ? cap : 1472));
+    uint32_t ip;
+    memcpy(&ip, frame, 4);
+    mp_obj_t addr[2] = { ip_str(ip), mp_obj_new_int(frame[4] << 8 | frame[5]) };
+    mp_obj_t pair[2] = { mp_obj_new_bytes(frame + 6, n), mp_obj_new_tuple(2, addr) };
+    return mp_obj_new_tuple(2, pair);
+}
+static mp_obj_t sock_recv(mp_obj_t self_in, mp_obj_t size_in) {
+    mp_obj_t pair = sock_recvfrom(self_in, size_in);
+    return ((mp_obj_tuple_t *)MP_OBJ_TO_PTR(pair))->items[0];
+}
+static mp_obj_t sock_settimeout(mp_obj_t self_in, mp_obj_t t) {
+    sock_obj_t *self = MP_OBJ_TO_PTR(self_in);
+    self->timeout_us = t == mp_const_none ? -1 : (int64_t)(mp_obj_get_float(t) * 1e6);
+    return mp_const_none;
+}
+static mp_obj_t sock_setblocking(mp_obj_t self_in, mp_obj_t flag) {
+    return sock_settimeout(self_in, mp_obj_is_true(flag) ? mp_const_none : MP_OBJ_NEW_SMALL_INT(0));
+}
+// setsockopt(SOL_SOCKET, SO_BROADCAST/SO_REUSEADDR, v): accepted, broadcast always works.
+static mp_obj_t sock_setsockopt(size_t n_args, const mp_obj_t *args) {
+    return mp_const_none;
+}
+static mp_obj_t sock_close(mp_obj_t self_in) {
+    sock_obj_t *self = MP_OBJ_TO_PTR(self_in);
+    if (self->port) {
+        hal_udp_bind(self->port, 0);
+        self->port = 0;
+    }
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(sock_bind_obj, sock_bind);
+static MP_DEFINE_CONST_FUN_OBJ_3(sock_sendto_obj, sock_sendto);
+static MP_DEFINE_CONST_FUN_OBJ_2(sock_recvfrom_obj, sock_recvfrom);
+static MP_DEFINE_CONST_FUN_OBJ_2(sock_recv_obj, sock_recv);
+static MP_DEFINE_CONST_FUN_OBJ_2(sock_settimeout_obj, sock_settimeout);
+static MP_DEFINE_CONST_FUN_OBJ_2(sock_setblocking_obj, sock_setblocking);
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(sock_setsockopt_obj, 4, 4, sock_setsockopt);
+static MP_DEFINE_CONST_FUN_OBJ_1(sock_close_obj, sock_close);
+static const mp_rom_map_elem_t sock_locals_table[] = {
+    { MP_ROM_QSTR(MP_QSTR_bind), MP_ROM_PTR(&sock_bind_obj) },
+    { MP_ROM_QSTR(MP_QSTR_sendto), MP_ROM_PTR(&sock_sendto_obj) },
+    { MP_ROM_QSTR(MP_QSTR_recvfrom), MP_ROM_PTR(&sock_recvfrom_obj) },
+    { MP_ROM_QSTR(MP_QSTR_recv), MP_ROM_PTR(&sock_recv_obj) },
+    { MP_ROM_QSTR(MP_QSTR_settimeout), MP_ROM_PTR(&sock_settimeout_obj) },
+    { MP_ROM_QSTR(MP_QSTR_setblocking), MP_ROM_PTR(&sock_setblocking_obj) },
+    { MP_ROM_QSTR(MP_QSTR_setsockopt), MP_ROM_PTR(&sock_setsockopt_obj) },
+    { MP_ROM_QSTR(MP_QSTR_close), MP_ROM_PTR(&sock_close_obj) },
+};
+static MP_DEFINE_CONST_DICT(sock_locals, sock_locals_table);
+static MP_DEFINE_CONST_OBJ_TYPE(sock_type, MP_QSTR_socket, MP_TYPE_FLAG_NONE, make_new, sock_make_new, locals_dict, &sock_locals);
+
+static const mp_rom_map_elem_t socket_globals_table[] = {
+    { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_socket) },
+    { MP_ROM_QSTR(MP_QSTR_socket), MP_ROM_PTR(&sock_type) },
+    { MP_ROM_QSTR(MP_QSTR_AF_INET), MP_ROM_INT(2) },
+    { MP_ROM_QSTR(MP_QSTR_SOCK_DGRAM), MP_ROM_INT(2) },
+    { MP_ROM_QSTR(MP_QSTR_SOL_SOCKET), MP_ROM_INT(1) },
+    { MP_ROM_QSTR(MP_QSTR_SO_REUSEADDR), MP_ROM_INT(4) },
+    { MP_ROM_QSTR(MP_QSTR_SO_BROADCAST), MP_ROM_INT(32) },
+};
+static MP_DEFINE_CONST_DICT(socket_globals, socket_globals_table);
+const mp_obj_module_t lt_socket_module = { .base = { &mp_type_module }, .globals = (mp_obj_dict_t *)&socket_globals };
+MP_REGISTER_MODULE(MP_QSTR_socket, lt_socket_module);

@@ -496,6 +496,65 @@ impl FastBoard {
                 },
             )
             .map_err(e)?
+            .func_wrap("hal", "wifi_connect", move |_: Caller<Host>, on: i32| {
+                io(Request::WifiConnect { on: on != 0 })
+            })
+            .map_err(e)?
+            .func_wrap("hal", "wifi_status", move |_: Caller<Host>| {
+                ioi(Request::WifiStatus)
+            })
+            .map_err(e)?
+            .func_wrap("hal", "wifi_ip", move |_: Caller<Host>| {
+                ioi(Request::WifiIp)
+            })
+            .map_err(e)?
+            .func_wrap(
+                "hal",
+                "udp_bind",
+                move |_: Caller<Host>, port: i32, on: i32| {
+                    io(Request::UdpBind {
+                        port: port as u16,
+                        on: on != 0,
+                    })
+                },
+            )
+            .map_err(e)?
+            .func_wrap(
+                "hal",
+                "udp_send",
+                |caller: Caller<Host>,
+                 ip: i32,
+                 port: i32,
+                 from: i32,
+                 ptr: i32,
+                 len: i32|
+                 -> Result<i32, Error> {
+                    let data = guest_bytes(&caller, ptr, len)?;
+                    trap(Trap::Io(Request::UdpSend {
+                        ip: (ip as u32).to_le_bytes(),
+                        port: port as u16,
+                        from: from as u16,
+                        data,
+                    }))
+                },
+            )
+            .map_err(e)?
+            .func_wrap("hal", "udp_available", move |_: Caller<Host>, port: i32| {
+                ioi(Request::UdpAvailable { port: port as u16 })
+            })
+            .map_err(e)?
+            .func_wrap(
+                "hal",
+                "udp_recv",
+                move |_: Caller<Host>, port: i32, ptr: i32, cap: i32| {
+                    ioi(Request::UdpRecv {
+                        port: port as u16,
+                        ptr: ptr as u32,
+                        cap: cap.max(0) as u32,
+                    })
+                },
+            )
+            .map_err(e)?
             .func_wrap(
                 "hal",
                 "serial_write",

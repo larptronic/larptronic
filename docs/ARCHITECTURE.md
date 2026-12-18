@@ -825,7 +825,18 @@ Deviations: dropped instead of garbled bytes on errors; writes never block (no T
 - Checks: `ESPNOW_NOT_DELIVERED` (unicast to a MAC no board has, or to a board with ESP-NOW off), `ESPNOW_RX_OVERFLOW` (526-byte receive buffer), `NO_RADIO`.
 - Example `espnow-remote` (a button on one ESP32 broadcasts, the other lights an LED and acknowledges by unicast) is in the acceptance, determinism and e2e suites.
 
-Deviations: no range, interference, loss or channel model (the §4.6 seeded loss model is not built yet); `send` returns at once instead of waiting for the ACK; `recv` polls every 250 µs; no encryption (LMK/PMK), RSSI or `irecv` buffer reuse; Wi-Fi itself (association, IP) is not modelled.
+Deviations: no range, interference or channel model; `send` returns at once instead of waiting for the ACK; `recv` polls every 250 µs; no encryption (LMK/PMK), RSSI or `irecv` buffer reuse.
+
+**Radio loss** done: the project's `radio_loss` (0–1, default 0) drops each frame copy independently per receiver, drawn from a splitmix64 stream seeded by the project's `seed` (default 1) in event order, so a run repeats exactly; a lost unicast copy is not acknowledged (ESP-NOW `send` returns False). ESP-NOW and Wi-Fi share the draws and the airtime.
+
+**Wi-Fi UDP** done: one simulated access point. `WiFi.begin` (any SSID/key) joins 500 ms later as 192.168.4.(2 + board index), mask /24, gateway 192.168.4.1.
+- A datagram costs 20 µs preamble + (payload + 64 header bytes) at 24 Mbps, twice (station → AP → station), on the same air as ESP-NOW; it is readable 100 µs after the air frees. Broadcast is 192.168.4.255 or 255.255.255.255.
+- C++: `WiFi.h` (`begin`, `disconnect`, `status`, `isConnected`, `localIP`, `broadcastIP`, `IPAddress` printable) and `WiFiUdp.h` (`begin`/`stop`, `beginPacket`/`write`/`print`/`endPacket`, `parsePacket`, `available`/`read`/`peek`, `remoteIP`/`remotePort`).
+- MicroPython: `WLAN.connect`/`disconnect`/`isconnected`/`ifconfig`, and a `socket` module with UDP only (`socket(AF_INET, SOCK_DGRAM)`, `bind`, `sendto`, `recvfrom`/`recv`, `settimeout`/`setblocking`, `setsockopt` accepted, `close`; ephemeral ports from 49152).
+- Checks: `UDP_RX_OVERFLOW` (16 unread datagrams per port), `NO_RADIO`.
+- Example `wifi-udp` (a sensor broadcasts a pot reading, a display acknowledges by unicast) is in the acceptance and determinism suites.
+
+Deviations: no TCP, DNS, DHCP timing, TLS, HTTP or access-point mode; no RSSI or roaming; datagrams over 1472 bytes are not fragmented; a socket polls every 250 µs.
 
 **User components (Rhai, §8.3)** done:
 - A project carries its own part definitions (`project.components`, ids `user/<name>`, `model.kind: script`, Rhai source in `model.source`), validated with the pack rules; undoable `defineComponent`/`removeComponent`. Saving refuses syntax errors and changes that would break existing instances (a pin used by a wire or probe, a param an instance sets); removing refuses a component still in use. A project with a broken component still loads: the problem shows up when it runs.
