@@ -693,6 +693,11 @@ impl Avr {
         }
     }
 
+    /// In a sleep mode (SLEEP with SE set), until an interrupt wakes it.
+    pub fn sleeping(&self) -> bool {
+        self.sleeping
+    }
+
     /// Answers the oldest request that returns a value: `AnalogRead` (0–1023) or an I2C step.
     pub fn respond(&mut self, value: i32) {
         let ack = value != 0;

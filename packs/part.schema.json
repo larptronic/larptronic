@@ -85,6 +85,17 @@
         "mcu": {
           "type": "string"
         },
+        "power": {
+          "description": "How the board runs off its own supply input when not on USB.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Power"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "ps_per_fuel": {
           "description": "Virtual picoseconds per unit of interpreter fuel (fast-mode speed calibration).",
           "type": "integer",
@@ -369,6 +380,42 @@
         "io",
         "power",
         "ground"
+      ]
+    },
+    "Power": {
+      "description": "A board powered through one of its rail pins (`VIN`, `5V`) instead of USB: that pin is\nthen an input drawing the board's own current plus what its other rails deliver.",
+      "type": "object",
+      "properties": {
+        "i_active": {
+          "description": "Board current (A) running and asleep: MCU, regulator, USB bridge and power LED.",
+          "type": "number",
+          "format": "double"
+        },
+        "i_sleep": {
+          "type": "number",
+          "format": "double"
+        },
+        "pin": {
+          "description": "The rail pin it is fed through.",
+          "type": "string"
+        },
+        "v_max": {
+          "type": "number",
+          "format": "double"
+        },
+        "v_min": {
+          "description": "Input range (V): below `v_min` it browns out, above `v_max` it is damaged.",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "pin",
+        "v_min",
+        "v_max",
+        "i_active",
+        "i_sleep"
       ]
     },
     "Rail": {

@@ -26,6 +26,9 @@ HAL_IMPORT(i2c_stop) void __hal_i2c_stop(void);
 HAL_IMPORT(attach_interrupt) void __hal_attach_interrupt(int32_t pin, int32_t mode, void (*fn)(void));
 HAL_IMPORT(irq_enable) void __hal_irq_enable(int32_t on);
 HAL_IMPORT(pwm_write) void __hal_pwm_write(int32_t pin, int32_t period_ns, int32_t high_ns);
+HAL_IMPORT(sleep) void __hal_sleep(int32_t on);
+HAL_IMPORT(deep_sleep) void __hal_deep_sleep(int64_t us);
+HAL_IMPORT(wait_irq) void __hal_wait_irq(int64_t us);
 
 // Sketch entry points get C linkage so the host can find them by name.
 void setup(void);
@@ -261,4 +264,28 @@ extern HardwareSerial Serial1, Serial2, Serial3;
 
 #ifdef ESP32
 #include <FreeRTOS.h> // Arduino-ESP32 sketches use FreeRTOS without including it
+
+// ESP-IDF sleep API (esp_sleep.h), timer wake-up only. Light sleep ends at the timer or at
+// any interrupt; deep sleep powers the chip off and boots it afresh (setup() runs again).
+// shortcut: no ext0/ext1/touch wake sources and no esp_sleep_get_wakeup_cause(); add them
+// when a sketch must tell a cold boot from a wake.
+typedef int esp_err_t;
+#define ESP_OK 0
+inline int64_t __esp_sleep_us = -1;
+inline esp_err_t esp_sleep_enable_timer_wakeup(uint64_t us) { __esp_sleep_us = (int64_t)us; return ESP_OK; }
+inline esp_err_t esp_light_sleep_start() {
+  __hal_sleep(1);
+  __hal_wait_irq(__esp_sleep_us);
+  __hal_sleep(0);
+  return ESP_OK;
+}
+[[noreturn]] inline void esp_deep_sleep_start() {
+  __hal_sleep(1);
+  __hal_deep_sleep(__esp_sleep_us < 0 ? INT64_MAX / 2 : __esp_sleep_us);
+  __builtin_unreachable(); // the board boots afresh
+}
+[[noreturn]] inline void esp_deep_sleep(uint64_t us) {
+  esp_sleep_enable_timer_wakeup(us);
+  esp_deep_sleep_start();
+}
 #endif

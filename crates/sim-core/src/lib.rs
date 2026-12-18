@@ -139,6 +139,14 @@ pub enum Request {
         miso: u8,
         byte: u8,
     },
+    /// The MCU enters (`on`) or leaves a sleep mode: the board draws its sleep current.
+    Sleep {
+        on: bool,
+    },
+    /// ESP32 deep sleep: the chip is off for `us` µs, then boots afresh (setup() again).
+    DeepSleep {
+        us: u64,
+    },
 }
 
 /// [`Request::AttachInterrupt`] mode that detaches the pin's handler.

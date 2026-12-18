@@ -68,6 +68,26 @@ pub enum Element {
         friction: f64,
         tau: f64,
     },
+    /// A load drawing a constant current `i` (A) from `a` to `b`, as a board's regulator and
+    /// MCU do; below `LOAD_KNEE` volts it falls off linearly, so an unpowered load draws
+    /// nothing and a floating one does not run away.
+    Load {
+        a: Node,
+        b: Node,
+        i: f64,
+    },
+}
+
+/// Voltage under which a [`Element::Load`] stops drawing its full current (V).
+pub const LOAD_KNEE: f64 = 0.1;
+
+/// Current of a load at `v` across it and its conductance there.
+fn load(v: f64, i: f64) -> (f64, f64) {
+    if v < LOAD_KNEE {
+        (i * v / LOAD_KNEE, i / LOAD_KNEE)
+    } else {
+        (i, 0.0)
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -132,7 +152,7 @@ impl Circuit {
                         let vgs = p * (v[g] - v[s]);
                         [d[0] + (vgs - d[0]).clamp(-1.0, 1.0), p * (v[dn] - v[s])]
                     }
-                    Element::Motor { a, b, .. } => [v[a] - v[b], 0.0],
+                    Element::Motor { a, b, .. } | Element::Load { a, b, .. } => [v[a] - v[b], 0.0],
                     _ => continue,
                 };
                 junction_moved |=
@@ -168,7 +188,9 @@ impl Circuit {
         }
         for e in &self.elements {
             let t: &[Node] = match e {
-                Element::Resistor { a, b, .. } | Element::Motor { a, b, .. } => &[*a, *b],
+                Element::Resistor { a, b, .. }
+                | Element::Motor { a, b, .. }
+                | Element::Load { a, b, .. } => &[*a, *b],
                 Element::Source { pos, neg, .. } => &[*pos, *neg],
                 Element::Diode { a, k, .. } => &[*a, *k],
                 Element::Bjt { c, b, e, .. } => &[*c, *b, *e],
@@ -309,6 +331,11 @@ impl Circuit {
                     stamp_g(a, b, gm, &mut g);
                     stamp_i(a, b, i - gm * d, &mut rhs);
                 }
+                Element::Load { a, b, i } => {
+                    let (il, gl) = load(d, i);
+                    stamp_g(a, b, gl + GMIN, &mut g);
+                    stamp_i(a, b, il - gl * d, &mut rhs);
+                }
             }
         }
         gauss(&mut g, &mut rhs, m);
@@ -334,6 +361,7 @@ impl Solution {
                 friction,
                 tau,
             } => motor(self.v[a] - self.v[b], r, k, friction, tau).0,
+            Element::Load { a, b, i } => load(self.v[a] - self.v[b], i).0,
         }
     }
 
@@ -362,6 +390,7 @@ impl Solution {
             }
             Element::Mosfet { d, s, .. } => i * (v[d] - v[s]),
             Element::Motor { r, .. } => i * i * r, // copper loss; the rest becomes shaft work
+            Element::Load { a, b, .. } => i * (v[a] - v[b]),
         }
     }
 
@@ -523,6 +552,35 @@ mod tests {
     }
 
     #[test]
+    fn a_load_draws_its_current_and_nothing_unpowered() {
+        // 5 V behind 10 Ω into a 50 mA load: 4.5 V across it.
+        let mut c = Circuit::default();
+        let (p, n) = (c.add_node(), c.add_node());
+        c.elements.push(Element::Source {
+            pos: p,
+            neg: 0,
+            v: 5.0,
+            r: 10.0,
+        });
+        c.elements.push(Element::Load {
+            a: p,
+            b: 0,
+            i: 0.05,
+        });
+        let s = c.solve();
+        assert!(s.converged && (s.v[p] - 4.5).abs() < 1e-6, "{:?}", s.v);
+        assert_kcl(&c, &s);
+        // On its own it sits at 0 V and draws nothing.
+        c.elements.push(Element::Load {
+            a: n,
+            b: 0,
+            i: 0.05,
+        });
+        let s = c.solve();
+        assert!(s.converged && s.v[n].abs() < 1e-6, "{:?}", s.v);
+    }
+
+    #[test]
     fn divider() {
         let mut c = Circuit {
             nodes: 3,
@@ -655,7 +713,8 @@ mod tests {
         match *e {
             Element::Resistor { a, b, .. }
             | Element::Diode { a, k: b, .. }
-            | Element::Motor { a, b, .. } => {
+            | Element::Motor { a, b, .. }
+            | Element::Load { a, b, .. } => {
                 vec![(a, i), (b, -i)]
             }
             Element::Source { pos, neg, .. } => vec![(pos, -i), (neg, i)],
