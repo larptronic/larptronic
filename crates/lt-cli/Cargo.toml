@@ -14,6 +14,7 @@ path = "src/main.rs"
 [dependencies]
 app-core.workspace = true
 part-library = { workspace = true, features = ["schema"] }
+physics.workspace = true
 schemars = "1"
 sim-core.workspace = true
 serde.workspace = true

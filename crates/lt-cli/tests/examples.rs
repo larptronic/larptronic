@@ -1496,6 +1496,47 @@ fn pid_line_follower_settles_on_the_tape_in_both_modes() {
 }
 
 #[test]
+fn the_text_report_says_what_turns_each_bench_joint() {
+    let text = |dir: &Path| {
+        let out = Command::new(env!("CARGO_BIN_EXE_lt"))
+            .args(["run", dir.to_str().unwrap(), "--for", "100ms"])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let car = text(&examples().join("sonar-car"));
+    for line in [
+        "--- bench ---",
+        "joint caster (revolute): free at",
+        "joint sonar (fixed): rigid\n",
+        "mount sonar on sonar\n",
+    ] {
+        assert!(car.contains(line), "{line}\n{car}");
+    }
+    assert!(car.contains("joint left (revolute): motor ml at"), "{car}");
+    let gear = text(&examples().join("gear-arm"));
+    assert!(
+        gear.contains("joint output (revolute): gear ×-0.5 from input at"),
+        "{gear}"
+    );
+    // A servo removed by hand leaves its joint free, which the summary shows.
+    let dir = variant("servo-arm", "noservo", |d| {
+        edit_file(&d.join("project.json"), "\"servo\": \"s2\",", "");
+    });
+    let arm = text(&dir);
+    assert!(
+        arm.contains("joint shoulder (revolute): servo s1 at"),
+        "{arm}"
+    );
+    assert!(arm.contains("joint elbow (revolute): free at"), "{arm}");
+}
+
+#[test]
 fn gear_arm_turns_half_as_far_the_other_way_in_both_modes() {
     let accurate = variant("gear-arm", "accurate", |d| {
         edit_file(

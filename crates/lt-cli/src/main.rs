@@ -116,6 +116,7 @@ fn run_cmd(args: &[String]) -> Result<(), String> {
     } else {
         vec![]
     };
+    let mech = project.mech.clone();
     let mut sim = Timeline::new(project, firmware, stimuli)?;
     let start = Instant::now();
     sim.run_until((ms * PS_PER_MS as f64) as u64);
@@ -159,6 +160,33 @@ fn run_cmd(args: &[String]) -> Result<(), String> {
             s.i_max_ma,
             life.unwrap_or_default()
         );
+    }
+    if let (Some(m), Some(r)) = (&mech, &report.mech) {
+        println!("--- bench ---");
+        // What turns each joint, so a joint left free (its servo removed) is easy to see.
+        for j in &m.joints {
+            let gear = (m.gears.iter()).find(|g| g.b == j.id);
+            let by = match (&j.servo, &j.motor, gear) {
+                (Some(s), ..) => format!("servo {s}"),
+                (_, Some(mt), _) => format!("motor {mt}"),
+                (.., Some(g)) => format!("gear ×{} from {}", g.ratio, g.a),
+                _ if j.kind == physics::JointKind::Fixed => "rigid".into(),
+                _ => "free".into(),
+            };
+            let at = (r.joints_deg.get(&j.id).map(|d| format!(" at {d:.1}°")))
+                .or_else(|| r.joints_mm.get(&j.id).map(|d| format!(" at {d:.1} mm")))
+                .unwrap_or_default();
+            let kind = serde_json::to_value(j.kind).expect("kind serializes");
+            println!(
+                "joint {} ({}): {by}{at}",
+                j.id,
+                kind.as_str().unwrap_or("?")
+            );
+        }
+        for mt in &m.mounts {
+            let on = mt.body.as_ref().or(mt.joint.as_ref()).map_or("", |s| s);
+            println!("mount {} on {on}", mt.part);
+        }
     }
     println!(
         "virtual {:.1} ms, wall {:.1} ms, RTF {:.1}x, {} events, trace {}",
