@@ -1092,5 +1092,42 @@
     "visual": {
       "layout": "ntc"
     }
+  },
+  {
+    "schema": 1,
+    "id": "core/ntc-47k-3950",
+    "name": "NTC thermistor 47 kΩ, B 3950",
+    "version": "1.0.0",
+    "category": [
+      "input",
+      "sensor",
+      "temperature"
+    ],
+    "pins": [
+      {
+        "id": "1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "2",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "ntc",
+      "params": {
+        "r25": 47000,
+        "beta": 3950,
+        "temp_c": 25
+      }
+    },
+    "visual": {
+      "layout": "ntc"
+    }
   }
 ]
