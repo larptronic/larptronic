@@ -454,6 +454,7 @@ test('deleting a servo frees its bench joint, and undo binds it again', async ({
   await open(page, 'servo-arm');
   await page.mouse.click(...(await toScreen(page, 575, 15))); // s2
   await page.getByTitle('Delete (Del)').click();
+  await expect(page.getByRole('status')).toHaveText('s2 removed: joint elbow now turns freely. Undo puts it back.');
   await page.getByRole('button', { name: 'Edit bench…' }).click();
   await expect(page.getByLabel('Bench JSON')).not.toHaveValue(/"servo": "s2"/);
   await page.getByRole('button', { name: 'Close' }).click();
