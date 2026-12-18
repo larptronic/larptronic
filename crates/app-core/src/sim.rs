@@ -343,10 +343,10 @@ enum Mounted {
     /// spring-loaded prismatic plunger if bounce or force thresholds matter.
     Switch { part: usize, body: usize },
     /// A ranging sensor (a part with `distance_cm`, e.g. HC-SR04) on a body, looking along the
-    /// body's x from its centre: `distance_cm` to the first other body, 500 when nothing is
-    /// within 4.5 m (beyond the module's 4 m, so it times out).
-    /// With `reflect` (the part also has `reflectance`, e.g. an IR obstacle module) it also gets
-    /// the hit body's `reflectance`, 0 with none.
+    /// body's x from its centre: `distance_cm` to the nearest other body echoing within its
+    /// 15° cone, 500 when nothing is within 4.5 m (beyond the module's 4 m, so it times out).
+    /// With `reflect` (the part also has `reflectance`, e.g. an IR obstacle module) it looks
+    /// along one thin ray instead and also gets the hit body's `reflectance`, 0 with none.
     Ranger {
         part: usize,
         body: usize,
@@ -1344,7 +1344,12 @@ impl Simulator {
                     body,
                     reflect,
                 } => {
-                    let hit = m.world.range(*body, [0.0; 3], 4.5);
+                    // An IR beam is a thin ray; a sonar hears its 15° cone (HC-SR04 sheet).
+                    let hit = if *reflect {
+                        m.world.range(*body, [0.0; 3], 4.5)
+                    } else {
+                        m.world.echo(*body, 7.5_f32.to_radians(), 4.5)
+                    };
                     let cm = hit.map_or(500.0, |(_, r)| f64::from(r) * 100.0);
                     ov.insert((*part, "distance_cm".into()), cm);
                     if *reflect {

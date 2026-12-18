@@ -25,6 +25,11 @@ pub struct Mech {
     pub gears: Vec<GearDef>,
 }
 
+/// Rays in a sonar's cone ([`World::echo`]).
+pub const ECHO_RAYS: usize = 17;
+/// Steepest slant (deg from the surface normal) that still echoes back to a sonar.
+pub const ECHO_MAX_DEG: f32 = 45.0;
+
 /// Joint `b` turns `ratio` times as far as joint `a` (negative: the other way, as two spur
 /// gears in mesh), from the start pose, with the torques this takes on both. `b` is driven
 /// through the mesh, so it carries no servo or motor of its own.
@@ -619,19 +624,66 @@ impl World {
 
     /// The first other body along body `b`'s own x axis from its centre, if one is within
     /// `max`, and its distance (m): what a sensor on `b` sees, after the last step.
-    /// shortcut: one thin ray, no beam cone or surface angle; cast a fan if wide targets matter.
+    /// shortcut: one thin ray, no surface angle; `echo` is the beam for a sonar.
     /// `from` shifts the ray's start off the centre, in the body's own frame (m).
     pub fn range(&self, b: usize, from: [f32; 3], max: f32) -> Option<(usize, f32)> {
+        let (c, hit) = self.cast(b, from, Vector::X, max)?;
+        Some((c, hit.time_of_impact))
+    }
+
+    /// What a sonar on body `b` hears: the nearest other body within `max` along any of
+    /// `ECHO_RAYS` rays in a cone of half-angle `half` (rad) about the body's x, counting a
+    /// hit only where the surface faces back within `ECHO_MAX_DEG` of the ray (a smooth
+    /// surface met at a slant, the floor at a glance, mirrors the ping away).
+    /// shortcut: a centre ray and two rings of 8, all equally loud; sample finer (or weight
+    /// by the transducer's lobe) if thin poles at the beam's edge matter.
+    pub fn echo(&self, b: usize, half: f32, max: f32) -> Option<(usize, f32)> {
+        let cos_max = ECHO_MAX_DEG.to_radians().cos();
+        let mut best: Option<(usize, f32)> = None;
+        for i in 0..ECHO_RAYS {
+            // Ray 0 on the axis, 1..=8 at half/2, 9..=16 at half (the rings staggered).
+            let (ring, k) = if i == 0 {
+                (0.0, 0)
+            } else {
+                (i.div_ceil(8) as f32 / 2.0, i)
+            };
+            let (a, phi) = (
+                half * ring,
+                k as f32 * core::f32::consts::FRAC_PI_4 + ring * 0.4,
+            );
+            let dir = Vector::new(a.cos(), a.sin() * phi.cos(), a.sin() * phi.sin());
+            if let Some((c, hit)) = self.cast(b, [0.0; 3], dir, max) {
+                let p = self.w.bodies[self.bodies[b]].position();
+                let facing = -hit.normal.dot(p.rotation * dir);
+                if facing >= cos_max && best.is_none_or(|(_, t)| hit.time_of_impact < t) {
+                    best = Some((c, hit.time_of_impact));
+                }
+            }
+        }
+        best
+    }
+
+    /// The first hit of a ray from `from` along `dir`, both in body `b`'s own frame.
+    fn cast(
+        &self,
+        b: usize,
+        from: [f32; 3],
+        dir: Vector,
+        max: f32,
+    ) -> Option<(usize, RayIntersection)> {
         let h = self.bodies[b];
         let p = self.w.bodies[h].position();
         let ray = Ray::new(
             p.translation + p.rotation * Vector::from(from),
-            p.rotation * Vector::X,
+            p.rotation * dir,
         );
         let filter = QueryFilter::default().exclude_rigid_body(h);
-        let (c, t) = self.w.cast_ray(&ray, max, true, filter)?;
-        let hit = self.w.colliders[c].parent().expect("parent");
-        Some((self.bodies.iter().position(|&x| x == hit).expect("body"), t))
+        let (c, hit) = self.w.cast_ray_and_get_normal(&ray, max, true, filter)?;
+        let body = self.w.colliders[c].parent().expect("parent");
+        Some((
+            self.bodies.iter().position(|&x| x == body).expect("body"),
+            hit,
+        ))
     }
 
     /// Kind of joint `j`.
@@ -954,6 +1006,29 @@ mod tests {
         // 5 mm off its centre, and misses it 2 cm off.
         assert_eq!(w.range(3, [0.0, 0.0, 0.005], 4.0).map(|h| h.0), Some(2));
         assert_eq!(w.range(3, [0.0, 0.0, 0.02], 4.0), None);
+    }
+
+    #[test]
+    fn a_sonar_hears_its_cone_but_not_a_glancing_floor() {
+        // Sonar 5 cm above a floor looking along +x; a 2 cm pole 0.5 m ahead and 5 cm to the
+        // side (5.7° off the axis) is missed by the thin ray, heard in the 7.5° half-cone;
+        // the floor (met at ≤ 7.5° from its plane) echoes nothing.
+        let mut w = world(
+            r#"{"gravity":[0,0,0],"bodies":[
+              {"id":"eye","shape":{"box":[0.004,0.02,0.04]},"pos":[0,0.05,0],"fixed":true},
+              {"id":"floor","shape":{"box":[3,0.02,3]},"pos":[0,-0.01,0],"fixed":true},
+              {"id":"pole","shape":{"box":[0.02,0.3,0.02]},"pos":[0.5,0.15,0.05],"fixed":true}]}"#,
+        );
+        w.step();
+        let half = 7.5_f32.to_radians();
+        assert_eq!(w.range(0, [0.0; 3], 4.0), None);
+        let (hit, r) = w.echo(0, half, 4.0).unwrap();
+        assert!(hit == 2 && (0.49..0.5).contains(&r), "{hit} {r}");
+        assert_eq!(
+            w.echo(0, half / 4.0, 4.0),
+            None,
+            "narrower cone misses the pole"
+        );
     }
 
     #[test]
