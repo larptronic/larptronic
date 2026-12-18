@@ -1464,6 +1464,38 @@ fn obstacle_car_sees_a_white_wall_sooner_than_a_dark_one() {
 }
 
 #[test]
+fn pid_line_follower_settles_on_the_tape_in_both_modes() {
+    let accurate = variant("line-follower-pid", "accurate", |d| {
+        edit_file(
+            &d.join("project.json"),
+            "\"kind\": \"uno\",",
+            "\"kind\": \"uno\", \"params\": { \"accurate\": 1 },",
+        );
+    });
+    for r in [run("line-follower-pid", "2s"), run_dir(&accurate, "2s")] {
+        assert!(codes(&r).is_empty(), "{:?}", codes(&r));
+        let serial = r["serial"]["uno"].as_str().unwrap();
+        let err: Vec<i32> = (serial.lines())
+            .filter_map(|l| l.strip_prefix("err ")?.parse().ok())
+            .collect();
+        // Square to the axes over a tape veering 8° left, it first sees the line to its left
+        // (783 counts: one board on black, the other on white), then settles within about two
+        // steps of the 11 × 11 spot grid (71 counts each, ~0.6 mm).
+        assert!(err[1] > 500, "{serial}");
+        assert!(err[10..].iter().all(|e| e.abs() <= 150), "{serial}");
+        let p = &r["mech"]["bodies"]["chassis"]["pos"];
+        let (x, z) = (p[0].as_f64().unwrap(), p[2].as_f64().unwrap());
+        let t = 8f64.to_radians();
+        let off = x * t.sin() + z * t.cos();
+        assert!(x > 0.7 && off.abs() < 0.002, "{x} {z} {off}");
+        // Heading along the tape, not weaving across it.
+        let q = &r["mech"]["bodies"]["chassis"]["quat"];
+        let yaw = 2.0 * q[1].as_f64().unwrap().atan2(q[3].as_f64().unwrap());
+        assert!((yaw.to_degrees() - 8.0).abs() < 1.0, "{}", yaw.to_degrees());
+    }
+}
+
+#[test]
 fn gear_arm_turns_half_as_far_the_other_way_in_both_modes() {
     let accurate = variant("gear-arm", "accurate", |d| {
         edit_file(

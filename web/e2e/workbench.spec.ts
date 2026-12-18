@@ -465,3 +465,11 @@ test('deleting a servo frees its bench joint, and undo binds it again', async ({
   await page.getByRole('button', { name: 'Edit bench…' }).click();
   await expect(page.getByLabel('Bench JSON')).toHaveValue(/"servo": "s2"/);
 });
+
+test('3D bench: a PD loop on two TCRT5000 AO outputs holds the car on the tape', async ({ page }) => {
+  await open(page, 'line-follower-pid');
+  await page.getByRole('button', { name: '3D bench' }).click();
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByTestId('serial')).toContainText('err 783');
+  await expect(page.getByTestId('serial')).toContainText('err 71');
+});
