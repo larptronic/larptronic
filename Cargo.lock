@@ -1840,6 +1840,7 @@ version = "0.1.0"
 dependencies = [
  "app-core",
  "part-library",
+ "physics",
  "schemars 1.2.3",
  "serde",
  "serde_json",
