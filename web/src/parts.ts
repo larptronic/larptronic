@@ -339,6 +339,7 @@ Object.assign(LAYOUTS, {
   'to92-cbe': package3(['C', 'B', 'E'], false),
   'to92-sgd': package3(['S', 'G', 'D'], false),
   'to220-gds': package3(['G', 'D', 'S'], true),
+  'to220-bce': package3(['B', 'C', 'E'], true),
   switch: {
     w: 52,
     h: 32,

@@ -468,5 +468,89 @@
     "visual": {
       "layout": "pot"
     }
+  },
+  {
+    "schema": 1,
+    "version": "1.0.0",
+    "id": "core/pot-20k",
+    "name": "Rotary potentiometer, 20 kΩ linear",
+    "category": [
+      "input",
+      "potentiometer"
+    ],
+    "pins": [
+      {
+        "id": "1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "W",
+        "name": "wiper",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "2",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "pot",
+      "params": {
+        "ohms": 20000.0,
+        "pos": 0.5
+      }
+    },
+    "visual": {
+      "layout": "pot"
+    }
+  },
+  {
+    "schema": 1,
+    "version": "1.0.0",
+    "id": "core/pot-500k",
+    "name": "Rotary potentiometer, 500 kΩ linear",
+    "category": [
+      "input",
+      "potentiometer"
+    ],
+    "pins": [
+      {
+        "id": "1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "W",
+        "name": "wiper",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "2",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "pot",
+      "params": {
+        "ohms": 500000.0,
+        "pos": 0.5
+      }
+    },
+    "visual": {
+      "layout": "pot"
+    }
   }
 ]

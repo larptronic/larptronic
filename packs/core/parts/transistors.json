@@ -1098,5 +1098,445 @@
     "mpn": [
       "BS170"
     ]
+  },
+  {
+    "schema": 1,
+    "id": "core/npn-tip120",
+    "name": "NPN Darlington TIP120 (TO-220)",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "bjt"
+    ],
+    "pins": [
+      {
+        "id": "C",
+        "name": "collector",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "B",
+        "name": "base",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "E",
+        "name": "emitter",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "npn",
+      "params": {
+        "bf": 1000,
+        "br": 4,
+        "vbe": 1.4,
+        "ic_ref": 3.0,
+        "ic_max": 5,
+        "p_max": 2.0
+      }
+    },
+    "visual": {
+      "layout": "to220-bce"
+    },
+    "thermal": {
+      "rth_ja": 62.5,
+      "tj_max": 150
+    },
+    "mpn": [
+      "TIP120"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/npn-tip31c",
+    "name": "NPN TIP31C, 3 A (TO-220)",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "bjt"
+    ],
+    "pins": [
+      {
+        "id": "C",
+        "name": "collector",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "B",
+        "name": "base",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "E",
+        "name": "emitter",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "npn",
+      "params": {
+        "bf": 50,
+        "br": 4,
+        "vbe": 0.85,
+        "ic_ref": 1.0,
+        "ic_max": 3,
+        "p_max": 2.0
+      }
+    },
+    "visual": {
+      "layout": "to220-bce"
+    },
+    "thermal": {
+      "rth_ja": 62.5,
+      "tj_max": 150
+    },
+    "mpn": [
+      "TIP31C"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/pnp-tip32c",
+    "name": "PNP TIP32C, 3 A (TO-220)",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "bjt"
+    ],
+    "pins": [
+      {
+        "id": "C",
+        "name": "collector",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "B",
+        "name": "base",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "E",
+        "name": "emitter",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "pnp",
+      "params": {
+        "bf": 50,
+        "br": 4,
+        "vbe": 0.85,
+        "ic_ref": 1.0,
+        "ic_max": 3,
+        "p_max": 2.0
+      }
+    },
+    "visual": {
+      "layout": "to220-bce"
+    },
+    "thermal": {
+      "rth_ja": 62.5,
+      "tj_max": 150
+    },
+    "mpn": [
+      "TIP32C"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/pnp-bd140",
+    "name": "PNP BD140 (1.5 A)",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "bjt"
+    ],
+    "pins": [
+      {
+        "id": "C",
+        "name": "collector",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "B",
+        "name": "base",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "E",
+        "name": "emitter",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "pnp",
+      "params": {
+        "bf": 100,
+        "br": 4,
+        "vbe": 0.75,
+        "ic_ref": 0.15,
+        "ic_max": 1.5,
+        "p_max": 1.25
+      }
+    },
+    "visual": {
+      "layout": "to92-cbe"
+    },
+    "thermal": {
+      "rth_ja": 100,
+      "tj_max": 150
+    },
+    "mpn": [
+      "BD140"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/npn-2n5551",
+    "name": "NPN 2N5551, 160 V (TO-92)",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "bjt"
+    ],
+    "pins": [
+      {
+        "id": "C",
+        "name": "collector",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "B",
+        "name": "base",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "E",
+        "name": "emitter",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "npn",
+      "params": {
+        "bf": 80,
+        "br": 4,
+        "vbe": 0.75,
+        "ic_ref": 0.01,
+        "ic_max": 0.6,
+        "p_max": 0.625
+      }
+    },
+    "visual": {
+      "layout": "to92-ebc"
+    },
+    "thermal": {
+      "rth_ja": 200,
+      "tj_max": 150
+    },
+    "mpn": [
+      "2N5551"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/nmos-irlb8721",
+    "name": "N-MOSFET IRLB8721, logic level (TO-220)",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "mosfet"
+    ],
+    "pins": [
+      {
+        "id": "D",
+        "name": "drain",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "G",
+        "name": "gate",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "S",
+        "name": "source",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "nmos",
+      "params": {
+        "vth": 1.8,
+        "k": 20.0,
+        "lambda": 0.01,
+        "vgs_max": 20,
+        "id_max": 62,
+        "p_max": 2.0
+      }
+    },
+    "visual": {
+      "layout": "to220-gds"
+    },
+    "thermal": {
+      "rth_ja": 62,
+      "tj_max": 175
+    },
+    "mpn": [
+      "IRLB8721"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/nmos-fqp30n06l",
+    "name": "N-MOSFET FQP30N06L, logic level (TO-220)",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "mosfet"
+    ],
+    "pins": [
+      {
+        "id": "D",
+        "name": "drain",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "G",
+        "name": "gate",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "S",
+        "name": "source",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "nmos",
+      "params": {
+        "vth": 1.8,
+        "k": 9.0,
+        "lambda": 0.01,
+        "vgs_max": 20,
+        "id_max": 32,
+        "p_max": 2.0
+      }
+    },
+    "visual": {
+      "layout": "to220-gds"
+    },
+    "thermal": {
+      "rth_ja": 62,
+      "tj_max": 175
+    },
+    "mpn": [
+      "FQP30N06L"
+    ]
+  },
+  {
+    "schema": 1,
+    "id": "core/pmos-irf4905",
+    "name": "P-MOSFET IRF4905 (TO-220)",
+    "version": "1.0.0",
+    "category": [
+      "semiconductor",
+      "mosfet"
+    ],
+    "pins": [
+      {
+        "id": "D",
+        "name": "drain",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "G",
+        "name": "gate",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "S",
+        "name": "source",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "pmos",
+      "params": {
+        "vth": 3.0,
+        "k": 7.0,
+        "lambda": 0.01,
+        "vgs_max": 20,
+        "id_max": 74,
+        "p_max": 2.0
+      }
+    },
+    "visual": {
+      "layout": "to220-gds"
+    },
+    "thermal": {
+      "rth_ja": 62,
+      "tj_max": 175
+    },
+    "mpn": [
+      "IRF4905"
+    ]
   }
 ]

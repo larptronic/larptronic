@@ -820,6 +820,8 @@ mod tests {
             assert!(core.get(kind).is_some(), "{kind}");
         }
         assert_eq!(core.get("led").unwrap().id, "core/led-5mm-red");
+        // M1a exit criterion: part library v1 has at least 150 in-house parts.
+        assert!(core.parts.len() >= 150, "{}", core.parts.len());
     }
 
     #[test]
