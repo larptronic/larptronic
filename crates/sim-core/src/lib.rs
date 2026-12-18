@@ -147,6 +147,37 @@ pub enum Request {
     DeepSleep {
         us: u64,
     },
+    /// Join (`on`) or leave the simulated Wi-Fi network.
+    WifiConnect {
+        on: bool,
+    },
+    /// Arduino `WL_*` status: 3 connected, 6 disconnected or still joining.
+    WifiStatus,
+    /// The board's IPv4 address (first octet in the low byte), 0 while not connected.
+    WifiIp,
+    /// Open (`on`) or close a UDP socket on `port`.
+    UdpBind {
+        port: u16,
+        on: bool,
+    },
+    /// One datagram from local port `from` to `ip`:`port`; answers 1 if it left the board.
+    UdpSend {
+        ip: [u8; 4],
+        port: u16,
+        from: u16,
+        data: Vec<u8>,
+    },
+    /// Payload length of the next datagram queued on `port`, or -1.
+    UdpAvailable {
+        port: u16,
+    },
+    /// Write sender IP (4 bytes), sender port (2, big-endian) and payload (at most `cap`
+    /// bytes in all) at `ptr`; answer the payload length or -1.
+    UdpRecv {
+        port: u16,
+        ptr: u32,
+        cap: u32,
+    },
 }
 
 /// [`Request::AttachInterrupt`] mode that detaches the pin's handler.
@@ -168,6 +199,11 @@ impl Request {
                 | Request::I2cWrite { .. }
                 | Request::I2cRead { .. }
                 | Request::SpiTransfer { .. }
+                | Request::WifiStatus
+                | Request::WifiIp
+                | Request::UdpSend { .. }
+                | Request::UdpAvailable { .. }
+                | Request::UdpRecv { .. }
         )
     }
 }

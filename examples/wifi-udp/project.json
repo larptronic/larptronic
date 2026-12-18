@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "name": "wifi-udp",
+  "parts": [
+    { "id": "sensor", "kind": "esp32", "params": { "sketch": 1 }, "x": 0.0, "y": 0.0 },
+    { "id": "pot", "kind": "pot", "params": { "pos": 0.5 }, "x": 0.0, "y": 300.0 },
+    { "id": "display", "kind": "esp32", "params": { "sketch": 1 }, "x": 500.0, "y": 0.0 }
+  ],
+  "wires": [
+    { "id": "w1", "a": "pot.1", "b": "sensor.GND" },
+    { "id": "w2", "a": "pot.W", "b": "sensor.D34" },
+    { "id": "w3", "a": "pot.2", "b": "sensor.3V3" }
+  ]
+}

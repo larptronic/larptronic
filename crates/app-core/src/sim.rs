@@ -421,6 +421,20 @@ struct Radio {
     on: bool,
     /// Received frames not yet read: arrival time, sender MAC, payload.
     inbox: VecDeque<(SimTime, [u8; 6], Vec<u8>)>,
+    /// On the Wi-Fi network from then on (joining until then).
+    wifi_up: Option<SimTime>,
+    ip: [u8; 4],
+    /// Open UDP sockets by local port: queued datagrams (arrival, sender IP, sender port, data).
+    socks: BTreeMap<u16, VecDeque<Datagram>>,
+}
+
+/// A UDP datagram waiting in a socket: arrival time, sender IP, sender port, payload.
+type Datagram = (SimTime, [u8; 4], u16, Vec<u8>);
+
+impl Radio {
+    fn wifi_ok(&self, t: SimTime) -> bool {
+        self.wifi_up.is_some_and(|u| u <= t)
+    }
 }
 
 /// ESP-NOW on 802.11b at 1 Mbps (§4.6): long preamble + PLCP header, then 8 µs per byte.
@@ -436,6 +450,19 @@ const AIR_ACK: SimTime = (10 + 304) * PS_PER_US;
 const RADIO_RX_LATENCY: SimTime = 50 * PS_PER_US;
 /// Receive buffer (MicroPython `rxbuf` default), each frame taking sender MAC + payload.
 const RADIO_RX_BUFFER: usize = 526;
+/// Wi-Fi (§4.6): one access point every radio board can join, 192.168.4.0/24, 802.11g at
+/// 24 Mbps; a datagram crosses the air twice (station → AP → station).
+/// shortcut: no association handshake, DHCP, ARP, TCP or DNS; joining takes a fixed time and
+/// any SSID or password works. Model them when sketches depend on their failures.
+const WIFI_JOIN: SimTime = 500 * PS_PER_MS;
+const WIFI_PREAMBLE: SimTime = 20 * PS_PER_US;
+const WIFI_BYTE: SimTime = PS_PER_US / 3;
+/// 802.11 MAC header + FCS, LLC/SNAP, IPv4 and UDP headers (bytes).
+const WIFI_OVERHEAD_BYTES: u64 = 64;
+/// Stack latency from the last frame to the socket queue (estimate).
+const WIFI_RX_LATENCY: SimTime = 100 * PS_PER_US;
+/// Datagrams a socket holds unread (lwIP's receive mailbox); later ones are dropped.
+const UDP_QUEUE: usize = 16;
 const BROADCAST: [u8; 6] = [0xff; 6];
 
 /// A hardware UART: byte-level, 10 bit-times per byte (8N1).
@@ -492,6 +519,8 @@ pub struct Simulator {
     seen: BTreeSet<(String, String)>,
     /// When the shared 2.4 GHz channel is next free.
     air_free: SimTime,
+    /// Radio loss generator state (splitmix64).
+    rng: u64,
     /// Rhai host, created only when the project has script parts.
     host: Option<Arc<ScriptHost>>,
     scripts: Vec<ScriptPart>,
@@ -516,6 +545,11 @@ impl Simulator {
         firmware: &BTreeMap<String, Firmware>,
         stimuli: Vec<Stimulus>,
     ) -> Result<Self, String> {
+        if let Some(p) = project.radio_loss
+            && !(0.0..=1.0).contains(&p)
+        {
+            return Err(format!("radio_loss must be between 0 and 1 (got {p})"));
+        }
         let (pin_node, nodes) = build_nets(&project);
         let mut boards = vec![];
         for (i, part) in project.parts.iter().enumerate() {
@@ -580,6 +614,9 @@ impl Simulator {
                         mac: mac_of(&part.id),
                         on: false,
                         inbox: VecDeque::new(),
+                        wifi_up: None,
+                        ip: [192, 168, 4, 2 + boards.len() as u8],
+                        socks: BTreeMap::new(),
                     }),
                     i2c: vec![],
                     edges: vec![Edges::default(); model.gpio.len()],
@@ -807,6 +844,7 @@ impl Simulator {
             diagnostics: vec![],
             seen: BTreeSet::new(),
             air_free: 0,
+            rng: project.seed.unwrap_or(1),
             host,
             scripts,
             scripts_started: false,
@@ -2000,6 +2038,20 @@ impl Simulator {
         ready
     }
 
+    /// Whether the next radio frame misses its receiver ([`Project::radio_loss`]).
+    fn frame_lost(&mut self) -> bool {
+        let p = self.project.radio_loss.unwrap_or(0.0);
+        if p <= 0.0 {
+            return false;
+        }
+        // splitmix64: one draw per frame and receiver, in a fixed order.
+        self.rng = self.rng.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.rng;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        ((z ^ (z >> 31)) >> 11) as f64 / (1u64 << 53) as f64 <= p
+    }
+
     /// Puts a frame from board `b` on the air at `t`; answers 1 if broadcast or acknowledged.
     fn radio_send(&mut self, b: usize, t: SimTime, peer: [u8; 6], data: &[u8]) -> i32 {
         let Some(src) = self.boards[b]
@@ -2026,6 +2078,10 @@ impl Simulator {
             if peer == BROADCAST || peer == r.mac {
                 known = true;
                 if r.on {
+                    if self.frame_lost() {
+                        continue;
+                    }
+                    let r = self.boards[j].radio.as_mut().expect("radio");
                     r.inbox
                         .push_back((end + RADIO_RX_LATENCY, src, data.to_vec()));
                     acked = true;
@@ -2052,6 +2108,56 @@ impl Simulator {
             );
         }
         i32::from(!unicast || acked)
+    }
+
+    /// Sends a UDP datagram from board `b` at `t` through the access point; answers 1 if it
+    /// left the board (connected), as UDP does whether or not anyone receives it.
+    fn udp_send(
+        &mut self,
+        b: usize,
+        t: SimTime,
+        ip: [u8; 4],
+        port: u16,
+        from: u16,
+        data: &[u8],
+    ) -> i32 {
+        let Some(src) = (self.boards[b].radio.as_ref())
+            .filter(|r| r.wifi_ok(t))
+            .map(|r| r.ip)
+        else {
+            return 0;
+        };
+        self.trace.record(
+            t,
+            27,
+            &[&[b as u8][..], &ip, &port.to_be_bytes(), data].concat(),
+        );
+        let hop = WIFI_PREAMBLE + (data.len() as u64 + WIFI_OVERHEAD_BYTES) * WIFI_BYTE;
+        let end = self.air_free.max(t) + 2 * hop;
+        self.air_free = end;
+        let broadcast = ip == [192, 168, 4, 255] || ip == [255; 4];
+        for j in 0..self.boards.len() {
+            let Some(r) = self.boards[j].radio.as_ref().filter(|_| j != b) else {
+                continue;
+            };
+            if !(r.wifi_ok(end) && (broadcast || r.ip == ip) && r.socks.contains_key(&port)) {
+                continue;
+            }
+            if self.frame_lost() {
+                continue;
+            }
+            let r = self.boards[j].radio.as_mut().expect("radio");
+            let q = r.socks.get_mut(&port).expect("open");
+            if q.len() < UDP_QUEUE {
+                q.push_back((end + WIFI_RX_LATENCY, src, from, data.to_vec()));
+            } else {
+                let id = self.project.parts[self.boards[j].part].id.clone();
+                let msg =
+                    format!("UDP port {port}: {UDP_QUEUE} datagrams unread, later ones are lost");
+                self.diag("UDP_RX_OVERFLOW", Severity::Warning, &id, msg);
+            }
+        }
+        1
     }
 
     fn uart_ready(&mut self, b: usize, k: usize, t: SimTime) -> usize {
@@ -2418,6 +2524,64 @@ impl Simulator {
                 }
                 Some(i32::from(answer))
             }
+            Request::WifiConnect { on } if self.boards[i].radio.is_some() => {
+                self.trace.record(t, 28, &[i as u8, on as u8]);
+                let r = self.boards[i].radio.as_mut().expect("radio");
+                r.wifi_up = on.then(|| r.wifi_up.unwrap_or(t + WIFI_JOIN));
+                None
+            }
+            Request::WifiStatus if self.boards[i].radio.is_some() => {
+                let up = self.boards[i].radio.as_ref().expect("radio").wifi_ok(t);
+                Some(if up { 3 } else { 6 })
+            }
+            Request::WifiIp if self.boards[i].radio.is_some() => {
+                let r = self.boards[i].radio.as_ref().expect("radio");
+                Some(if r.wifi_ok(t) {
+                    i32::from_le_bytes(r.ip)
+                } else {
+                    0
+                })
+            }
+            Request::UdpBind { port, on } if self.boards[i].radio.is_some() => {
+                let socks = &mut self.boards[i].radio.as_mut().expect("radio").socks;
+                if on {
+                    socks.entry(port).or_default();
+                } else {
+                    socks.remove(&port);
+                }
+                None
+            }
+            Request::UdpSend {
+                ip,
+                port,
+                from,
+                data,
+            } if self.boards[i].radio.is_some() => Some(self.udp_send(i, t, ip, port, from, &data)),
+            Request::UdpAvailable { port } if self.boards[i].radio.is_some() => {
+                let r = self.boards[i].radio.as_ref().expect("radio");
+                let next = r
+                    .socks
+                    .get(&port)
+                    .and_then(|q| q.front())
+                    .filter(|d| d.0 <= t);
+                Some(next.map_or(-1, |d| d.3.len() as i32))
+            }
+            Request::UdpRecv { port, ptr, cap } if self.boards[i].radio.is_some() => {
+                let r = self.boards[i].radio.as_mut().expect("radio");
+                let q = r.socks.get_mut(&port);
+                match q.filter(|q| q.front().is_some_and(|d| d.0 <= t)) {
+                    Some(q) => {
+                        let (_, ip, from, data) = q.pop_front().expect("ready");
+                        let packet = [&ip[..], &from.to_be_bytes(), &data].concat();
+                        let n = packet.len().min(cap as usize);
+                        self.trace
+                            .record(t, 29, &[&[i as u8][..], &packet[..n]].concat());
+                        self.write_firmware(i, ptr, &packet[..n]);
+                        Some(n.saturating_sub(6) as i32)
+                    }
+                    None => Some(-1),
+                }
+            }
             Request::Sleep { on } => {
                 self.trace.record(t, 25, &[i as u8, on as u8]);
                 self.set_asleep(i, on, false);
@@ -2433,6 +2597,8 @@ impl Simulator {
                 if let Some(r) = &mut b.radio {
                     r.on = false;
                     r.inbox.clear();
+                    r.wifi_up = None;
+                    r.socks.clear();
                 }
                 b.wake_at = Some(wake);
                 b.next = Some(match b.fw.as_mut() {
@@ -2458,12 +2624,19 @@ impl Simulator {
             | Request::RadioActive { .. }
             | Request::RadioSend { .. }
             | Request::RadioAvailable
-            | Request::RadioRecv { .. }) => {
+            | Request::RadioRecv { .. }
+            | Request::WifiConnect { .. }
+            | Request::WifiStatus
+            | Request::WifiIp
+            | Request::UdpBind { .. }
+            | Request::UdpSend { .. }
+            | Request::UdpAvailable { .. }
+            | Request::UdpRecv { .. }) => {
                 self.diag(
                     "NO_RADIO",
                     Severity::Error,
                     &id,
-                    "firmware uses ESP-NOW, but this board has no radio".into(),
+                    "firmware uses the radio (ESP-NOW or Wi-Fi), but this board has none".into(),
                 );
                 r.returns_value().then_some(-1)
             }

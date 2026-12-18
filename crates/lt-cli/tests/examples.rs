@@ -1659,3 +1659,97 @@ fn lowpower_naps_for_its_period_or_until_an_interrupt() {
     let r = run_dir(&dir, "2s");
     assert_eq!(r["serial"]["uno"], "300\r\n800\r\n1300\r\n1800\r\n");
 }
+
+/// Two ESP32s on the simulated access point: each joins after 500 ms with a 192.168.4.x
+/// address, the sensor's broadcasts reach the display, and the display's unicast acks return.
+#[test]
+fn wifi_udp_broadcasts_reach_the_display_and_acks_come_back() {
+    let r = run("wifi-udp", "1.6s");
+    assert_eq!(
+        r["serial"]["display"],
+        format!(
+            "display at 192.168.4.3\r\n{}",
+            "2047 from 192.168.4.2\r\n".repeat(5)
+        )
+    );
+    assert_eq!(
+        r["serial"]["sensor"],
+        "sensor at 192.168.4.2\r\nack 1\r\nack 2\r\nack 3\r\nack 4\r\nack 5\r\n"
+    );
+    assert!(codes(&r).is_empty(), "{:?}", codes(&r));
+}
+
+/// MicroPython's network.WLAN + socket talk to the C++ sensor over the same simulated network.
+#[test]
+fn micropython_sockets_answer_a_cpp_sensor() {
+    let dir = variant("wifi-udp", "micropython", |d| {
+        edit_file(
+            &d.join("project.json"),
+            r#""id": "display", "kind": "esp32", "params": { "sketch": 1 }"#,
+            r#""id": "display", "kind": "esp32""#,
+        );
+        let fw = d.join("firmware/display");
+        std::fs::remove_file(fw.join("sketch.ino")).unwrap();
+        let py = "import network, socket, time\n\
+                  w = network.WLAN(network.STA_IF)\nw.active(True)\nw.connect('bench', 'secret')\n\
+                  while not w.isconnected():\n    time.sleep_ms(50)\n\
+                  print('display at', w.ifconfig()[0])\n\
+                  s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)\ns.bind(('0.0.0.0', 4210))\n\
+                  for n in range(3):\n    data, addr = s.recvfrom(64)\n    print(data.decode(), addr)\n    \
+                  s.sendto(b'ack %d' % (n + 1), addr)\n";
+        std::fs::write(fw.join("main.py"), py).unwrap();
+    });
+    let r = run_dir(&dir, "1.6s");
+    assert_eq!(
+        r["serial"]["display"],
+        format!(
+            "display at 192.168.4.3\n{}",
+            "2047 ('192.168.4.2', 4211)\n".repeat(3)
+        )
+    );
+    assert_eq!(
+        r["serial"]["sensor"],
+        "sensor at 192.168.4.2\r\nack 1\r\nack 2\r\nack 3\r\n"
+    );
+}
+
+/// With `radio_loss` the lost frames come from the project's seed: the same seed loses the
+/// same datagrams on every run, a different seed loses others.
+#[test]
+fn radio_loss_is_seeded_and_repeatable() {
+    let lossy = |seed: u64| {
+        let dir = variant("wifi-udp", &format!("loss{seed}"), |d| {
+            edit_file(
+                &d.join("project.json"),
+                r#""name": "wifi-udp","#,
+                &format!(r#""name": "wifi-udp", "radio_loss": 0.5, "seed": {seed},"#),
+            );
+        });
+        let r = run_dir(&dir, "3s");
+        (
+            r["serial"]["display"].as_str().unwrap().to_string(),
+            r["serial"]["sensor"].as_str().unwrap().to_string(),
+        )
+    };
+    let (a, b, c) = (lossy(7), lossy(7), lossy(8));
+    assert_eq!(a, b);
+    assert_ne!(a, c);
+    // 11 broadcasts in 3 s: each reading and each ack crosses the air once, at 50% loss.
+    let readings = a.0.matches(" from ").count();
+    assert!((1..11).contains(&readings), "{a:?}");
+    assert!(a.1.matches("ack").count() <= readings, "{a:?}");
+}
+
+/// ESP-NOW shares the loss model: at `radio_loss` 1 no frame reaches the light.
+#[test]
+fn espnow_frames_are_lost_at_full_radio_loss() {
+    let dir = variant("espnow-remote", "loss", |d| {
+        let p = d.join("project.json");
+        let text = std::fs::read_to_string(&p).unwrap();
+        let text = text.replacen('{', r#"{ "radio_loss": 1.0,"#, 1);
+        std::fs::write(&p, text).unwrap();
+    });
+    let r = run_dir(&dir, "2s");
+    assert!(!r["serial"]["light"].as_str().unwrap().contains("got"));
+    assert!(!r["serial"]["remote"].as_str().unwrap().contains("reply"));
+}

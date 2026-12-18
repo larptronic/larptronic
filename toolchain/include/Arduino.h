@@ -29,6 +29,13 @@ HAL_IMPORT(pwm_write) void __hal_pwm_write(int32_t pin, int32_t period_ns, int32
 HAL_IMPORT(sleep) void __hal_sleep(int32_t on);
 HAL_IMPORT(deep_sleep) void __hal_deep_sleep(int64_t us);
 HAL_IMPORT(wait_irq) void __hal_wait_irq(int64_t us);
+HAL_IMPORT(wifi_connect) void __hal_wifi_connect(int32_t on);
+HAL_IMPORT(wifi_status) int32_t __hal_wifi_status(void);
+HAL_IMPORT(wifi_ip) int32_t __hal_wifi_ip(void);
+HAL_IMPORT(udp_bind) void __hal_udp_bind(int32_t port, int32_t on);
+HAL_IMPORT(udp_send) int32_t __hal_udp_send(int32_t ip, int32_t port, int32_t from, const void* ptr, int32_t len);
+HAL_IMPORT(udp_available) int32_t __hal_udp_available(int32_t port);
+HAL_IMPORT(udp_recv) int32_t __hal_udp_recv(int32_t port, void* ptr, int32_t cap);
 
 // Sketch entry points get C linkage so the host can find them by name.
 void setup(void);
@@ -218,6 +225,12 @@ void randomSeed(unsigned long seed);
 
 // Formatted output shared by Serial, Wire and the display libraries (Arduino's Print API).
 // Subclasses override write(uint8_t), and the buffer write when they can send it at once.
+class Print;
+// A value that prints itself (IPAddress).
+class Printable {
+ public:
+  virtual size_t printTo(Print& p) const = 0;
+};
 class Print {
  public:
   virtual size_t write(uint8_t) { return 0; }
@@ -236,6 +249,7 @@ class Print {
   size_t print(unsigned int v, int base = DEC) { return print((unsigned long)v, base); }
   size_t print(unsigned char v, int base = DEC) { return print((unsigned long)v, base); }
   size_t print(double v, int digits = 2);
+  size_t print(const Printable& v) { return v.printTo(*this); }
   size_t println() { return write("\r\n"); }
   template <class T> size_t println(T v) { size_t n = print(v); return n + println(); }
   template <class T> size_t println(T v, int fmt) { size_t n = print(v, fmt); return n + println(); }

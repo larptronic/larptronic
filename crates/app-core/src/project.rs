@@ -27,6 +27,12 @@ pub struct Project {
     /// The 3D bench: rigid bodies and joints, some driven by the circuit's servos.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mech: Option<physics::Mech>,
+    /// Chance (0–1) that a radio frame (ESP-NOW or Wi-Fi) misses each receiver, drawn from
+    /// a generator seeded with `seed` (default 1), so lossy runs still replay exactly.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub radio_loss: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seed: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -120,6 +126,8 @@ impl Project {
             components: vec![],
             ambient_c: None,
             mech: None,
+            radio_loss: None,
+            seed: None,
         }
     }
 
