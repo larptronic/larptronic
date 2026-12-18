@@ -474,3 +474,54 @@ test('3D bench: a PD loop on two TCRT5000 AO outputs holds the car on the tape',
   await expect(page.getByTestId('serial')).toContainText('err 783');
   await expect(page.getByTestId('serial')).toContainText('err 98');
 });
+
+test('a HEX file is flashed to a real Uno over Web Serial (STK500)', async ({ page }) => {
+  // A stand-in serial port with an STK500v1 bootloader behind it.
+  await page.addInitScript(() => {
+    const flash = new Uint8Array(32 * 1024).fill(0xff);
+    const w = window as unknown as { __flash: Uint8Array; __resets: number };
+    w.__flash = flash;
+    w.__resets = 0;
+    let addr = 0;
+    let rx: number[] = [];
+    let push: (b: Uint8Array) => void = () => {};
+    const frameLen = () => ({ 0x55: 3, 0x74: 4 })[rx[0]] ?? (rx[0] === 0x64 ? (rx.length > 2 ? 4 + ((rx[1] << 8) | rx[2]) : Infinity) : 1);
+    const serve = (cmd: number[]) => {
+      let reply: number[] = [];
+      if (cmd[0] === 0x55) addr = 2 * (cmd[1] | (cmd[2] << 8));
+      if (cmd[0] === 0x64) flash.set(cmd.slice(4), addr);
+      if (cmd[0] === 0x74) reply = [...flash.subarray(addr, addr + ((cmd[1] << 8) | cmd[2]))];
+      push(new Uint8Array([0x14, ...reply, 0x10]));
+    };
+    const port = {
+      readable: null as ReadableStream<Uint8Array> | null,
+      writable: null as WritableStream<Uint8Array> | null,
+      async open() {
+        port.readable = new ReadableStream({ start: (c) => void (push = (b) => c.enqueue(b)) });
+        port.writable = new WritableStream({
+          write(chunk) {
+            rx.push(...chunk);
+            while (rx.length > frameLen()) serve(rx.splice(0, frameLen() + 1).slice(0, -1));
+          },
+        });
+      },
+      async close() {},
+      async setSignals(s: { dataTerminalReady?: boolean }) {
+        if (s.dataTerminalReady === false) w.__resets++;
+      },
+    };
+    Object.defineProperty(navigator, 'serial', { value: { requestPort: async () => port } });
+  });
+  await open(page, 'blink');
+  await page.mouse.click(...(await toScreen(page, 100, 100))); // the Uno
+  const hex = new URL('../../examples/uno-accurate/firmware/uno/firmware.hex', import.meta.url).pathname;
+  await page.getByLabel('Flash firmware to a real board').setInputFiles(hex);
+  await expect(page.getByRole('status')).toHaveText('Flashed firmware.hex');
+  const [resets, head] = await page.evaluate(() => {
+    const w = window as unknown as { __flash: Uint8Array; __resets: number };
+    return [w.__resets, [...w.__flash.subarray(0, 4)]];
+  });
+  expect(resets).toBe(1);
+  // The image starts with the reset vector: a JMP (0x0C94) at 0x0000.
+  expect(head.slice(0, 2)).toEqual([0x0c, 0x94]);
+});

@@ -68,6 +68,16 @@ export class TauriBackend implements SimBackend {
       throw new Error(String(e));
     }
   }
+  ports() {
+    return invoke<string[]>('serial_ports');
+  }
+  async flash(port: string, image: Uint8Array, esp32: boolean) {
+    try {
+      await invoke('flash_board', { port, image: [...image], esp32 });
+    } catch (e) {
+      throw new Error(String(e));
+    }
+  }
   onFrame(cb: (r: RunReport) => void) {
     this.frameCb = cb;
   }

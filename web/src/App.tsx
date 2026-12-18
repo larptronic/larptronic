@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Analysis } from './Analysis';
-import { createBackend, type SimBackend } from './backend/api';
+import { capabilities, createBackend, type SimBackend } from './backend/api';
 import type { Command, Firmware, Mech, Project, RunReport } from './backend/types';
 import { ComponentEditor, NEW_COMPONENT } from './ComponentEditor';
 import { MechEditor, NEW_MECH } from './MechEditor';
@@ -115,6 +115,9 @@ export function App() {
   const editMech = (focus?: string) => (setEditingMech(mech ?? NEW_MECH), setMechFocus(focus), setTab('bench'));
   const [editing, setEditing] = useState<PartDef | null>(null);
   const [error, setError] = useState('');
+  const [flashing, setFlashing] = useState('');
+  const [ports, setPorts] = useState<string[]>([]);
+  const [port, setPort] = useState('');
   const [notice, setNotice] = useState('');
   // Live control values (switch/pot/ldr/ntc), injected into the running sim but not saved in the project.
   const [live, setLive] = useState<Record<string, number>>({});
@@ -393,6 +396,28 @@ export function App() {
     setError('');
   };
 
+  // Programs a real board with a file: Intel HEX (Uno/Nano bootloader) or an ESP32 `.bin`.
+  const flashFile = async (kind: string, file: File) => {
+    const esp32 = partDef(kind)?.board?.mcu === 'ESP32';
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const progress = (done: number, total: number) => setFlashing(`Flashing ${Math.round((100 * done) / total)}%`);
+    setFlashing('Flashing…');
+    try {
+      if (backend?.flash) {
+        if (!port) throw new Error('choose a serial port');
+        await backend.flash(port, bytes, esp32);
+      } else {
+        const flash = await import('./flash');
+        const link = await flash.requestPort();
+        if (esp32) await flash.flashEsp32(link, bytes, progress);
+        else await flash.flashAvr(link, flash.imageFromHex(new TextDecoder().decode(bytes)), progress);
+      }
+      setFlashing(`Flashed ${file.name}`);
+    } catch (e) {
+      setFlashing(`Flashing failed: ${e instanceof Error ? e.message : e}`);
+    }
+  };
+
   const sel = project?.parts.find((p) => p.id === selected);
   const boards = boardParts.map((p) => p.id);
   // Components print to the monitor too; only boards take input.
@@ -580,6 +605,31 @@ export function App() {
                     Run .hex firmware
                     <input type="file" accept=".hex" aria-label="Load HEX firmware" onChange={(e) => e.target.files?.[0] && loadHex(sel.id, e.target.files[0])} />
                   </label>
+                )}
+                {['ATmega328P', 'ESP32'].includes(partDef(sel.kind)?.board?.mcu ?? '') && (backend?.flash || capabilities().webSerial) && (
+                  <>
+                    {backend?.ports && (
+                      <label className="field">
+                        Serial port
+                        <select value={port} onFocus={() => backend.ports!().then(setPorts)} onChange={(e) => setPort(e.target.value)}>
+                          <option value="">choose…</option>
+                          {ports.map((p) => (
+                            <option key={p}>{p}</option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                    <label className="field">
+                      Flash a real board ({partDef(sel.kind)?.board?.mcu === 'ESP32' ? '.bin' : '.hex'})
+                      <input
+                        type="file"
+                        accept={partDef(sel.kind)?.board?.mcu === 'ESP32' ? '.bin' : '.hex'}
+                        aria-label="Flash firmware to a real board"
+                        onChange={(e) => e.target.files?.[0] && flashFile(sel.kind, e.target.files[0])}
+                      />
+                    </label>
+                    {flashing && <p role="status">{flashing}</p>}
+                  </>
                 )}
                 {LIVE[modelOf(sel.kind)]?.map(({ key, label, min, max, log }) => {
                   const value = liveValue(sel, key);

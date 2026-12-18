@@ -199,6 +199,37 @@ async fn compile(
     .map_err(|e| e.to_string())?
 }
 
+#[tauri::command]
+fn serial_ports() -> Vec<String> {
+    flasher::ports()
+}
+
+/// Programs a real board: Intel HEX text into an Uno/Nano bootloader, or an ESP32 `.bin`.
+#[tauri::command]
+async fn flash_board(
+    app: tauri::AppHandle,
+    port: String,
+    image: Vec<u8>,
+    esp32: bool,
+) -> Result<(), String> {
+    let bin = app
+        .path()
+        .app_cache_dir()
+        .map_err(|e| e.to_string())?
+        .join("flash.bin");
+    tauri::async_runtime::spawn_blocking(move || {
+        if esp32 {
+            std::fs::create_dir_all(bin.parent().expect("cache dir")).map_err(|e| e.to_string())?;
+            std::fs::write(&bin, &image).map_err(|e| e.to_string())?;
+            return flasher::flash_esp32(&port, &bin);
+        }
+        let hex = String::from_utf8(image).map_err(|_| "not an Intel HEX file".to_string())?;
+        flasher::flash_avr(&port, 115_200, &flasher::image_from_hex(&hex)?, |_, _| {})
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Project tree files the app reads and writes (§8.1); everything else in the folder is left alone.
 const PROJECT_DIRS: [&str; 2] = ["firmware", ".build"];
 
@@ -282,7 +313,9 @@ fn main() {
             seek,
             compile,
             write_project,
-            read_project
+            read_project,
+            serial_ports,
+            flash_board
         ])
         .run(tauri::generate_context!())
         .expect("error while running the desktop app");
