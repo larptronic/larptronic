@@ -115,6 +115,7 @@ export function App() {
   const editMech = (focus?: string) => (setEditingMech(mech ?? NEW_MECH), setMechFocus(focus), setTab('bench'));
   const [editing, setEditing] = useState<PartDef | null>(null);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   // Live control values (switch/pot/ldr/ntc), injected into the running sim but not saved in the project.
   const [live, setLive] = useState<Record<string, number>>({});
   const runningRef = useRef(running);
@@ -125,7 +126,7 @@ export function App() {
   };
   const liveValue = (p: Project['parts'][number], key: string) => live[`${p.id}.${key}`] ?? p.params?.[key] ?? partDef(p.kind)!.model.params[key];
   // The view's callbacks are created once; this ref sees the current project and live values.
-  useEffect(() => (setLive({}), setEditingMech(null), setBenchSel(null)), [source]);
+  useEffect(() => (setLive({}), setEditingMech(null), setBenchSel(null), setNotice('')), [source]);
   const pressRef = useRef<(id: string, down: boolean) => void>(() => {});
   pressRef.current = (id, down) => {
     const part = project?.parts.find((p) => p.id === id);
@@ -164,6 +165,17 @@ export function App() {
       (e: Error) => setError(e.message),
     );
   const exec = (cmd: Command) => backend && apply(backend.execute(cmd));
+  // The core lets the bench go of a removed part; say what that freed, as it is easy to miss.
+  const removePart = (id: string) => {
+    const m = project?.mech;
+    const freed = (m?.joints ?? []).filter((j) => j.servo === id || j.motor === id).map((j) => j.id);
+    const mounted = (m?.mounts ?? []).some((x) => x.part === id);
+    exec({ cmd: 'removePart', id })?.then(() => {
+      const what = [freed.length > 0 && `joint ${freed.join(', ')} now turns freely`, mounted && 'its bench mount is gone'].filter(Boolean);
+      setNotice(what.length ? `${id} removed: ${what.join('; ')}. Undo puts it back.` : '');
+    });
+    setSelected(null);
+  };
   const closeMech = () => {
     setEditingMech(null);
     setTab('serial');
@@ -301,10 +313,7 @@ export function App() {
       // Keys typed into a field (the sketch editor too) are text, not commands.
       if (!backend || (e.target as HTMLElement).closest('input, textarea, select')) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') apply(e.shiftKey ? backend.redo() : backend.undo());
-      if ((e.key === 'Delete' || e.key === 'Backspace') && selected) {
-        exec({ cmd: 'removePart', id: selected });
-        setSelected(null);
-      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selected) removePart(selected);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -498,6 +507,7 @@ export function App() {
         </div>
         <aside>
           {error && <div className="error" role="alert" onClick={() => setError('')}>{error}</div>}
+          {notice && <div className="notice" role="status" onClick={() => setNotice('')}>{notice}</div>}
           <section>
             <h3>Diagnostics{report?.diagnostics.length ? ` (${report.diagnostics.length})` : ''}</h3>
             {!report?.diagnostics.length && <p className="muted">No problems found.</p>}
@@ -537,7 +547,7 @@ export function App() {
               <>
                 <div className="title-row">
                   <h3>{sel.id} <span className="muted">{partDef(sel.kind)?.name ?? sel.kind}</span></h3>
-                  <button className="danger" title="Delete (Del)" onClick={() => (exec({ cmd: 'removePart', id: sel.id }), setSelected(null))}>Delete</button>
+                  <button className="danger" title="Delete (Del)" onClick={() => removePart(sel.id)}>Delete</button>
                 </div>
                 {report?.radios?.[sel.id] && <p className="muted">ESP-NOW MAC {report.radios[sel.id]}</p>}
                 {accurate.includes(sel.id) && <p className="badge" data-testid="mode">Accurate mode: HEX firmware, run instruction by instruction</p>}

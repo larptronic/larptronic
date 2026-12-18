@@ -49,6 +49,7 @@ pre { flex: 1; margin: 6px 0 0; background: #0b0d10; padding: 8px; overflow: aut
 .tabs { display: flex; gap: 4px; }
 .tabs .on { background: #3a4250; }
 .error { background: #4a1d1d; border: 1px solid #ff453a; padding: 6px; margin: 8px; border-radius: 4px; cursor: pointer; }
+.notice { background: #3a3317; border: 1px solid #ffd60a; padding: 6px; margin: 8px; border-radius: 4px; cursor: pointer; }
 footer { padding: 4px 10px; background: #1b1f25; border-top: 1px solid #2a2f37; color: #9aa4b2; font: 12px ui-monospace, monospace; }
 .code { flex: 1; min-height: 200px; margin: 6px 0; background: #0b0d10; color: inherit; border: 1px solid #2a2f37; font: 12px ui-monospace, monospace; padding: 8px; resize: none; white-space: pre; overflow: auto; tab-size: 2; }
 .error { white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: 11px; }
