@@ -3564,6 +3564,7 @@ impl Simulator {
             }
         }
         self.check_actuators(c, tags, s);
+        self.check_topology(c, tags, s);
         for &(part, ..) in &self.spi_chips.clone() {
             let (v, max) = (self.supply_v(part, s), self.param(part, "v_max"));
             if v > max {
@@ -3657,6 +3658,104 @@ impl Simulator {
                         ),
                     );
                 }
+            }
+        }
+    }
+
+    /// §5.4 rules that read how parts are wired: GPIO outputs fighting on one net, a DC motor
+    /// switched by a transistor with no flyback diode, a transistor a GPIO drives as a switch
+    /// left in its linear region.
+    fn check_topology(&mut self, c: &Circuit, tags: &[Tagged], s: &Solution) {
+        // GPIO pins driven steady high or low, by node.
+        let mut outs: Vec<(Node, bool, String)> = Vec::new();
+        for b in 0..self.boards.len() {
+            for pin in 0..self.boards[b].model.gpio.len() {
+                if let Drive::Out(level) = self.boards[b].drives[pin]
+                    && !self.boards[b].model.gpio[pin].is_empty()
+                {
+                    let name = self.pin_name(b, pin);
+                    outs.push((self.pin_node[&name], level, name));
+                }
+            }
+        }
+        for (n, (node, level, name)) in outs.iter().enumerate() {
+            if let Some((_, _, other)) = outs[..n].iter().find(|(o, l, _)| o == node && l != level)
+            {
+                let msg = format!("{other} and {name} drive this net to opposite levels");
+                self.diag("OUTPUT_CONTENTION", Severity::Error, name, msg);
+            }
+        }
+        // A switch's load side and control node, and the level that turns it on.
+        let switches: Vec<(usize, [Node; 2], Node, bool, f64, f64)> = (c.elements.iter())
+            .zip(tags)
+            .filter(|(_, t)| t.role == Role::Body)
+            .filter_map(|(e, t)| match *e {
+                Element::Bjt {
+                    c: col,
+                    b,
+                    e: em,
+                    pnp,
+                    ..
+                } => Some((t.part, [col, em], b, !pnp, s.v[col] - s.v[em], s.current(e))),
+                Element::Mosfet {
+                    d, g, s: src, pmos, ..
+                } => Some((t.part, [d, src], g, !pmos, s.v[d] - s.v[src], s.current(e))),
+                _ => None,
+            })
+            .collect();
+        // Diode parts by their pins (the element sits behind a series resistance).
+        let diodes: Vec<[Node; 2]> = (self.project.parts.iter())
+            .filter(|p| matches!(parts::model(&p.kind), "diode" | "zener"))
+            .map(|p| ["A", "K"].map(|pin| self.pin_node[&format!("{}.{pin}", p.id)]))
+            .collect();
+        for (e, t) in c.elements.iter().zip(tags) {
+            let ends = match *e {
+                Element::Motor { a, b, .. } => [a, b],
+                Element::Source { pos, neg, .. } if t.role == Role::Body => [pos, neg],
+                _ => continue,
+            };
+            if parts::model(&self.project.parts[t.part].kind) != "dc_motor" {
+                continue;
+            }
+            let switched = switches
+                .iter()
+                .any(|(_, load, ..)| load.iter().any(|n| ends.contains(n)));
+            let clamped = diodes
+                .iter()
+                .any(|d| d.contains(&ends[0]) && d.contains(&ends[1]));
+            if switched && !clamped {
+                let id = self.project.parts[t.part].id.clone();
+                let msg = "switched by a transistor with no flyback diode across it: the \
+                           turn-off spike can kill the transistor; add a diode, cathode to +"
+                    .to_string();
+                self.diag("MISSING_FLYBACK", Severity::Warning, &id, msg);
+            }
+        }
+        for (part, _, ctrl, npn, v, i) in switches {
+            // Driven as a switch: its base or gate on a GPIO held at the on level, directly
+            // or through one resistor.
+            let fed = |n: Node| {
+                n == ctrl
+                    || c.elements.iter().any(|e| {
+                        matches!(*e, Element::Resistor { a, b, .. }
+                            if (a == ctrl && b == n) || (b == ctrl && a == n))
+                    })
+            };
+            let driven = outs.iter().any(|&(n, level, _)| level == npn && fed(n));
+            if driven && i.abs() > 1e-3 && v.abs() > 0.5 {
+                let id = self.project.parts[part].id.clone();
+                let what = if parts::model(&self.project.parts[part].kind).ends_with("mos") {
+                    "raise the gate drive or use a logic-level MOSFET"
+                } else {
+                    "lower the base resistor"
+                };
+                let msg = format!(
+                    "switch only half on: {:.2} V across it at {:.0} mA ({:.2} W); {what}",
+                    v.abs(),
+                    i.abs() * 1e3,
+                    (v * i).abs()
+                );
+                self.diag("TRANSISTOR_NOT_SATURATED", Severity::Warning, &id, msg);
             }
         }
     }
@@ -3945,6 +4044,69 @@ mod tests {
         )
         .unwrap();
         assert!(sim.report().leds_ma["l"] < 0.01, "base open: off");
+    }
+
+    #[test]
+    fn outputs_fighting_a_bare_motor_switch_and_a_half_on_transistor_are_flagged() {
+        let has = |sim: &mut Simulator, code: &str| codes(sim).iter().any(|c| c == code);
+        // Two GPIOs tied together: fine while they agree, contention once they differ.
+        let mut sim = bench(&[("uno", "uno")], &[("uno.D2", "uno.D3")]);
+        sim.set_drive(0, 2, Drive::Out(true));
+        sim.set_drive(0, 3, Drive::Out(true));
+        assert!(!has(&mut sim, "OUTPUT_CONTENTION"));
+        sim.set_drive(0, 3, Drive::Out(false));
+        assert!(has(&mut sim, "OUTPUT_CONTENTION"));
+
+        // A motor switched low-side by an NPN from D9: a flyback diode across it is wanted.
+        for diode in [false, true] {
+            let mut parts = vec![
+                ("uno", "uno"),
+                ("rb", "resistor"),
+                ("q", "core/npn-bd139"),
+                ("m", "core/dc-gear-motor-tt"),
+            ];
+            let mut wires = vec![
+                ("uno.D9", "rb.1"),
+                ("rb.2", "q.B"),
+                ("uno.5V", "m.1"),
+                ("m.2", "q.C"),
+                ("q.E", "uno.GND"),
+            ];
+            if diode {
+                parts.push(("d", "core/diode-1n4007"));
+                wires.extend([("d.A", "m.2"), ("d.K", "m.1")]);
+            }
+            let mut sim = bench(&parts, &wires);
+            assert_eq!(has(&mut sim, "MISSING_FLYBACK"), !diode, "diode {diode}");
+        }
+
+        // An LED switched by an NPN from D9: 220 Ω of base drive saturates it, 100 kΩ does not.
+        for (ohms, half) in [(220.0, false), (100e3, true)] {
+            let mut sim = bench(
+                &[
+                    ("uno", "uno"),
+                    ("rb", "resistor"),
+                    ("rc", "resistor"),
+                    ("l", "led"),
+                    ("q", "core/npn-2n3904"),
+                ],
+                &[
+                    ("uno.D9", "rb.1"),
+                    ("rb.2", "q.B"),
+                    ("uno.5V", "rc.1"),
+                    ("rc.2", "l.A"),
+                    ("l.K", "q.C"),
+                    ("q.E", "uno.GND"),
+                ],
+            );
+            let set = Action::Set {
+                key: "ohms".into(),
+                value: ohms,
+            };
+            sim.inject("rb", set).unwrap();
+            sim.set_drive(0, 9, Drive::Out(true));
+            assert_eq!(has(&mut sim, "TRANSISTOR_NOT_SATURATED"), half, "{ohms} Ω");
+        }
     }
 
     #[test]

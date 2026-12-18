@@ -1070,3 +1070,16 @@ For an ideal gear this gives `(I_a + r²·I_b)·α_a = τ_drive + r·τ_load`. A
 **Reflective sensor spot and a PID line follower** (follow-up): a line sensor now reads the mean reflectance over a 6 mm square spot. The bench casts 16 rays from points across the sensor body's own y–z plane, so `World::range` takes a start offset in the body's frame. The points form a golden-ratio lattice: each has its own y and its own z, so the reading steps by 1/16 over an edge crossed at any angle. A square grid that fine would need 256 rays. An 11 × 11 grid gave 1/11 steps with 121 rays, and made `line-follower-pid` run ~24% slower. AO now grades over a tape edge instead of jumping. Example `line-follower-pid`: the two boards sit over the tape's two edges (±10 mm), so each is half on black when the car is centred. The sketch steers with a PD loop on AO left minus AO right, trimming the wheels' `analogWrite`. It first reads 783 counts (one board on black, the other on white). Within ~1.4 s it settles to 0 ± 98 counts (one spot step per board) and heads 8° ± 1° along the tape, in both CPU modes. The DO `line-follower` weaves along one edge instead. The spot is a fixed square with equal weights, whatever the sensor's height.
 
 **Sonar cone** (follow-up): a sonar (a ranger without `reflectance`, e.g. HC-SR04) now hears a 15° cone, the angle on the module's sheet, instead of one thin ray. `World::echo` casts 17 rays (the axis plus two staggered rings of 8, at half and full half-angle). It returns the nearest hit whose surface faces back within 45° of its ray. A smooth surface met at a slant mirrors the ping away, so a floor met at a glance stays silent. A 2 cm pole 5.7° off the axis is heard; the thin ray misses it. The IR obstacle module keeps its thin ray. All rays are equally loud: no transducer lobe, no echo strength, no multipath. The existing car examples read the same as before.
+
+**Topology rules** (M1a, §5.4): three rules read how parts are wired.
+- `OUTPUT_CONTENTION` (error): two GPIO outputs on one net held at opposite levels.
+- `MISSING_FLYBACK` (warning): a DC motor with a transistor's collector/emitter or drain/source on one of its pins, and no diode or zener part across its two pins.
+- `TRANSISTOR_NOT_SATURATED` (warning): a BJT or MOSFET whose base or gate sits on a GPIO held at its on level, directly or through one resistor, that still drops more than 0.5 V at more than 1 mA. The message gives the drop, the current and the power, with the fix: a lower base resistor, or more gate drive or a logic-level MOSFET.
+
+Some §5.4 rows need no rule yet:
+- A divider beyond the ADC's range is already `PIN_OVERVOLTAGE`, because every board's ADC spans 0–VCC.
+- LED without series resistor is `LED_OVERCURRENT`.
+- Decoupling and capacitor-transient rules wait for bare MCU and capacitor parts; the library has none.
+- The relay module and ULN2003 carry their own diodes.
+
+Deviations: a gate or base fed from a fixed rail is not treated as a switch, to keep linear stages quiet. A motor driven high-side through a transistor counts as switched; a diode anywhere across the motor's pins counts as its flyback, whatever its orientation.
