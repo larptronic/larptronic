@@ -1573,3 +1573,89 @@ fn gear_arm_turns_half_as_far_the_other_way_in_both_modes() {
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("driven through one mesh only"));
 }
+
+fn battery_avg_ma(r: &serde_json::Value) -> f64 {
+    let bat = r["supplies"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == "bat");
+    bat.unwrap()["avg_ma"].as_f64().unwrap()
+}
+
+/// Battery life with sleep (§5.5): an ESP32 off USB wakes for 100 ms each second from deep
+/// sleep, booting afresh each time; the battery's average current matches the hand
+/// calculation 0.1 × (50 mA board + 5.3 mA LED) + 0.9 × 10 mA = 14.5 mA, within 10%.
+#[test]
+fn esp32_deep_sleep_boots_afresh_and_the_battery_sees_the_duty_cycle() {
+    let r = run("esp32-deep-sleep", "3s");
+    assert_eq!(r["serial"]["esp32"], "awake at 0\r\n".repeat(3));
+    assert!(codes(&r).is_empty(), "{:?}", codes(&r));
+    let (avg, hand) = (battery_avg_ma(&r), 0.1 * (50.0 + 5.3) + 0.9 * 10.0);
+    assert!((avg / hand - 1.0).abs() < 0.1, "{avg} mA vs {hand} mA");
+}
+
+/// An Uno off USB sleeps in power-down until INT0 wakes it, in both CPU modes: 34 mA asleep,
+/// plus 2 × 100 ms of LED flash (46 mA board + ~10 mA LED) over 2 s ≈ 36.2 mA.
+#[test]
+fn uno_sleeps_until_the_button_wakes_it_in_both_modes() {
+    let dir = variant("uno-sleep", "accurate", |d| {
+        let p = d.join("project.json");
+        let text = std::fs::read_to_string(&p).unwrap();
+        let text = text.replace(r#""usb": 0 }"#, r#""usb": 0, "accurate": 1 }"#);
+        std::fs::write(&p, text).unwrap();
+    });
+    let hand = 34.0 + 0.1 * (12.0 + 10.0);
+    for r in [run("uno-sleep", "2s"), run_dir(&dir, "2s")] {
+        assert_eq!(r["serial"]["uno"], "wake 1\r\nwake 2\r\n");
+        assert!(codes(&r).is_empty(), "{:?}", codes(&r));
+        let avg = battery_avg_ma(&r);
+        assert!((avg / hand - 1.0).abs() < 0.1, "{avg} mA vs {hand} mA");
+    }
+}
+
+/// MicroPython on the same battery-powered ESP32: `machine.lightsleep(ms)` returns with the
+/// program's state intact, `machine.deepsleep(ms)` boots the script afresh.
+#[test]
+fn micropython_lightsleep_returns_and_deepsleep_reboots() {
+    let dir = variant("esp32-deep-sleep", "micropython", |d| {
+        let p = d.join("project.json");
+        let text = std::fs::read_to_string(&p).unwrap();
+        std::fs::write(&p, text.replace(r#""sketch": 1, "#, "")).unwrap();
+        let fw = d.join("firmware/esp32");
+        std::fs::remove_file(fw.join("sketch.ino")).unwrap();
+        let py = "import machine, time\n\
+                  print('boot', time.ticks_ms())\n\
+                  for n in range(2):\n    machine.lightsleep(200)\n    print('light', n)\n\
+                  machine.deepsleep(500)\n";
+        std::fs::write(fw.join("main.py"), py).unwrap();
+    });
+    let r = run_dir(&dir, "2.5s");
+    let serial = r["serial"]["esp32"].as_str().unwrap();
+    let boots = serial.matches("boot 0").count();
+    assert!(
+        boots >= 2 && serial.matches("light 1").count() >= 2,
+        "{serial}"
+    );
+    assert!(
+        serial.starts_with("boot 0\nlight 0\nlight 1\nboot 0"),
+        "{serial}"
+    );
+}
+
+/// The LowPower library (fast mode): powerDown for a watchdog period, or until INT0.
+#[test]
+fn lowpower_naps_for_its_period_or_until_an_interrupt() {
+    let dir = variant("uno-sleep", "lowpower", |d| {
+        let sketch = "#include <LowPower.h>\n\
+            void onPress() {}\n\
+            void setup() {\n  pinMode(2, INPUT_PULLUP);\n  Serial.begin(115200);\n  \
+            attachInterrupt(digitalPinToInterrupt(2), onPress, FALLING);\n}\n\
+            void loop() {\n  LowPower.powerDown(SLEEP_500MS, ADC_OFF, BOD_OFF);\n  \
+            Serial.println(millis());\n}\n";
+        std::fs::write(d.join("firmware/uno/sketch.ino"), sketch).unwrap();
+    });
+    // 500 ms naps, cut short by the presses at 300 and 1300 ms.
+    let r = run_dir(&dir, "2s");
+    assert_eq!(r["serial"]["uno"], "300\r\n800\r\n1300\r\n1800\r\n");
+}

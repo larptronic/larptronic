@@ -35,6 +35,9 @@ HAL(radio_active) void hal_radio_active(int32_t on);
 HAL(radio_send) int32_t hal_radio_send(const void *peer, const void *data, int32_t len);
 HAL(radio_available) int32_t hal_radio_available(void);
 HAL(radio_recv) int32_t hal_radio_recv(void *out, int32_t cap);
+HAL(sleep) void hal_sleep(int32_t on);
+HAL(deep_sleep) void hal_deep_sleep(int64_t us);
+HAL(wait_irq) void hal_wait_irq(int64_t us);
 
 void lt_run(void (*fn)(void));
 void *lt_get_sp(void);
@@ -913,6 +916,29 @@ static mp_obj_t timer_make_new(const mp_obj_type_t *type, size_t n_args, size_t 
 }
 static MP_DEFINE_CONST_OBJ_TYPE(timer_type, MP_QSTR_Timer, MP_TYPE_FLAG_NONE, make_new, timer_make_new, locals_dict, &timer_locals);
 
+// machine.lightsleep([ms]): the board draws its sleep current; pin and timer handlers still run
+// (any interrupt ends an untimed one). machine.deepsleep([ms]): off, then a fresh boot.
+// shortcut: no wake-source configuration (esp32.wake_on_ext0…) and no machine.reset_cause();
+// add them when sketches need to tell a cold boot from a wake.
+static mp_obj_t machine_lightsleep(size_t n, const mp_obj_t *args) {
+    hal_sleep(1);
+    if (n > 0) {
+        sleep_us((int64_t)mp_obj_get_int(args[0]) * 1000);
+    } else {
+        hal_wait_irq(-1);
+        mp_handle_pending(MP_HANDLE_PENDING_CALLBACKS_AND_EXCEPTIONS);
+    }
+    hal_sleep(0);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(machine_lightsleep_obj, 0, 1, machine_lightsleep);
+static mp_obj_t machine_deepsleep(size_t n, const mp_obj_t *args) {
+    hal_sleep(1);
+    hal_deep_sleep(n > 0 ? (int64_t)mp_obj_get_int(args[0]) * 1000 : INT64_MAX / 2);
+    return mp_const_none; // not reached: the board boots afresh
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(machine_deepsleep_obj, 0, 1, machine_deepsleep);
+
 static const mp_rom_map_elem_t machine_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_machine) },
     { MP_ROM_QSTR(MP_QSTR_Pin), MP_ROM_PTR(&pin_type) },
@@ -924,6 +950,8 @@ static const mp_rom_map_elem_t machine_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_SPI), MP_ROM_PTR(&spi_type) },
     { MP_ROM_QSTR(MP_QSTR_SoftSPI), MP_ROM_PTR(&soft_spi_type) },
     { MP_ROM_QSTR(MP_QSTR_Timer), MP_ROM_PTR(&timer_type) },
+    { MP_ROM_QSTR(MP_QSTR_lightsleep), MP_ROM_PTR(&machine_lightsleep_obj) },
+    { MP_ROM_QSTR(MP_QSTR_deepsleep), MP_ROM_PTR(&machine_deepsleep_obj) },
 };
 static MP_DEFINE_CONST_DICT(machine_globals, machine_globals_table);
 const mp_obj_module_t lt_machine_module = { .base = { &mp_type_module }, .globals = (mp_obj_dict_t *)&machine_globals };

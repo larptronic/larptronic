@@ -271,6 +271,10 @@ struct Board {
     edges: Vec<Edges>,
     /// Fast-mode `attachInterrupt` pins: (pin, mode, last level).
     watches: Vec<(u8, u8, bool)>,
+    /// In a sleep mode: the board draws its `power.i_sleep`.
+    asleep: bool,
+    /// In deep sleep until then, when its firmware boots again.
+    wake_at: Option<SimTime>,
 }
 
 /// 28BYJ-48 on a ULN2003 board: half-step index of the last valid coil pattern and position.
@@ -580,6 +584,8 @@ impl Simulator {
                     i2c: vec![],
                     edges: vec![Edges::default(); model.gpio.len()],
                     watches: vec![],
+                    asleep: false,
+                    wake_at: None,
                 });
             }
         }
@@ -2164,6 +2170,11 @@ impl Simulator {
     }
 
     fn service(&mut self, i: usize) {
+        // Back from deep sleep: the fresh firmware runs from here.
+        if self.boards[i].wake_at.is_some_and(|w| w <= self.now) {
+            self.boards[i].wake_at = None;
+            self.set_asleep(i, false, false);
+        }
         let Some(step) = self.boards[i].next.take() else {
             return;
         };
@@ -2407,6 +2418,32 @@ impl Simulator {
                 }
                 Some(i32::from(answer))
             }
+            Request::Sleep { on } => {
+                self.trace.record(t, 25, &[i as u8, on as u8]);
+                self.set_asleep(i, on, false);
+                None
+            }
+            Request::DeepSleep { us } => {
+                self.trace.record(t, 26, &[i as u8]);
+                let wake = t + us * PS_PER_US;
+                // Off: pins float, handlers and the radio are gone until the fresh boot.
+                self.set_asleep(i, true, true);
+                let b = &mut self.boards[i];
+                b.watches.clear();
+                if let Some(r) = &mut b.radio {
+                    r.on = false;
+                    r.inbox.clear();
+                }
+                b.wake_at = Some(wake);
+                b.next = Some(match b.fw.as_mut() {
+                    Some(Mcu::Fast(fw)) => match fw.reboot(wake) {
+                        Ok(()) => Step::Wait(wake),
+                        Err(e) => Step::Halted(e),
+                    },
+                    _ => Step::Wait(wake),
+                });
+                return;
+            }
             Request::AttachInterrupt { pin, mode } if pin_ok(pin) => {
                 self.trace.record(t, 21, &[i as u8, pin, mode]);
                 let level = self.level(i, pin as usize, false);
@@ -2537,6 +2574,10 @@ impl Simulator {
             }
         }
         b.next = Some(avr.run(limit));
+        // shortcut: the sleep state is sampled at the end of each batch, so a sleep shorter
+        // than a batch is not seen; stop batches at SLEEP if short naps matter.
+        let asleep = avr.sleeping();
+        self.set_asleep(i, asleep, false);
     }
 
     /// Copies host data into board `b`'s firmware memory (radio frames, MAC).
@@ -2689,6 +2730,23 @@ impl Simulator {
     }
 
     /// Keeps the present solution for when the pin drives and servo loads come back.
+    /// Board `i` enters or leaves a sleep mode (`release`: its pins also let go, as in deep
+    /// sleep); the circuit is solved again for its new supply current.
+    fn set_asleep(&mut self, i: usize, on: bool, release: bool) {
+        let b = &self.boards[i];
+        if b.asleep == on && (!release || b.drives.iter().all(|&d| d == Drive::Input)) {
+            return;
+        }
+        self.stash_solved();
+        let b = &mut self.boards[i];
+        b.asleep = on;
+        if release {
+            b.drives.fill(Drive::Input);
+        }
+        self.solved = self.cache.remove(&self.drive_key());
+        self.ensure_solved();
+    }
+
     fn stash_solved(&mut self) {
         const CACHE_MAX: usize = 64; // PWM duty changes can produce many states
         if let Some(solved) = self.solved.take() {
@@ -2700,8 +2758,9 @@ impl Simulator {
     }
 
     fn drive_key(&self) -> StateKey {
+        // A board's sleep state rides along as one more pseudo-pin.
         let drives = (self.boards.iter())
-            .flat_map(|b| b.drives.iter().copied())
+            .flat_map(|b| b.drives.iter().copied().chain([Drive::Out(b.asleep)]))
             .collect();
         match &self.mech {
             Some(m) => (drives, m.load.clone(), m.emf.clone()),
@@ -2843,18 +2902,47 @@ impl Simulator {
     /// logic inputs, which may depend on the solution: iterate to the fixed point.
     fn solve_state(&self, pwm_on: bool) -> (Circuit, Vec<Tagged>, Solution) {
         let mut bridges: Vec<Bridge> = vec![[None; 4]; self.bridges.len()];
+        let mut feed = vec![0.0; self.boards.len()];
         let mut round = 0;
         loop {
-            let (c, tags) = self.build(pwm_on, &bridges);
+            let (c, tags) = self.build(pwm_on, &bridges, &feed);
             let s = c.solve();
             let next = self.bridge_outputs(&s);
+            let next_feed = self.rail_feed(&c, &tags, &s);
             round += 1;
+            let fed = (feed.iter().zip(&next_feed)).all(|(a, b)| (a - b).abs() < 1e-6);
             // shortcut: an input fed back from its own outputs could oscillate; keep the last state.
-            if next == bridges || round == 8 {
+            if (next == bridges && fed) || round == 8 {
                 return (c, tags, s);
             }
-            bridges = next;
+            (bridges, feed) = (next, next_feed);
         }
+    }
+
+    /// Per board: what its regulated rails and GPIO outputs deliver (A), drawn through its
+    /// power input when it runs off that input instead of USB.
+    fn rail_feed(&self, c: &Circuit, tags: &[Tagged], s: &Solution) -> Vec<f64> {
+        let mut feed = vec![0.0; self.boards.len()];
+        for (e, t) in c.elements.iter().zip(tags) {
+            // Rails and GPIO outputs both source their current from the board's supply.
+            let b = match t.role {
+                Role::Supply(_) => self.boards.iter().position(|b| b.part == t.part),
+                Role::Pin(b, _) => Some(b),
+                _ => None,
+            };
+            if let Some(b) = b {
+                feed[b] += s.current(e).max(0.0);
+            }
+        }
+        feed
+    }
+
+    /// The board's supply input when it is not on USB.
+    fn own_power(&self, b: usize) -> Option<&'static parts::Power> {
+        let board = &self.boards[b];
+        (self.param(board.part, "usb") < 0.5)
+            .then_some(board.model.power.as_ref())
+            .flatten()
     }
 
     /// L298N output levels implied by the input voltages in `s`.
@@ -2889,7 +2977,7 @@ impl Simulator {
     }
 
     /// Builds the circuit for the current pin drives; PWM pins are high when `pwm_on`.
-    fn build(&self, pwm_on: bool, bridges: &[Bridge]) -> (Circuit, Vec<Tagged>) {
+    fn build(&self, pwm_on: bool, bridges: &[Bridge], feed: &[f64]) -> (Circuit, Vec<Tagged>) {
         let mut c = Circuit {
             nodes: self.nodes,
             elements: vec![],
@@ -3089,7 +3177,31 @@ impl Simulator {
                 }
                 "mcu" => {
                     let model = parts::board(&part.kind).expect("board");
+                    let b = self
+                        .boards
+                        .iter()
+                        .position(|b| b.part == idx)
+                        .expect("board");
+                    let own = self.own_power(b);
+                    if let Some(p) = own {
+                        // Off USB: the input pin draws the board's own current plus what its
+                        // regulated rails deliver (ideal regulators, no dropout).
+                        let i = if self.boards[b].asleep {
+                            p.i_sleep
+                        } else {
+                            p.i_active
+                        };
+                        let el = Element::Load {
+                            a: node(id, &p.pin),
+                            b: 0,
+                            i: i + feed[b],
+                        };
+                        push(&mut c, el, idx, Role::Body);
+                    }
                     for (n, rail) in model.rails.iter().enumerate() {
+                        if own.is_some_and(|p| p.pin == rail.pin) {
+                            continue;
+                        }
                         let el = Element::Source {
                             pos: node(id, &rail.pin),
                             neg: 0,
@@ -3654,6 +3766,22 @@ impl Simulator {
                 }
             }
         }
+        for b in 0..self.boards.len() {
+            let Some(p) = self.own_power(b) else { continue };
+            let id = self.project.parts[self.boards[b].part].id.clone();
+            let v = s.v[self.pin_node[&format!("{id}.{}", p.pin)]];
+            let pin = format!("{id}.{}", p.pin);
+            if v < p.v_min {
+                let msg = format!(
+                    "{v:.2} V on {}, below the {:.1} V the board needs: it browns out",
+                    p.pin, p.v_min
+                );
+                self.diag("BOARD_BROWNOUT", Severity::Error, &pin, msg);
+            } else if v > p.v_max {
+                let msg = format!("{v:.2} V on {}, max {:.1} V", p.pin, p.v_max);
+                self.diag("SUPPLY_OVERVOLTAGE", Severity::Error, &pin, msg);
+            }
+        }
         // Inputs have no clamp diodes in the model, so a too-high level must be flagged here.
         for b in 0..self.boards.len() {
             let model = self.boards[b].model;
@@ -3977,7 +4105,9 @@ fn is_floating(c: &Circuit, node: Node) -> bool {
     }
     for e in &c.elements {
         let (a, b) = match *e {
-            Element::Resistor { a, b, .. } | Element::Motor { a, b, .. } => (a, b),
+            Element::Resistor { a, b, .. }
+            | Element::Motor { a, b, .. }
+            | Element::Load { a, b, .. } => (a, b),
             Element::Source { pos, neg, .. } => (pos, neg),
             Element::Diode { .. } | Element::Bjt { .. } | Element::Mosfet { .. } => continue,
         };
@@ -4443,6 +4573,60 @@ mod tests {
         // Nearly flat under the same load: below the 0.9 V cutoff at its terminals.
         set(&mut sim, "bat", "soc", 0.02);
         assert!(codes(&mut sim).contains(&"BATTERY_LOW".to_string()));
+    }
+
+    #[test]
+    fn a_board_off_usb_draws_its_own_and_its_rails_current_from_its_input() {
+        let bat_ma = |sim: &mut Simulator| supply(sim, "bat").i_ma;
+        // An Uno on 3×AA through its 5 V pin draws its 46 mA from the battery.
+        let mut sim = bench(
+            &[("uno", "uno"), ("bat", "core/battery-3xaa")],
+            &[("bat.+", "uno.5V"), ("bat.-", "uno.GND")],
+        );
+        set(&mut sim, "uno", "usb", 0.0);
+        let ma = bat_ma(&mut sim);
+        assert!((45.0..47.0).contains(&ma), "{ma}");
+        assert!(codes(&mut sim).is_empty(), "{:?}", codes(&mut sim));
+        // 4×AA is too much for the 5 V pin.
+        let mut sim = bench(
+            &[("uno", "uno"), ("bat", "core/battery-4xaa")],
+            &[("bat.+", "uno.5V"), ("bat.-", "uno.GND")],
+        );
+        set(&mut sim, "uno", "usb", 0.0);
+        assert_eq!(codes(&mut sim), ["SUPPLY_OVERVOLTAGE"]);
+        // An ESP32 on a 2S LiPo through VIN: 50 mA, plus an LED its 3V3 rail lights.
+        let mut sim = bench(
+            &[
+                ("esp", "core/esp32-devkit-30"),
+                ("bat", "core/battery-lipo-2s"),
+                ("r", "resistor"),
+                ("l", "led"),
+            ],
+            &[
+                ("bat.+", "esp.VIN"),
+                ("bat.-", "esp.GND"),
+                ("esp.3V3", "r.1"),
+                ("r.2", "l.A"),
+                ("l.K", "esp.GND"),
+            ],
+        );
+        set(&mut sim, "esp", "usb", 0.0);
+        let led = sim.report().leds_ma["l"];
+        let ma = bat_ma(&mut sim);
+        assert!(led > 4.0 && (ma - 50.0 - led).abs() < 0.1, "{ma} {led}");
+        // Flat (6.0 V) a 2S pack is past its cutoff but still clears the regulator; one cell
+        // (≤ 4.2 V) never does.
+        set(&mut sim, "bat", "soc", 0.0);
+        assert_eq!(codes(&mut sim), ["BATTERY_LOW"]);
+        let mut sim = bench(
+            &[
+                ("esp", "core/esp32-devkit-30"),
+                ("bat", "core/battery-lipo-1s"),
+            ],
+            &[("bat.+", "esp.VIN"), ("bat.-", "esp.GND")],
+        );
+        set(&mut sim, "esp", "usb", 0.0);
+        assert_eq!(codes(&mut sim), ["BOARD_BROWNOUT"]);
     }
 
     #[test]

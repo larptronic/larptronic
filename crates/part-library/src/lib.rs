@@ -197,6 +197,25 @@ pub struct Board {
     /// Preprocessor symbols for sketch builds: the board variant (pin numbers, extra UARTs).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub defines: Vec<String>,
+    /// How the board runs off its own supply input when not on USB.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub power: Option<Power>,
+}
+
+/// A board powered through one of its rail pins (`VIN`, `5V`) instead of USB: that pin is
+/// then an input drawing the board's own current plus what its other rails deliver.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Power {
+    /// The rail pin it is fed through.
+    pub pin: String,
+    /// Input range (V): below `v_min` it browns out, above `v_max` it is damaged.
+    pub v_min: f64,
+    pub v_max: f64,
+    /// Board current (A) running and asleep: MCU, regulator, USB bridge and power LED.
+    pub i_active: f64,
+    pub i_sleep: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -236,7 +255,8 @@ pub const BUILTINS: &[Builtin] = &[
         pins: None,
         // accurate: 1 = run the sketch in accurate mode (ATmega328P boards only).
         // sketch: 1 = an Arduino C++ sketch instead of the board's interpreter (ESP32).
-        params: &["accurate", "sketch"],
+        // usb: 1 = powered from USB (rails are ideal sources); 0 = from its `power` pin.
+        params: &["accurate", "sketch", "usb"],
     },
     Builtin {
         id: "resistor",
@@ -756,6 +776,14 @@ fn validate_board(d: &PartDef, b: &Board, err: &mut impl FnMut(String)) {
     }
     if b.i_vcc_max.is_some_and(|v| !(v > 0.0 && v.is_finite())) {
         err("i_vcc_max must be > 0".into());
+    }
+    if let Some(p) = &b.power {
+        if !b.rails.iter().any(|r| r.pin == p.pin) {
+            err(format!("power pin `{}` is not a rail", p.pin));
+        }
+        if !(0.0 < p.v_min && p.v_min < p.v_max && p.i_sleep >= 0.0 && p.i_active > 0.0) {
+            err("power needs 0 < v_min < v_max, i_active > 0 and i_sleep >= 0".into());
+        }
     }
     // Each define becomes one `-D` compiler argument: plain C identifiers only.
     let ident = |s: &str| {

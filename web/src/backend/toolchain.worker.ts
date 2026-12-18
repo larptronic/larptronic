@@ -3,6 +3,7 @@
 import flags from '../../../toolchain/flags.json';
 import arduinoH from '../../../toolchain/include/Arduino.h?raw';
 import mathH from '../../../toolchain/include/math.h?raw';
+import sleepH from '../../../toolchain/include/avr/sleep.h?raw';
 import runtimeCpp from '../../../toolchain/runtime/arduino.cpp?raw';
 
 // toolchain/libraries/*.h (Wire, displays), keyed by file name.
@@ -21,7 +22,7 @@ onmessage = async (ev: MessageEvent<ToToolchain>) => {
   let stderr = '';
   try {
     const { commands } = await import('@yowasp/clang');
-    const files = { 'sketch.ino': source, include: { 'Arduino.h': arduinoH, 'math.h': mathH }, libraries, runtime: { 'arduino.cpp': runtimeCpp } };
+    const files = { 'sketch.ino': source, include: { 'Arduino.h': arduinoH, 'math.h': mathH, avr: { 'sleep.h': sleepH } }, libraries, runtime: { 'arduino.cpp': runtimeCpp } };
     const args = [...flags.compile, '-Iinclude', '-Ilibraries', ...defines.map((d) => `-D${d}`), '-x', 'c++', 'sketch.ino', '-x', 'none', 'runtime/arduino.cpp', ...flags.link, '-o', 'sketch.wasm'];
     const out = await commands['clang++'](args, files, {
       stderr: (bytes: Uint8Array | null) => bytes && (stderr += new TextDecoder().decode(bytes)),

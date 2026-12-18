@@ -1095,3 +1095,21 @@ What they change:
 - An AA at 455 mA lasts 3.7 h, not the naive 5.5 h. The earlier low-current hand calculations are unchanged.
 
 Deviations: SoC does not fall with the charge drawn during a run, since seconds of virtual time barely move it. There is one generic curve per chemistry, with no temperature or ageing.
+
+**Boards on batteries and sleep states** (M1a, §5.5): a board part's new `usb` parameter (default 1) chooses USB power, where the rails stay ideal sources. With `usb: 0`, the board runs off the input its profile names in `power`: `5V` on Uno/Nano/Mega, `VIN` on the ESP32 DevKit.
+- **Input load.** That pin becomes a load, the solver's new `Element::Load` (constant current, falling off linearly below 0.1 V). It draws `i_active`, or `i_sleep` while the MCU sleeps, plus whatever the other rails and the GPIO outputs deliver. The circuit is solved again until that sum settles, as with the L298N bridges.
+- **Checks.** `BOARD_BROWNOUT` (input below `v_min`) and `SUPPLY_OVERVOLTAGE` (above `v_max`) watch the input.
+- **Board currents** ⚠ Unverified, typical clone figures: Uno 46/34 mA, Nano 19/6 mA, Mega 70/35 mA, ESP32 DevKit 50/10 mA. The Uno barely drops asleep because its regulator, USB bridge and LEDs keep drawing.
+- **Firmware APIs:**
+  - fast mode: `<avr/sleep.h>` (`sleep_mode`/`sleep_cpu` sleep until an interrupt) and a clean-room `LowPower` library (watchdog periods, or `SLEEP_FOREVER`, ended early by any interrupt);
+  - ESP32 sketches: `esp_sleep_enable_timer_wakeup`, `esp_light_sleep_start`, `esp_deep_sleep_start`, `esp_deep_sleep`;
+  - MicroPython: `machine.lightsleep([ms])` and `machine.deepsleep([ms])`;
+  - accurate mode: avr-libc's own `<avr/sleep.h>`, reading the core's SLEEP state.
+- **Deep sleep** releases the pins, the radio and the interrupt handlers. At the wake time the firmware boots afresh from the module already compiled (`FastBoard::reboot`), and `micros()` restarts from that boot.
+- **HAL.** The new imports are `hal.sleep(on)` (`Request::Sleep`), `hal.deep_sleep(us)` (`Request::DeepSleep`) and `hal.wait_irq(us)`, a delay that the next interrupt handler ends.
+- **Examples.** `esp32-deep-sleep` (2S LiPo; 100 ms awake per second) averages 14.5 mA, matching the hand calculation. `uno-sleep` (3×AA; the button on INT0 wakes it) averages ~36 mA in both CPU modes.
+
+Deviations:
+- The regulators are ideal (no dropout or quiescent current beyond `i_active`/`i_sleep`), and every sleep mode draws the same current.
+- No ESP32 wake sources other than the timer (and any interrupt for light sleep), no RTC memory and no `esp_sleep_get_wakeup_cause`/`machine.reset_cause()`.
+- Accurate mode samples the sleep state at the end of each batch.

@@ -86,6 +86,8 @@ impl wasmi::errors::HostError for Trap {}
 struct Host {
     /// Virtual time at the start of the current slice.
     time: SimTime,
+    /// When the firmware booted: `micros()` counts from here, as the chip's timer does.
+    boot: SimTime,
     ps_per_fuel: SimTime,
     /// Fuel granted for the current slice.
     slice: u64,
@@ -97,6 +99,8 @@ struct Host {
     timers: BTreeMap<u32, Timer>,
     /// A handler asked (`irq_wake`) to end the main call's `delay()` when it returns.
     wake: bool,
+    /// The main call waits for any interrupt (`wait_irq`): the next handler ends the wait.
+    irq_sleep: bool,
 }
 
 /// A board timer: its handler, next deadline and period (`None`: one shot).
@@ -163,6 +167,10 @@ impl Task {
 }
 
 pub struct FastBoard {
+    /// Kept to boot again ([`FastBoard::reboot`]).
+    linker: Linker<Host>,
+    module: Module,
+    script: Option<Vec<u8>>,
     store: Store<Host>,
     memory: Option<Memory>,
     setup: TypedFunc<(), ()>,
@@ -212,18 +220,6 @@ impl FastBoard {
         let engine = Engine::new(&config);
         let module =
             Module::new(&engine, wasm).map_err(|e| format!("invalid sketch module: {e}"))?;
-        let mut store = Store::new(
-            &engine,
-            Host {
-                time: 0,
-                ps_per_fuel: profile.ps_per_fuel,
-                slice: SLICE,
-                irq_on: true,
-                handlers: BTreeMap::new(),
-                timers: BTreeMap::new(),
-                wake: false,
-            },
-        );
         let mut linker = <Linker<Host>>::new(&engine);
         let io = |r: Request| trap::<()>(Trap::Io(r));
         let ioi = |r: Request| trap::<i32>(Trap::Io(r));
@@ -335,6 +331,28 @@ impl FastBoard {
                 caller.data_mut().wake = true;
             })
             .map_err(e)?
+            .func_wrap("hal", "sleep", move |_: Caller<Host>, on: i32| {
+                io(Request::Sleep { on: on != 0 })
+            })
+            .map_err(e)?
+            .func_wrap("hal", "deep_sleep", move |_: Caller<Host>, us: i64| {
+                io(Request::DeepSleep {
+                    us: us.max(0) as u64,
+                })
+            })
+            .map_err(e)?
+            // Sleep until the next interrupt or `us` (< 0: no timeout), as AVR power-down and
+            // ESP32 light sleep do: a delay that the next handler ends.
+            .func_wrap("hal", "wait_irq", |mut caller: Caller<Host>, us: i64| {
+                caller.data_mut().irq_sleep = true;
+                let d = if us < 0 {
+                    SimTime::MAX / 4
+                } else {
+                    us as u64 * PS_PER_US
+                };
+                trap::<()>(Trap::Delay(d))
+            })
+            .map_err(e)?
             .func_wrap(
                 "hal",
                 "task_create",
@@ -401,7 +419,7 @@ impl FastBoard {
                 |caller: Caller<Host>| -> Result<i64, Error> {
                     let h = caller.data();
                     let used = h.slice - caller.get_fuel()?;
-                    Ok(((h.time + used * h.ps_per_fuel) / PS_PER_US) as i64)
+                    Ok(((h.time + used * h.ps_per_fuel - h.boot) / PS_PER_US) as i64)
                 },
             )
             .map_err(e)?
@@ -499,11 +517,50 @@ impl FastBoard {
                 },
             )
             .map_err(e)?;
+        let script = script.map(<[u8]>::to_vec);
+        Self::boot(linker, module, script, profile.ps_per_fuel, 0)
+    }
+
+    /// Starts the firmware afresh at virtual time `at`, as a reset does (ESP32 deep-sleep
+    /// wake): new memory, setup() again, from the module already compiled.
+    pub fn reboot(&mut self, at: SimTime) -> Result<(), String> {
+        let ps = self.store.data().ps_per_fuel;
+        *self = Self::boot(
+            self.linker.clone(),
+            self.module.clone(),
+            self.script.take(),
+            ps,
+            at,
+        )?;
+        Ok(())
+    }
+
+    fn boot(
+        linker: Linker<Host>,
+        module: Module,
+        script: Option<Vec<u8>>,
+        ps_per_fuel: SimTime,
+        time: SimTime,
+    ) -> Result<Self, String> {
+        let mut store = Store::new(
+            module.engine(),
+            Host {
+                time,
+                boot: time,
+                ps_per_fuel,
+                slice: SLICE,
+                irq_on: true,
+                handlers: BTreeMap::new(),
+                timers: BTreeMap::new(),
+                wake: false,
+                irq_sleep: false,
+            },
+        );
         store.set_fuel(u64::MAX / 2).map_err(e)?;
         let instance = linker
             .instantiate_and_start(&mut store, &module)
             .map_err(|e| format!("link failed: {e}"))?;
-        if let Some(src) = script {
+        if let Some(src) = script.as_deref() {
             let mem = instance
                 .get_memory(&store, "memory")
                 .ok_or("firmware exports no memory")?;
@@ -544,6 +601,9 @@ impl FastBoard {
         let task_entry = instance.get_typed_func(&store, "lt_task").ok();
         let stack_pointer = instance.get_global(&store, "__stack_pointer");
         Ok(Self {
+            linker,
+            module,
+            script,
             memory,
             store,
             setup,
@@ -807,6 +867,10 @@ impl FastBoard {
         let end = frame.delay_end.take();
         let ret = frame.ret.take();
         let pending = std::mem::replace(&mut frame.pending, Pending::Start);
+        if !in_handler {
+            // A timed sleep that ran out: no later handler should end some other delay.
+            self.store.data_mut().irq_sleep = false;
+        }
         // Still waiting when picked: its timeout ended the wait.
         let timed_out = !in_handler && self.task().waiting.take().is_some();
         let ret = ret.or(timed_out.then_some(0));
@@ -849,7 +913,8 @@ impl FastBoard {
             Ok(TypedResumableCall::Finished(())) if in_handler => {
                 self.handler = None;
                 // Back to the task: still blocked (unless the handler woke it), or ready.
-                if std::mem::take(&mut self.store.data_mut().wake) {
+                let h = self.store.data_mut();
+                if std::mem::take(&mut h.wake) | std::mem::take(&mut h.irq_sleep) {
                     let t = self.task();
                     if t.waiting.is_none() {
                         t.frame.delay_end = None;

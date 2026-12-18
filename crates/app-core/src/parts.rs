@@ -1,6 +1,6 @@
 //! Part kinds resolved through the data-driven part library (`packs/core`).
 
-pub use part_library::{Board as BoardModel, PartDef};
+pub use part_library::{Board as BoardModel, PartDef, Power};
 
 /// Part definition for a project `kind` (part id or legacy alias such as `led`).
 pub fn def(kind: &str) -> Option<&'static PartDef> {
