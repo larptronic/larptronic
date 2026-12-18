@@ -353,11 +353,18 @@ enum Mounted {
         reflect: bool,
     },
     /// A reflective sensor (a part with `reflectance`, e.g. TCRT5000) on a body, looking along
-    /// the body's x: `reflectance` of the first other body within `REFLECT_M`, 0 (no light
-    /// back) when there is none.
-    /// shortcut: one ray, a sharp edge; blur over the spot size if analog line tracking matters.
+    /// the body's x: the mean `reflectance` over its spot (`SPOT_M`) of the first other body
+    /// within `REFLECT_M`, 0 (no light back) where there is none.
+    /// shortcut: a fixed 6 mm square spot, equally weighted, whatever the height; widen and
+    /// weight it with distance if sensor height matters.
     Reflector { part: usize, body: usize },
 }
+
+/// Half the width of a reflective sensor's spot (m): a TCRT5000 a few mm off a surface sees
+/// ~6 mm across.
+const SPOT_M: f32 = 0.003;
+/// Rays across the spot, each way: 0.6 mm apart.
+const SPOT_N: usize = 11;
 
 /// How far a reflective sensor sees (m): a TCRT5000 reads up to ~15 mm.
 const REFLECT_M: f32 = 0.02;
@@ -1337,7 +1344,7 @@ impl Simulator {
                     body,
                     reflect,
                 } => {
-                    let hit = m.world.range(*body, 4.5);
+                    let hit = m.world.range(*body, [0.0; 3], 4.5);
                     let cm = hit.map_or(500.0, |(_, r)| f64::from(r) * 100.0);
                     ov.insert((*part, "distance_cm".into()), cm);
                     if *reflect {
@@ -1346,8 +1353,17 @@ impl Simulator {
                     }
                 }
                 Mounted::Reflector { part, body } => {
-                    let r =
-                        (m.world.range(*body, REFLECT_M)).map_or(0.0, |(b, _)| m.reflectance[b]);
+                    // The mean over a SPOT_N × SPOT_N grid of rays across the spot, so AO grades
+                    // over an edge instead of jumping.
+                    let at = |k: usize| SPOT_M * (2.0 * k as f32 / (SPOT_N - 1) as f32 - 1.0);
+                    let mut sum = 0.0;
+                    for i in 0..SPOT_N {
+                        for k in 0..SPOT_N {
+                            sum += (m.world.range(*body, [0.0, at(i), at(k)], REFLECT_M))
+                                .map_or(0.0, |(b, _)| m.reflectance[b]);
+                        }
+                    }
+                    let r = sum / (SPOT_N * SPOT_N) as f32;
                     ov.insert((*part, "reflectance".into()), f64::from(r));
                 }
                 Mounted::Imu { part, body } => {

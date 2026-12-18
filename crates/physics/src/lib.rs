@@ -620,10 +620,14 @@ impl World {
     /// The first other body along body `b`'s own x axis from its centre, if one is within
     /// `max`, and its distance (m): what a sensor on `b` sees, after the last step.
     /// shortcut: one thin ray, no beam cone or surface angle; cast a fan if wide targets matter.
-    pub fn range(&self, b: usize, max: f32) -> Option<(usize, f32)> {
+    /// `from` shifts the ray's start off the centre, in the body's own frame (m).
+    pub fn range(&self, b: usize, from: [f32; 3], max: f32) -> Option<(usize, f32)> {
         let h = self.bodies[b];
         let p = self.w.bodies[h].position();
-        let ray = Ray::new(p.translation, p.rotation * Vector::X);
+        let ray = Ray::new(
+            p.translation + p.rotation * Vector::from(from),
+            p.rotation * Vector::X,
+        );
         let filter = QueryFilter::default().exclude_rigid_body(h);
         let (c, t) = self.w.cast_ray(&ray, max, true, filter)?;
         let hit = self.w.colliders[c].parent().expect("parent");
@@ -941,11 +945,15 @@ mod tests {
               {"id":"turned","shape":{"box":[0.004,0.02,0.04]},"pos":[0,0.5,0],"rot_deg":[0,90,0],"fixed":true}]}"#,
         );
         w.step();
-        let (hit, r) = w.range(0, 4.0).unwrap();
+        let (hit, r) = w.range(0, [0.0; 3], 4.0).unwrap();
         assert!(hit == 1 && (r - 0.49).abs() < 1e-4, "{hit} {r}");
-        let (hit, r) = w.range(3, 4.0).unwrap();
+        let (hit, r) = w.range(3, [0.0; 3], 4.0).unwrap();
         assert!(hit == 2 && (r - 0.29).abs() < 1e-4, "{hit} {r}");
-        assert_eq!(w.range(0, 0.3), None, "out of range");
+        assert_eq!(w.range(0, [0.0; 3], 0.3), None, "out of range");
+        // A start shifted along the turned sensor's own z (world +x) still meets the 2 cm post
+        // 5 mm off its centre, and misses it 2 cm off.
+        assert_eq!(w.range(3, [0.0, 0.0, 0.005], 4.0).map(|h| h.0), Some(2));
+        assert_eq!(w.range(3, [0.0, 0.0, 0.02], 4.0), None);
     }
 
     #[test]
