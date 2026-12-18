@@ -176,6 +176,16 @@ fn eval_expr(
 
 /// Parses `expr := term (('+'|'-') term)*`, `term := unary (('*'|'/') unary)*`,
 /// `unary := '-' unary | atom`, `atom := number unit? | name | '(' expr ')'`.
+/// Evaluates an expression against already evaluated parameters.
+pub fn eval_with(src: &str, values: &BTreeMap<String, Value>) -> Result<Value, ParamError> {
+    eval_expr(&parse(src)?, &|n| {
+        values
+            .get(n)
+            .copied()
+            .ok_or_else(|| ParamError::UnknownName(n.to_string()))
+    })
+}
+
 pub fn parse_value(src: &str) -> Result<Value, ParamError> {
     eval_expr(&parse(src)?, &|n| {
         Err(ParamError::UnknownName(n.to_string()))
