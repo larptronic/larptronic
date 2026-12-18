@@ -1865,3 +1865,65 @@ fn freertos_tasks_run_on_both_cores() {
         "b core 1 at 100\r\na core 0 at 100\r\nc core 1 at 200\r\nloop core 1 at 200\r\n"
     );
 }
+
+/// A sketch that needs a library the clean-room AVR core lacks is rebuilt with arduino-cli
+/// (`LT_ARDUINO_CLI`): here a stand-in that checks the call and returns `uno-accurate`'s HEX.
+#[cfg(unix)]
+#[test]
+fn accurate_builds_fall_back_to_arduino_cli() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = variant("uno-accurate", "arduino-cli", |d| {
+        let fw = d.join("firmware/uno");
+        std::fs::remove_file(fw.join("firmware.hex")).unwrap();
+        std::fs::write(
+            fw.join("sketch.ino"),
+            "#include <SomeVendorLibrary.h>\nvoid setup() {}\nvoid loop() {}\n",
+        )
+        .unwrap();
+        edit_file(
+            &d.join("project.json"),
+            r#""kind": "uno","#,
+            r#""kind": "uno", "params": { "accurate": 1 },"#,
+        );
+    });
+    let hex = examples().join("uno-accurate/firmware/uno/firmware.hex");
+    let cli = dir.join("fake-arduino-cli");
+    std::fs::write(
+        &cli,
+        format!(
+            "#!/bin/sh\n\
+             [ \"$1 $2 $3 $4\" = \"compile --fqbn arduino:avr:uno --output-dir\" ] || exit 2\n\
+             grep -q SomeVendorLibrary \"$6/sketch.ino\" || exit 3\n\
+             mkdir -p \"$5\" && cp {} \"$5/sketch.ino.hex\"\n",
+            hex.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_lt"))
+        .args(["run", dir.to_str().unwrap(), "--for", "300ms", "--json"])
+        .env("LT_ARDUINO_CLI", &cli)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let r: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(
+        (r["serial"]["uno"].as_str().unwrap()).starts_with("accurate mode, ATmega328P"),
+        "{r}"
+    );
+    // Without arduino-cli the clean-room error says how to get the library.
+    let out = Command::new(env!("CARGO_BIN_EXE_lt"))
+        .args(["run", dir.to_str().unwrap(), "--for", "300ms"])
+        .env("LT_ARDUINO_CLI", dir.join("missing"))
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success() && err.contains("SomeVendorLibrary.h"),
+        "{err}"
+    );
+}
