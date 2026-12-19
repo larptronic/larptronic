@@ -1,0 +1,27 @@
+{
+  "name": "Lab Notebook",
+  "mode": "light",
+  "colors": {
+    "bg": "#f3ecd8",
+    "panel": "#f6f0df",
+    "panelAlt": "#ebe3cc",
+    "surface": "#fbf7ea",
+    "border": "#191923",
+    "text": "#191923",
+    "muted": "#615e52",
+    "accent": "#ac1060",
+    "accentAlt": "#24479e",
+    "ok": "#2e7d4f",
+    "warn": "#a66b00",
+    "danger": "#b3261e",
+    "canvas": "#f5efdd",
+    "grid": "#cbc0a2",
+    "codeBg": "#ede5cf",
+    "codeText": "#191923"
+  },
+  "fonts": {
+    "ui": "\"Avenir Next\", \"Segoe UI\", sans-serif",
+    "display": "\"Bahnschrift\", \"Avenir Next\", sans-serif",
+    "mono": "\"JetBrains Mono\", Consolas, monospace"
+  }
+}

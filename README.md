@@ -1,4 +1,4 @@
-# Workbench
+# larptronic
 
 Client-side electronics + mechanics simulation workbench (desktop via Tauri, web via GitHub Pages).
 Architecture and roadmap: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

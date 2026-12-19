@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Analysis } from './Analysis';
 import { capabilities, createBackend, type SimBackend } from './backend/api';
 import type { Command, Firmware, Mech, Project, RunReport } from './backend/types';
@@ -10,6 +10,21 @@ import type { PartDef } from './library';
 import { BenchView } from './render/BenchView';
 import { CircuitView } from './render/CircuitView';
 import { folder, fromFiles, isHex, opfs, toFiles, unzip, zip, type Files } from './storage';
+import {
+  ACCENT_PRESETS,
+  THEMES,
+  applyTheme,
+  loadCustomTheme,
+  loadThemePref,
+  parseTheme,
+  resolveTheme,
+  saveCustomTheme,
+  saveThemePref,
+  systemDarkQuery,
+  type Theme,
+  type ThemeChoice,
+  type ThemePref,
+} from './theme';
 
 const BASE = import.meta.env.BASE_URL;
 /** Parameters the user changes while the simulation runs (injected, not saved). */
@@ -34,6 +49,23 @@ const TEMPLATE: Record<string, string> = {
   micropython: 'from machine import Pin\nimport time\n\nled = Pin(2, Pin.OUT)\nwhile True:\n    led.value(not led.value())\n    time.sleep_ms(500)\n',
 };
 const title = (s: string) => s[0].toUpperCase() + s.slice(1);
+const DRAG_TYPE = 'application/x-larptronic-kind';
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+const savedNumber = (key: string, fallback: number, lo: number, hi: number) => {
+  try {
+    const v = Number(localStorage.getItem(key));
+    return Number.isFinite(v) && v > 0 ? clamp(v, lo, hi) : fallback;
+  } catch {
+    return fallback;
+  }
+};
+const saveNumber = (key: string, value: number) => {
+  try {
+    localStorage.setItem(key, String(Math.round(value)));
+  } catch {
+    // storage unavailable: the size still applies for this session
+  }
+};
 
 async function fetchOk(url: string) {
   const r = await fetch(url);
@@ -102,6 +134,16 @@ export function App() {
   const [sketches, setSketches] = useState<Record<string, string>>({});
   const [codeBoard, setCodeBoard] = useState<string | null>(null);
   const [filter, setFilter] = useState('');
+  const [themePref, setThemePref] = useState<ThemePref>(loadThemePref);
+  const [customTheme, setCustomTheme] = useState<Theme | null>(loadCustomTheme);
+  const [systemDark, setSystemDark] = useState(() => systemDarkQuery().matches);
+  const [themeOpen, setThemeOpen] = useState(false);
+  const [themeError, setThemeError] = useState('');
+  const [leftWidth, setLeftWidth] = useState(() => savedNumber('larptronic.width.left', 220, 160, 460));
+  const [rightWidth, setRightWidth] = useState(() => savedNumber('larptronic.width.right', 340, 280, 680));
+  const [resizing, setResizing] = useState<'left' | 'right' | null>(null);
+  const [dragOver, setDragOver] = useState(false);
+  const theme = resolveTheme(themePref.choice, customTheme, systemDark);
   const [running, setRunning] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [selected, setSelected] = useState<string | null>(null);
@@ -123,6 +165,80 @@ export function App() {
   const [live, setLive] = useState<Record<string, number>>({});
   const runningRef = useRef(running);
   runningRef.current = running;
+  useLayoutEffect(() => {
+    applyTheme(theme, themePref.accent);
+  }, [theme, themePref.accent]);
+  useEffect(() => {
+    viewRef.current?.setTheme();
+    benchRef.current?.setTheme();
+  }, [theme, themePref.accent]);
+  useEffect(() => {
+    const mq = systemDarkQuery();
+    const onSystemChange = (e: MediaQueryListEvent) => setSystemDark(e.matches);
+    mq.addEventListener('change', onSystemChange);
+    return () => mq.removeEventListener('change', onSystemChange);
+  }, []);
+  useEffect(() => saveNumber('larptronic.width.left', leftWidth), [leftWidth]);
+  useEffect(() => saveNumber('larptronic.width.right', rightWidth), [rightWidth]);
+  useEffect(() => {
+    if (!themeOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setThemeOpen(false);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [themeOpen]);
+  const chooseTheme = (choice: ThemeChoice) => {
+    const next = { ...themePref, choice };
+    setThemePref(next);
+    saveThemePref(next);
+    setThemeError('');
+  };
+  const chooseAccent = (accent?: string) => {
+    const next = { ...themePref, accent };
+    setThemePref(next);
+    saveThemePref(next);
+  };
+  const uploadTheme = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const parsed = parseTheme(await file.text());
+      saveCustomTheme(parsed);
+      setCustomTheme(parsed);
+      const next = { ...themePref, choice: 'custom' };
+      setThemePref(next);
+      saveThemePref(next);
+      setThemeError('');
+    } catch (e) {
+      setThemeError(e instanceof Error ? e.message : String(e));
+    }
+  };
+  const startResize = (side: 'left' | 'right', e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const startX = e.clientX;
+    const start = side === 'left' ? leftWidth : rightWidth;
+    setResizing(side);
+    const move = (ev: PointerEvent) => {
+      const dx = ev.clientX - startX;
+      if (side === 'left') setLeftWidth(clamp(start + dx, 160, 460));
+      else setRightWidth(clamp(start - dx, 280, 680));
+    };
+    const up = () => {
+      setResizing(null);
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  };
+  const nudgePanel = (side: 'left' | 'right', e: React.KeyboardEvent) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    const dir = e.key === 'ArrowLeft' ? -1 : 1;
+    if (side === 'left') setLeftWidth((w) => clamp(w + dir * 16, 160, 460));
+    else setRightWidth((w) => clamp(w - dir * 16, 280, 680));
+  };
   const setLiveValue = (id: string, key: string, value: number) => {
     setLive((l) => ({ ...l, [`${id}.${key}`]: value }));
     backend?.inject(id, { action: 'set', key, value });
@@ -329,7 +445,8 @@ export function App() {
     setRunning(!running);
   };
 
-  const addPart = (kind: string) => {
+  /** Adds a part: at `pos` (project coordinates) when dropped, else near the view centre. */
+  const addPart = (kind: string, pos?: [number, number]) => {
     if (!project) return;
     const board = isBoard(kind);
     // Boards take their short name (uno, esp32, then uno_2…); other parts are numbered (led1…).
@@ -339,11 +456,32 @@ export function App() {
     let id = board ? prefix : `${prefix}1`;
     while (taken(id)) id = board ? `${prefix}_${++n}` : `${prefix}${++n}`;
     // In the middle of the view, nudged so repeated adds do not stack exactly.
-    const [cx, cy] = viewRef.current?.viewCenter() ?? [330, 140];
+    const [cx, cy] = pos ?? viewRef.current?.viewCenter() ?? [330, 140];
     const l = layoutOf(kind);
-    const k = project.parts.length % 5;
+    const k = pos ? 0 : project.parts.length % 5;
     const at = { x: Math.round(cx - (l?.w ?? 40) / 2 + k * 12), y: Math.round(cy - (l?.h ?? 40) / 2 + k * 12) };
     exec({ cmd: 'addPart', part: { id, kind, ...at } })?.then(() => setSelected(id));
+  };
+  const onPartDragStart = (e: React.DragEvent, kind: string) => {
+    e.dataTransfer.setData(DRAG_TYPE, kind);
+    e.dataTransfer.setData('text/plain', kind);
+    e.dataTransfer.effectAllowed = 'copy';
+  };
+  const onStageDragOver = (e: React.DragEvent) => {
+    if (!project || !Array.from(e.dataTransfer.types).includes(DRAG_TYPE)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    if (!dragOver) setDragOver(true);
+  };
+  const onStageDragLeave = (e: React.DragEvent) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOver(false);
+  };
+  const onStageDrop = (e: React.DragEvent) => {
+    const kind = e.dataTransfer.getData(DRAG_TYPE);
+    setDragOver(false);
+    if (!kind || !project) return;
+    e.preventDefault();
+    addPart(kind, viewRef.current?.screenToWorld(e.clientX, e.clientY));
   };
 
   const [building, setBuilding] = useState(false);
@@ -444,10 +582,22 @@ export function App() {
     ['Project components', project?.components ?? []],
   ];
 
+  const accentInput = /^#[0-9a-f]{6}$/i.test(themePref.accent ?? '')
+    ? themePref.accent!
+    : /^#[0-9a-f]{6}$/i.test(theme.colors.accent)
+      ? theme.colors.accent
+      : '#c0392b';
   return (
-    <div className="app" data-loaded={project ? 'true' : 'false'} data-source={loaded}>
+    <div className={`app${resizing ? ' resizing' : ''}`} data-loaded={project ? 'true' : 'false'} data-source={loaded}>
       <header>
-        <strong className="brand">Workbench</strong>
+        <div className="brand-wrap">
+          <svg className="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+            <rect x="1.5" y="1.5" width="29" height="29" rx="2" fill="var(--accent)" />
+            <path d="M10 8v16h11" fill="none" stroke="var(--on-accent)" strokeWidth="4" />
+            <circle cx="22" cy="10" r="3" fill="var(--on-accent)" />
+          </svg>
+          <strong className="brand">larptronic</strong>
+        </div>
         <div className="group">
           <select value={source} onChange={(e) => (setFolderPath(null), setSource(e.target.value))} aria-label="Project">
             {source.startsWith('folder:') && <option value={source}>{source.split(/[/\\]/).at(-1)}</option>}
@@ -472,9 +622,19 @@ export function App() {
             <input type="file" accept=".ltp,.zip" hidden onChange={(e) => (importLtp(e.target.files?.[0]), (e.target.value = ''))} />
           </label>
         </div>
-        <div className="group">
-          <button onClick={toggleRun} aria-label={running ? 'Pause' : 'Run'} className={running ? 'running' : 'primary'}>{running ? '⏸ Pause' : '▶ Run'}</button>
-          <button onClick={() => (backend?.reset(), setLive({}))} title="Restart the simulation from t = 0">⟲ Reset</button>
+        <div className="group transport">
+          <button onClick={toggleRun} aria-label={running ? 'Pause' : 'Run'} className={running ? 'running' : 'primary'}>
+            {running ? (
+              <svg className="btn-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2" width="3.4" height="12" fill="currentColor" /><rect x="9.6" y="2" width="3.4" height="12" fill="currentColor" /></svg>
+            ) : (
+              <svg className="btn-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9-5.5z" fill="currentColor" /></svg>
+            )}
+            {running ? 'Pause' : 'Run'}
+          </button>
+          <button onClick={() => (backend?.reset(), setLive({}))} title="Restart the simulation from t = 0">
+            <svg className="btn-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            Reset
+          </button>
           <label title="Simulation speed relative to real time">
             Speed
             <select value={speed} onChange={(e) => (setSpeed(+e.target.value), backend?.setSpeed(+e.target.value))}>
@@ -485,14 +645,83 @@ export function App() {
           </label>
         </div>
         <div className="group">
-          <button onClick={() => backend && apply(backend.undo())} title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
-          <button onClick={() => backend && apply(backend.redo())} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
+          <button onClick={() => backend && apply(backend.undo())} title="Undo (Ctrl+Z)" aria-label="Undo">
+            <svg className="btn-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3 2.5 6.5 6 10M3 6.5h5.5a4 4 0 0 1 4 4V13" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          </button>
+          <button onClick={() => backend && apply(backend.redo())} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">
+            <svg className="btn-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3l3.5 3.5L10 10M13 6.5H7.5a4 4 0 0 0-4 4V13" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          </button>
+        </div>
+        <div className="theme-wrap">
+          <button className="theme-toggle" aria-haspopup="dialog" aria-expanded={themeOpen} onClick={() => setThemeOpen((o) => !o)} title="Theme, fonts and accent">
+            <svg className="btn-icon" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M8 1.5a6.5 6.5 0 1 0 0 13c.9 0 1.4-.6 1.4-1.3 0-.4-.2-.8-.4-1.1-.2-.3-.4-.6-.4-1 0-.7.6-1.3 1.4-1.3h1.3A2.2 2.2 0 0 0 13.5 7.6C13.5 4.2 11 1.5 8 1.5Z" fill="none" stroke="currentColor" strokeWidth="1.4" />
+              <circle cx="4.8" cy="7" r="1" fill="currentColor" />
+              <circle cx="6.8" cy="4.5" r="1" fill="currentColor" />
+              <circle cx="9.8" cy="4.5" r="1" fill="currentColor" />
+            </svg>
+            Theme
+          </button>
+          {themeOpen && (
+            <>
+              <div className="popover-backdrop" onClick={() => setThemeOpen(false)} />
+              <div className="theme-popover" role="dialog" aria-label="Theme">
+                <div className="popover-head">
+                  <h3>Theme</h3>
+                  <button className="close-btn" onClick={() => setThemeOpen(false)} aria-label="Close theme panel">✕</button>
+                </div>
+                <div className="theme-list" role="group" aria-label="Themes">
+                  <button className={themePref.choice === 'auto' ? 'theme-item on' : 'theme-item'} aria-pressed={themePref.choice === 'auto'} onClick={() => chooseTheme('auto')}>
+                    <span className="theme-swatch auto" aria-hidden="true">◐</span>
+                    <span className="theme-name">Auto (system)</span>
+                    <span className="theme-meta">{theme.mode} · {theme.name}</span>
+                  </button>
+                  {customTheme && (
+                    <button className={themePref.choice === 'custom' ? 'theme-item on' : 'theme-item'} aria-pressed={themePref.choice === 'custom'} onClick={() => chooseTheme('custom')}>
+                      <span className="theme-swatch" aria-hidden="true" style={{ background: `linear-gradient(90deg, ${customTheme.colors.bg} 0 36%, ${customTheme.colors.panel} 36% 54%, ${customTheme.colors.accent} 54% 78%, ${customTheme.colors.accentAlt} 78%)` }} />
+                      <span className="theme-name">{customTheme.name}</span>
+                      <span className="theme-meta">custom · {customTheme.mode}</span>
+                    </button>
+                  )}
+                  {THEMES.map((t) => (
+                    <button key={t.id} className={themePref.choice === t.id ? 'theme-item on' : 'theme-item'} aria-pressed={themePref.choice === t.id} onClick={() => chooseTheme(t.id)}>
+                      <span className="theme-swatch" aria-hidden="true" style={{ background: `linear-gradient(90deg, ${t.colors.bg} 0 32%, ${t.colors.panel} 32% 50%, ${t.colors.accent} 50% 70%, ${t.colors.accentAlt} 70% 84%, ${t.colors.text} 84%)` }} />
+                      <span className="theme-name">{t.name}</span>
+                      <span className="theme-meta">{t.mode}</span>
+                    </button>
+                  ))}
+                </div>
+                <div className="theme-accents">
+                  <h4>Accent</h4>
+                  <div className="accent-row" role="group" aria-label="Accent color">
+                    <button className={!themePref.accent ? 'accent-swatch on' : 'accent-swatch'} style={{ background: theme.colors.accent }} title={`Theme accent (${theme.colors.accent})`} aria-label="Use theme accent" aria-pressed={!themePref.accent} onClick={() => chooseAccent(undefined)} />
+                    {ACCENT_PRESETS.map((a) => (
+                      <button key={a.value} className={themePref.accent === a.value ? 'accent-swatch on' : 'accent-swatch'} style={{ background: a.value }} title={a.name} aria-label={`Accent ${a.name}`} aria-pressed={themePref.accent === a.value} onClick={() => chooseAccent(a.value)} />
+                    ))}
+                    <label className="accent-custom" title="Custom accent color">
+                      <input type="color" aria-label="Custom accent color" value={accentInput} onChange={(e) => chooseAccent(e.target.value)} />
+                      <span>+</span>
+                    </label>
+                  </div>
+                </div>
+                <div className="theme-upload">
+                  <label className="button file-button">
+                    Load theme JSON…
+                    <input type="file" className="file-overlay" accept=".json,application/json" onChange={(e) => (uploadTheme(e.target.files?.[0]), (e.target.value = ''))} />
+                  </label>
+                  <a className="theme-example" href={`${BASE}theme.example.json`} download>Example JSON</a>
+                </div>
+                {themeError && <p className="theme-error" role="alert">{themeError}</p>}
+                <p className="muted theme-note">JSON with <code>name</code>, <code>mode</code>, <code>colors</code> and <code>fonts</code>.</p>
+              </div>
+            </>
+          )}
         </div>
       </header>
-      <main>
+      <main style={{ gridTemplateColumns: `${leftWidth}px 7px minmax(0, 1fr) 7px ${rightWidth}px` }}>
         <nav className="palette" aria-label="Parts">
           <input type="search" placeholder="Search parts…" aria-label="Search parts" value={filter} onChange={(e) => setFilter(e.target.value)} />
-          <p className="muted">Click a part to add it to the circuit.</p>
+          <p className="muted palette-hint">Drag a part onto the bench, or click to add it.</p>
           {groups.map(([label, defs]) => {
             const shown = defs.filter(matches);
             return (
@@ -500,7 +729,15 @@ export function App() {
                 <details key={label} open>
                   <summary>{label}</summary>
                   {shown.map((d) => (
-                    <button key={d.id} className="part" title={d.name || d.id} disabled={!project} onClick={() => addPart(d.id)}>
+                    <button
+                      key={d.id}
+                      className="part"
+                      title={d.name || d.id}
+                      disabled={!project}
+                      draggable={!!project}
+                      onDragStart={(e) => onPartDragStart(e, d.id)}
+                      onClick={() => addPart(d.id)}
+                    >
                       {d.name || d.id.slice(5)}
                     </button>
                   ))}
@@ -510,9 +747,28 @@ export function App() {
           })}
           <button className="part new" onClick={() => editComponent(NEW_COMPONENT)}>+ New component…</button>
         </nav>
-        <div className="stage">
+        <div
+          className="resizer"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize parts panel"
+          aria-valuemin={160}
+          aria-valuemax={460}
+          aria-valuenow={Math.round(leftWidth)}
+          tabIndex={0}
+          title="Drag to resize (or use ← →)"
+          onPointerDown={(e) => startResize('left', e)}
+          onKeyDown={(e) => nudgePanel('left', e)}
+        />
+        <div
+          className={`stage${dragOver ? ' drop-active' : ''}`}
+          onDragOver={onStageDragOver}
+          onDragLeave={onStageDragLeave}
+          onDrop={onStageDrop}
+        >
           <canvas ref={canvasRef} className="viewport" data-testid="circuit" />
           {bench && <canvas ref={benchCanvas} className="viewport bench" data-testid="bench" />}
+          {dragOver && <div className="drop-hint" aria-hidden="true">Drop to add</div>}
           {project && (
             <div className="views" role="group" aria-label="View">
               {mech && <button className={view === 'circuit' ? 'on' : ''} onClick={() => setView('circuit')}>Circuit</button>}
@@ -530,6 +786,19 @@ export function App() {
             </div>
           )}
         </div>
+        <div
+          className="resizer"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize inspector panel"
+          aria-valuemin={280}
+          aria-valuemax={680}
+          aria-valuenow={Math.round(rightWidth)}
+          tabIndex={0}
+          title="Drag to resize (or use ← →)"
+          onPointerDown={(e) => startResize('right', e)}
+          onKeyDown={(e) => nudgePanel('right', e)}
+        />
         <aside>
           {error && <div className="error" role="alert" onClick={() => setError('')}>{error}</div>}
           {notice && <div className="notice" role="status" onClick={() => setNotice('')}>{notice}</div>}
@@ -738,7 +1007,7 @@ export function App() {
         </aside>
       </main>
       <footer>
-        <span className={running ? 'state running' : 'state'}>{running ? '● running' : '❚❚ paused'}</span>
+        <span className={running ? 'state running' : 'state'}>{running ? 'running' : 'paused'}</span>
         <input
           type="range"
           aria-label="Timeline"

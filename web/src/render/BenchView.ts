@@ -16,6 +16,7 @@ export class BenchView {
   private frame = 0;
   private selected: string | null = null;
   private down: [number, number] | null = null;
+  private grid: THREE.GridHelper | null = null;
 
   /** `pick` gets the id of a body clicked (not dragged to orbit), or null for empty space. */
   constructor(
@@ -24,13 +25,11 @@ export class BenchView {
   ) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     this.renderer.setPixelRatio(window.devicePixelRatio);
-    this.scene.background = new THREE.Color(0x14171c);
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x30343a, 1.6));
     const sun = new THREE.DirectionalLight(0xffffff, 1.4);
     sun.position.set(0.4, 0.8, 0.5);
     this.scene.add(sun);
-    const grid = new THREE.GridHelper(0.6, 60, 0x4a5260, 0x262b33); // 1 cm squares
-    this.scene.add(grid);
+    this.setTheme();
     this.camera.position.set(0.22, 0.2, 0.38);
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.target.set(0.06, 0.07, 0);
@@ -49,6 +48,21 @@ export class BenchView {
       const hit = ray.intersectObjects([...this.bodies.values()])[0]?.object;
       pick([...this.bodies].find(([, m]) => m === hit)?.[0] ?? null);
     });
+  }
+
+  /** Follows the active CSS theme for background and grid colors. */
+  setTheme() {
+    const css = getComputedStyle(document.documentElement);
+    const v = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
+    this.scene.background = new THREE.Color(v('--canvas', '#14171c'));
+    if (this.grid) {
+      this.scene.remove(this.grid);
+      this.grid.geometry.dispose();
+      (Array.isArray(this.grid.material) ? this.grid.material : [this.grid.material]).forEach((m) => m.dispose());
+    }
+    this.grid = new THREE.GridHelper(0.6, 60, v('--muted', '#4a5260'), v('--grid-dot', '#262b33')); // 1 cm squares
+    this.scene.add(this.grid);
+    this.invalidate();
   }
 
   /** Highlights body `id` (none for null). */
@@ -125,6 +139,7 @@ export class BenchView {
     this.ro.disconnect();
     this.controls.dispose();
     this.setMech(undefined);
+    this.grid?.geometry.dispose();
     this.renderer.dispose();
   }
 }
