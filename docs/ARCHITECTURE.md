@@ -1169,7 +1169,7 @@ Deviations: the IR is serde data (JSON in tests), not postcard bytes yet; sketch
 - Colour comes from the net unless the user picks one: grey for ground, red for supply, and the theme's other colours for signal nets. Hovering a wire or pin haloes its whole net and dims the others.
 - A wire's first leg leaves its pin the way the pin faces (vertically from top and bottom headers), so wires from one header fan out instead of overlapping.
 - Clicking a wire selects it, outside part bodies: inside a part the part wins, so buttons stay pressable. Del deletes it.
-- The selected wire shows handles. Drag an end onto another pin to reconnect it. Drag a leg's midpoint to add a bend (snapped to a 5-unit grid). Drag a bend to move it; double-click it to remove it.
+- The selected wire shows handles. Drag an end onto another pin to reconnect it. Drag a leg's midpoint, or press anywhere on any wire and drag, to add a bend there (snapped to a 5-unit grid); double-clicking a wire adds one where it was clicked. The new bend goes into the leg nearest the click, so the route keeps its order. Drag a bend to move it; double-click it to remove it.
 - The inspector shows the wire's net and pins, colour swatches plus a custom colour, and "Straighten".
 - Every edit is one undoable `updateWire` command. `Wire` gains optional `points` (bend points) and `color`; neither is written when empty, so older projects save unchanged.
 

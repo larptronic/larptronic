@@ -608,6 +608,18 @@ test('wires are selected, recoloured, rerouted, reconnected and deleted on the c
   await page.keyboard.press('Control+z');
   await expect(panel.getByRole('button', { name: /Straighten/ })).toHaveCount(0);
   await expect(panel).toContainText('r1.2 → led1.K');
+  // Bends go anywhere: drag from any point on the wire pulls one out there…
+  await page.mouse.move(...(await toScreen(page, 470, 142)));
+  await page.mouse.down();
+  await page.mouse.move(...(await toScreen(page, 470, 136)));
+  await page.mouse.move(...(await toScreen(page, 470, 130)));
+  await page.mouse.up();
+  await expect(panel.getByRole('button', { name: 'Straighten (1 bend)' })).toBeVisible();
+  // …and a double-click on another leg (now along y=130) adds one right where it was clicked.
+  await page.mouse.dblclick(...(await toScreen(page, 478, 130)));
+  await expect(panel.getByRole('button', { name: 'Straighten (2 bends)' })).toBeVisible();
+  await panel.getByRole('button', { name: 'Straighten (2 bends)' }).click();
+  await expect(panel.getByRole('button', { name: /Straighten/ })).toHaveCount(0);
   await page.keyboard.press('Delete');
   await expect(panel).toHaveCount(0);
   await page.mouse.click(...(await toScreen(page, 478, 142)));
