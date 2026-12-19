@@ -475,6 +475,43 @@ test('3D bench: a PD loop on two TCRT5000 AO outputs holds the car on the tape',
   await expect(page.getByTestId('serial')).toContainText('err 98');
 });
 
+test('drag a part to the bench, resize panels, switch and upload themes, follow system dark mode', async ({ page }) => {
+  await open(page, 'button');
+  await expect(page).toHaveTitle('larptronic');
+  await expect(page.locator('meta[name=color-scheme]')).toHaveAttribute('content', 'dark light');
+  await expect(page.locator('meta[name=darkreader-lock]')).toHaveCount(1);
+
+  // Drag a part from the palette onto the bench: dropped at the pointer and selected.
+  await page.getByLabel('Search parts').fill('Resistor, axial, 1/4');
+  const part = page.getByRole('navigation', { name: 'Parts' }).getByRole('button', { name: 'Resistor, axial, 1/4 W' });
+  await part.dragTo(page.getByTestId('circuit'), { targetPosition: { x: 500, y: 360 } });
+  await expect(page.getByRole('heading', { name: /^resistor1/ })).toBeVisible();
+
+  // The panel separators resize with the keyboard and keep the grid in sync.
+  const sep = page.getByRole('separator', { name: 'Resize parts panel' });
+  const before = Number(await sep.getAttribute('aria-valuenow'));
+  await sep.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(sep).toHaveAttribute('aria-valuenow', String(before + 16));
+
+  // Built-in theme, accent override, uploaded theme and system auto dark mode.
+  await page.getByRole('button', { name: 'Theme' }).click();
+  await page.getByRole('button', { name: /^Dracula/ }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dracula');
+  await page.getByRole('button', { name: 'Accent Teal' }).click();
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim())).toBe('#14a3a3');
+  const upload = page.locator('.theme-popover input[type=file]');
+  await upload.setInputFiles({ name: 'custom.json', mimeType: 'application/json', buffer: Buffer.from('{"name":"Test","mode":"light","colors":{"accent":"#123456"},"fonts":{"ui":"Georgia, serif"}}') });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'custom');
+  await upload.setInputFiles({ name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from('{"name":"Bad","colors":{"bg":"red; background:url(x)"}}') });
+  await expect(page.locator('.theme-error')).toContainText('colors.bg');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.getByRole('button', { name: /Auto \(system\)/ }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'default-dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'default');
+});
+
 test('a HEX file is flashed to a real Uno over Web Serial (STK500)', async ({ page }) => {
   // A stand-in serial port with an STK500v1 bootloader behind it.
   await page.addInitScript(() => {

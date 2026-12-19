@@ -5,6 +5,12 @@ import { partDef } from './library';
 
 export type Live = Display | Actuator;
 
+/** Ink for labels drawn directly on the bench background; kept in sync with the active theme. */
+let canvasInk = '#ccc';
+export const setCanvasInk = (color: string) => {
+  canvasInk = color;
+};
+
 export interface PartLayout {
   w: number;
   h: number;
@@ -196,7 +202,7 @@ export const LAYOUTS: Record<string, PartLayout> = {
       ctx.fillStyle = partDef(part.kind)?.visual.color ?? '#ff3b30';
       ctx.fill();
       ctx.globalAlpha = 1;
-      ctx.fillStyle = '#ccc';
+      ctx.fillStyle = canvasInk;
       ctx.font = '7px sans-serif';
       ctx.fillText('+', 3, 46);
       ctx.fillText(part.id, 0, 7);
@@ -214,7 +220,7 @@ export const LAYOUTS: Record<string, PartLayout> = {
       ctx.beginPath();
       ctx.arc(22, 22, 10, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#ccc';
+      ctx.fillStyle = canvasInk;
       ctx.font = '7px sans-serif';
       ctx.fillText(part.id, 6, 5);
       pinDots(ctx, this.pins);
@@ -239,7 +245,7 @@ export const LAYOUTS: Record<string, PartLayout> = {
       ctx.moveTo(26, 23);
       ctx.lineTo(26 + Math.cos(a) * 11, 23 + Math.sin(a) * 11);
       ctx.stroke();
-      ctx.fillStyle = '#ccc';
+      ctx.fillStyle = canvasInk;
       ctx.font = '7px sans-serif';
       ctx.fillText(part.id, 4, 52 - 2);
       pinDots(ctx, this.pins);
@@ -247,11 +253,16 @@ export const LAYOUTS: Record<string, PartLayout> = {
   },
 };
 
-function label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, align: CanvasTextAlign = 'left') {
-  ctx.fillStyle = '#ccc';
+function label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, align: CanvasTextAlign = 'left', color = '#ccc') {
+  ctx.fillStyle = color;
   ctx.font = '7px sans-serif';
   ctx.textAlign = align;
   ctx.fillText(text, x, y);
+}
+
+/** Label on the bench background (themed ink). */
+function tag(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, align: CanvasTextAlign = 'left') {
+  label(ctx, text, x, y, align, canvasInk);
 }
 
 function leads(ctx: CanvasRenderingContext2D, segs: [number, number, number, number][]) {
@@ -278,7 +289,7 @@ function axial(ids: [string, string], body: string, deco: (ctx: CanvasRenderingC
       ctx.fillStyle = body;
       ctx.fillRect(22, 7, 36, 14);
       deco(ctx, part);
-      label(ctx, part.id, 2, 6);
+      tag(ctx, part.id, 2, 6);
       pinDots(ctx, this.pins);
     },
   };
@@ -332,7 +343,7 @@ Object.assign(LAYOUTS, {
     ctx.beginPath();
     for (let x = 24; x <= 56; x += 4) ctx.lineTo(x, x % 8 ? 10 : 18);
     ctx.stroke();
-    label(ctx, `LDR ${p.params?.lux ?? partDef(p.kind)?.model.params.lux} lx`, 40, 27, 'center');
+    tag(ctx, `LDR ${p.params?.lux ?? partDef(p.kind)?.model.params.lux} lx`, 40, 27, 'center');
   }),
   ntc: axial(['1', '2'], '#1f4f9a', (ctx, p) => label(ctx, `NTC ${p.params?.temp_c ?? partDef(p.kind)?.model.params.temp_c} °C`, 40, 17, 'center')),
   'to92-ebc': package3(['E', 'B', 'C'], false),
@@ -349,7 +360,7 @@ Object.assign(LAYOUTS, {
       ctx.fillStyle = '#444';
       ctx.fillRect(4, 10, 44, 12);
       leads(ctx, [[14, 16, on ? 38 : 30, on ? 16 : 4]]);
-      label(ctx, part.id, 2, 6);
+      tag(ctx, part.id, 2, 6);
       pinDots(ctx, this.pins);
     },
   },
@@ -363,7 +374,7 @@ Object.assign(LAYOUTS, {
       ctx.fillRect(4, 8, 52, 12);
       ctx.fillStyle = '#ddd';
       ctx.fillRect(on ? 32 : 14, 4, 14, 8); // slider knob
-      label(ctx, part.id, 2, 6);
+      tag(ctx, part.id, 2, 6);
       ctx.font = '6px sans-serif';
       ctx.fillText('C', 33, 22);
       pinDots(ctx, this.pins);
@@ -379,9 +390,9 @@ Object.assign(LAYOUTS, {
       ctx.fillStyle = '#c9a227';
       ctx.fillRect(62, 11, 4, 8); // positive terminal
       label(ctx, `${part.params?.v ?? partDef(part.kind)?.model.params.v} V`, 36, 18, 'center');
-      label(ctx, '+', 60, 34);
-      label(ctx, '−', 10, 34);
-      label(ctx, part.id, 10, 4);
+      tag(ctx, '+', 60, 34);
+      tag(ctx, '−', 10, 34);
+      tag(ctx, part.id, 10, 4);
       pinDots(ctx, this.pins);
     },
   },
@@ -621,7 +632,7 @@ Object.assign(LAYOUTS, {
       ctx.arc(22, 18, 13, 0, Math.PI * 2);
       ctx.fillStyle = '#3a3a3a';
       ctx.fill();
-      ctx.fillStyle = '#ccc';
+      ctx.fillStyle = canvasInk;
       ctx.font = '6px sans-serif';
       ctx.textAlign = 'center';
       for (const [n, [x]] of Object.entries(this.pins)) ctx.fillText(n === 'COM' ? 'C' : n, x, 43);
@@ -682,7 +693,7 @@ function userLayout(def: NonNullable<ReturnType<typeof partDef>>): PartLayout {
     draw(ctx, part) {
       ctx.fillStyle = '#3a3f4b';
       ctx.fillRect(10, 8, 70, this.h - 12);
-      ctx.fillStyle = '#ccc';
+      ctx.fillStyle = canvasInk;
       ctx.font = '7px sans-serif';
       ctx.fillText(part.id, 10, 6);
       ctx.font = '6px monospace';

@@ -1,4 +1,4 @@
-# Workbench Architecture (Phase 1)
+# larptronic Architecture (Phase 1)
 
 Status: **Draft v0.3**, 2026-12-14 (v0.2: A1–A3 and toolchain question answered; v0.3: descoping applied, see §11.1 "Deferred to Phase 2"). Owner: architecture. No implementation code exists yet.
 Scope: desktop-first (Tauri) electronics + mechanics/robotics simulation and design workbench, also shipped as a static web app on GitHub Pages. Everything runs client-side.

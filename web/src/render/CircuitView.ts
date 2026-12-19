@@ -43,11 +43,13 @@ export class CircuitView {
   private ro: ResizeObserver;
   private raf = 0;
   private frame: RunReport | null = null;
+  private theme = { selection: '#5ac8fa', accent: '#5ac8fa', error: '#ff453a', warning: '#ffa500', wires: ['#ff9f0a', '#30d158', '#64d2ff'] };
 
   constructor(private canvas: HTMLCanvasElement, private cb: ViewCallbacks) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    // Transparent canvas: the dotted bench grid behind it is themed with CSS.
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
     this.renderer.setPixelRatio(window.devicePixelRatio);
-    this.scene.background = new THREE.Color(0x15181d);
+    this.readTheme();
     this.scene.add(this.wires, this.rubber);
     this.rubber.visible = false;
     this.ro = new ResizeObserver(() => this.invalidate());
@@ -72,6 +74,32 @@ export class CircuitView {
   /** World point at the middle of the view: where new parts go. */
   viewCenter(): [number, number] {
     return [this.center.x, this.center.y];
+  }
+
+  /** Project coordinates (x right, y down) under a client point, for drag and drop. */
+  screenToWorld(clientX: number, clientY: number): [number, number] {
+    const r = this.canvas.getBoundingClientRect();
+    return [this.center.x + (clientX - r.left - r.width / 2) / this.zoom, this.center.y + (clientY - r.top - r.height / 2) / this.zoom];
+  }
+
+  private readTheme() {
+    const css = getComputedStyle(document.documentElement);
+    const v = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
+    this.theme = {
+      selection: v('--selection', '#5ac8fa'),
+      accent: v('--accent', '#5ac8fa'),
+      error: v('--danger', '#ff453a'),
+      warning: v('--warn', '#ffa500'),
+      wires: [1, 2, 3, 4, 5, 6].map((i) => v(`--wire-${i}`, '#888888')),
+    };
+    (this.rubber.material as THREE.LineBasicMaterial).color.set(this.theme.selection);
+  }
+
+  /** Re-reads the CSS theme tokens; parts are rebuilt so their label ink follows the palette. */
+  setTheme() {
+    this.readTheme();
+    if (this.project) this.setProject(this.project, this.selected);
+    this.invalidate();
   }
 
   setProject(p: Project, selected: string | null) {
@@ -107,7 +135,7 @@ export class CircuitView {
       const n = this.nodes.get(d.entity.split('.')[0]);
       if (!n) continue;
       n.outline.visible = true;
-      (n.outline.material as THREE.LineBasicMaterial).color.set(d.severity === 'error' ? 0xff453a : 0xffa500);
+      (n.outline.material as THREE.LineBasicMaterial).color.set(d.severity === 'error' ? this.theme.error : this.theme.warning);
     }
     this.markSelection();
     this.invalidate();
@@ -117,7 +145,7 @@ export class CircuitView {
     const n = this.selected && this.nodes.get(this.selected);
     if (n && !n.outline.visible) {
       n.outline.visible = true;
-      (n.outline.material as THREE.LineBasicMaterial).color.set(0x5ac8fa);
+      (n.outline.material as THREE.LineBasicMaterial).color.set(this.theme.selection);
     }
   }
 
@@ -151,7 +179,7 @@ export class CircuitView {
     group.add(outline);
     let pressed: THREE.Mesh | undefined;
     if (modelOf(part.kind) === 'button') {
-      pressed = new THREE.Mesh(new THREE.CircleGeometry(10, 24), new THREE.MeshBasicMaterial({ color: 0x5ac8fa, transparent: true, opacity: 0.6 }));
+      pressed = new THREE.Mesh(new THREE.CircleGeometry(10, 24), new THREE.MeshBasicMaterial({ color: this.theme.accent, transparent: true, opacity: 0.6 }));
       pressed.position.set(22, -22, 0.1);
       pressed.visible = false;
       group.add(pressed);
@@ -184,7 +212,7 @@ export class CircuitView {
 
   private rebuildWires() {
     this.wires.clear();
-    const colors = [0xff9f0a, 0x30d158, 0x64d2ff, 0xbf5af2, 0xffd60a, 0xff375f];
+    const colors = this.theme.wires.map((c) => new THREE.Color(c));
     this.project?.wires.forEach((w, i) => {
       const a = this.pinWorld(w.a);
       const b = this.pinWorld(w.b);

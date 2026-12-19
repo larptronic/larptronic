@@ -70,6 +70,6 @@ jobs:
           tauriScript: pnpm --dir web tauri
           args: ${{ matrix.args }}
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
-          releaseName: Workbench ${{ github.ref_name }}
+          releaseName: larptronic ${{ github.ref_name }}
           releaseDraft: true
           # Unsigned builds (A5): macOS Gatekeeper and Windows SmartScreen will warn.
