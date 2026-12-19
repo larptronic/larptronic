@@ -53,6 +53,12 @@ pub struct Wire {
     /// Endpoints as `"<part id>.<pin>"`.
     pub a: String,
     pub b: String,
+    /// Bend points on the canvas between `a` and `b` (drawing only).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub points: Vec<[f64; 2]>,
+    /// CSS colour chosen by the user; otherwise the canvas colours by net.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
 }
 
 /// Voltmeter: voltage of endpoint `a` relative to `b` (ground when absent).
@@ -78,6 +84,10 @@ pub enum Command {
     },
     RemoveWire {
         id: String,
+    },
+    /// Replaces the wire with the same id: endpoints, bend points or colour.
+    UpdateWire {
+        wire: Wire,
     },
     AddProbe {
         probe: Probe,
@@ -297,6 +307,21 @@ impl Project {
                     wire: self.wires.remove(idx),
                 }
             }
+            Command::UpdateWire { wire } => {
+                self.check_endpoint(&wire.a)?;
+                self.check_endpoint(&wire.b)?;
+                if wire.a == wire.b {
+                    return Err("a wire needs two different pins".into());
+                }
+                let w = self
+                    .wires
+                    .iter_mut()
+                    .find(|w| w.id == wire.id)
+                    .ok_or_else(|| format!("unknown wire `{}`", wire.id))?;
+                Command::UpdateWire {
+                    wire: std::mem::replace(w, wire),
+                }
+            }
             Command::AddProbe { probe } => {
                 if probe.id.is_empty() || self.probes.iter().any(|p| p.id == probe.id) {
                     return Err(format!(
@@ -514,7 +539,56 @@ mod tests {
             id: id.into(),
             a: a.into(),
             b: b.into(),
+            points: vec![],
+            color: None,
         }
+    }
+
+    #[test]
+    fn wires_are_rerouted_recoloured_and_reconnected_undoably() {
+        let mut d = Document::new(Project::new("t"));
+        for (id, kind) in [("u", "uno"), ("l", "led"), ("r", "resistor")] {
+            d.execute(Command::AddPart {
+                part: part(id, kind),
+            })
+            .unwrap();
+        }
+        d.execute(Command::AddWire {
+            wire: wire("w1", "u.D13", "l.A"),
+        })
+        .unwrap();
+        let before = d.project.clone();
+        let mut w = wire("w1", "r.1", "l.A");
+        w.points = vec![[10.0, 20.0], [10.0, 40.0]];
+        w.color = Some("#ff0000".into());
+        d.execute(Command::UpdateWire { wire: w.clone() }).unwrap();
+        assert_eq!(d.project.wires, vec![w]);
+        let json = d.project.to_json();
+        assert_eq!(
+            Project::from_json(&json).unwrap(),
+            d.project,
+            "points and colour round-trip"
+        );
+        assert!(d.undo());
+        assert_eq!(d.project, before);
+        assert!(
+            !before.to_json().contains("points"),
+            "plain wires stay as they were saved"
+        );
+        let bad = d.execute(Command::UpdateWire {
+            wire: wire("w1", "u.NOPE", "l.A"),
+        });
+        assert!(bad.is_err());
+        let same = d.execute(Command::UpdateWire {
+            wire: wire("w1", "l.A", "l.A"),
+        });
+        assert!(same.unwrap_err().contains("two different pins"));
+        assert!(
+            d.execute(Command::UpdateWire {
+                wire: wire("w9", "u.D13", "l.A")
+            })
+            .is_err()
+        );
     }
 
     fn component(pins: &[&str], src: &str) -> Box<PartDef> {

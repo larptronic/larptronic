@@ -579,3 +579,37 @@ test('code editors highlight sketches, components and bench JSON', async ({ page
   await expect(page.locator('.code-editor .tok-property').first()).toContainText('"bodies"');
   await expect(page.locator('.code-editor .tok-keyword').first()).toHaveText('true');
 });
+
+test('wires are selected, recoloured, rerouted, reconnected and deleted on the canvas', async ({ page }) => {
+  await open(page, 'button');
+  // w4 runs from r1.2 (456,142) right to (500,142), then down to led1.A (500,162).
+  await page.mouse.click(...(await toScreen(page, 478, 142)));
+  const panel = page.getByTestId('wire-inspector');
+  await expect(panel).toContainText('r1.2 → led1.A');
+  await expect(page.getByTestId('wire-net')).toHaveText('Signal net: r1.2, led1.A');
+  await panel.getByRole('button', { name: 'Blue' }).click();
+  await expect(panel.getByRole('button', { name: 'Blue' })).toHaveAttribute('aria-pressed', 'true');
+  // Drag the led1.A end onto led1.K (512,162): the wire joins the ground net.
+  await page.mouse.move(...(await toScreen(page, 500, 162)));
+  await page.mouse.down();
+  await page.mouse.move(...(await toScreen(page, 506, 162)));
+  await page.mouse.move(...(await toScreen(page, 512, 162)));
+  await page.mouse.up();
+  await expect(panel).toContainText('r1.2 → led1.K');
+  await expect(page.getByTestId('wire-net')).toContainText('Ground net:');
+  await expect(page.getByTestId('wire-net')).toContainText('uno.GND');
+  // Drag the leg's midpoint (484,152) down to add a bend; undo takes it out again.
+  await page.mouse.move(...(await toScreen(page, 484, 152)));
+  await page.mouse.down();
+  await page.mouse.move(...(await toScreen(page, 484, 180)));
+  await page.mouse.move(...(await toScreen(page, 484, 200)));
+  await page.mouse.up();
+  await expect(panel.getByRole('button', { name: 'Straighten (1 bend)' })).toBeVisible();
+  await page.keyboard.press('Control+z');
+  await expect(panel.getByRole('button', { name: /Straighten/ })).toHaveCount(0);
+  await expect(panel).toContainText('r1.2 → led1.K');
+  await page.keyboard.press('Delete');
+  await expect(panel).toHaveCount(0);
+  await page.mouse.click(...(await toScreen(page, 478, 142)));
+  await expect(panel).toHaveCount(0); // nothing left to select there
+});

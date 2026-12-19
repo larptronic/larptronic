@@ -11,6 +11,7 @@ import { layoutOf } from './parts';
 import type { PartDef } from './library';
 import { BenchView } from './render/BenchView';
 import { CircuitView } from './render/CircuitView';
+import { netsOf } from './render/wires';
 import { folder, fromFiles, isHex, opfs, toFiles, unzip, zip, type Files } from './storage';
 import {
   ACCENT_PRESETS,
@@ -111,6 +112,18 @@ const micropython = () =>
     throw e;
   }));
 
+/** Breadboard jumper colours offered for wires. */
+const WIRE_COLORS: [string, string][] = [
+  ['Red', '#e5484d'],
+  ['Orange', '#f76b15'],
+  ['Yellow', '#ffc53d'],
+  ['Green', '#30a46c'],
+  ['Blue', '#0090ff'],
+  ['Purple', '#8e4ec6'],
+  ['White', '#f0f0f0'],
+  ['Grey', '#8b8d98'],
+];
+
 export function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const viewRef = useRef<CircuitView | null>(null);
@@ -149,6 +162,7 @@ export function App() {
   const [running, setRunning] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [selected, setSelected] = useState<string | null>(null);
+  const [selWire, setSelWire] = useState<string | null>(null);
   const [monitor, setMonitor] = useState('');
   const [loaded, setLoaded] = useState('');
   const [tab, setTab] = useState<'serial' | 'sketch' | 'analysis' | 'component' | 'bench'>('serial');
@@ -297,6 +311,10 @@ export function App() {
     });
     setSelected(null);
   };
+  const removeWire = (id: string) => {
+    exec({ cmd: 'removeWire', id });
+    setSelWire(null);
+  };
   const closeMech = () => {
     setEditingMech(null);
     setTab('serial');
@@ -397,7 +415,9 @@ export function App() {
   useEffect(() => {
     if (!canvasRef.current || !backend) return;
     const view = new CircuitView(canvasRef.current, {
-      select: setSelected,
+      select: (id) => (setSelected(id), id && setSelWire(null)),
+      selectWire: (id) => (setSelWire(id), id && setSelected(null)),
+      updateWire: (wire) => exec({ cmd: 'updateWire', wire }),
       moved: (id, x, y) => exec({ cmd: 'movePart', id, x, y }),
       wire: (a, b) => exec({ cmd: 'addWire', wire: { id: `w${Date.now().toString(36)}`, a, b } }),
       press: (id, down) => pressRef.current(id, down),
@@ -408,8 +428,8 @@ export function App() {
   }, [backend]);
 
   useEffect(() => {
-    if (project) viewRef.current?.setProject(structuredClone(project), selected);
-  }, [project, selected]);
+    if (project) viewRef.current?.setProject(structuredClone(project), selected, selWire);
+  }, [project, selected, selWire]);
   useEffect(() => {
     if (report) viewRef.current?.setFrame(report);
   }, [report]);
@@ -434,7 +454,8 @@ export function App() {
       // Keys typed into a field (the sketch editor too) are text, not commands.
       if (!backend || (e.target as HTMLElement).closest('input, textarea, select')) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') apply(e.shiftKey ? backend.redo() : backend.undo());
-      if ((e.key === 'Delete' || e.key === 'Backspace') && selected) removePart(selected);
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selWire) removeWire(selWire);
+      else if ((e.key === 'Delete' || e.key === 'Backspace') && selected) removePart(selected);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -559,6 +580,8 @@ export function App() {
   };
 
   const sel = project?.parts.find((p) => p.id === selected);
+  const wireSel = project?.wires.find((w) => w.id === selWire);
+  const wireNets = project ? netsOf(project.wires) : null;
   const boards = boardParts.map((p) => p.id);
   // Components print to the monitor too; only boards take input.
   const monitored = [...new Set([...boards, ...Object.keys(report?.serial ?? {})])];
@@ -846,8 +869,39 @@ export function App() {
             );
           })()}
           <section>
-            {!sel ? (
-              <p className="muted">Select a part to see its settings. Drag from one pin to another to wire them.</p>
+            {wireSel ? (
+              (() => {
+                const net = wireNets!.net.get(wireSel.a)!;
+                const pins = [...wireNets!.net].filter(([, n]) => n === net).map(([p]) => p);
+                const kind = wireNets!.kind[net];
+                return (
+                  <div data-testid="wire-inspector">
+                    <div className="title-row">
+                      <h3>{wireSel.id} <span className="muted">wire</span></h3>
+                      <Button className="danger" title="Delete (Del)" onClick={() => removeWire(wireSel.id)}>Delete</Button>
+                    </div>
+                    <p>{wireSel.a} → {wireSel.b}</p>
+                    <p className="muted" data-testid="wire-net">{kind === 'signal' ? 'Signal' : kind === 'ground' ? 'Ground' : 'Supply'} net: {pins.join(', ')}</p>
+                    <fieldset className="swatches">
+                      <legend>Colour</legend>
+                      <Button aria-pressed={!wireSel.color} onClick={() => exec({ cmd: 'updateWire', wire: { ...wireSel, color: undefined } })}>Auto (by net)</Button>
+                      {WIRE_COLORS.map(([name, c]) => (
+                        <button key={c} className="swatch" style={{ background: c }} title={name} aria-label={name} aria-pressed={wireSel.color === c} onClick={() => exec({ cmd: 'updateWire', wire: { ...wireSel, color: c } })} />
+                      ))}
+                      <label className="field">
+                        Custom
+                        <input type="color" value={wireSel.color ?? '#808080'} onChange={(e) => exec({ cmd: 'updateWire', wire: { ...wireSel, color: e.target.value } })} />
+                      </label>
+                    </fieldset>
+                    {(wireSel.points?.length ?? 0) > 0 && (
+                      <Button onClick={() => exec({ cmd: 'updateWire', wire: { ...wireSel, points: undefined } })}>Straighten ({wireSel.points!.length} {wireSel.points!.length === 1 ? 'bend' : 'bends'})</Button>
+                    )}
+                    <p className="muted">Drag a round end onto another pin to reconnect it. Drag a small dot on a leg to add a bend; drag a bend to move it, double-click it to remove it.</p>
+                  </div>
+                );
+              })()
+            ) : !sel ? (
+              <p className="muted">Select a part or a wire to see its settings. Drag from one pin to another to wire them.</p>
             ) : (
               <>
                 <div className="title-row">
@@ -1025,7 +1079,7 @@ export function App() {
         />
         t = {((report?.t_ms ?? 0) / 1000).toFixed(3)} / {((report?.end_ms ?? 0) / 1000).toFixed(3)} s · {report?.events ?? 0} events · trace {report?.trace_hash ?? '-'}
         <span className="hint">
-          Drag pin → pin to wire · drag to move · scroll to zoom · Del deletes · {running ? 'click buttons and switches to use them' : 'press Run to start'}
+          Drag pin → pin to wire · click a wire to edit it · drag to move · scroll to zoom · Del deletes · {running ? 'click buttons and switches to use them' : 'press Run to start'}
         </span>
       </footer>
     </div>

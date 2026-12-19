@@ -14,6 +14,10 @@ export interface Wire {
   id: string;
   a: string; // "<part>.<pin>"
   b: string;
+  /** Bend points on the canvas (project coordinates), drawing only. */
+  points?: [number, number][];
+  /** CSS colour chosen by the user; otherwise coloured by net. */
+  color?: string;
 }
 
 export interface Project {
@@ -62,6 +66,7 @@ export type Command =
   | { cmd: 'removePart'; id: string }
   | { cmd: 'addWire'; wire: Wire }
   | { cmd: 'removeWire'; id: string }
+  | { cmd: 'updateWire'; wire: Wire }
   | { cmd: 'addProbe'; probe: Probe }
   | { cmd: 'removeProbe'; id: string }
   | { cmd: 'setParam'; part: string; key: string; value: number | null }
