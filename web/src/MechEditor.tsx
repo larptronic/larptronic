@@ -4,6 +4,8 @@
 // gets in the way.
 import { useEffect, useRef, useState } from 'react';
 import type { Mech } from './backend/types';
+import { Icon } from './icons';
+import { Button, CodeEditor } from './widgets';
 
 export const NEW_MECH: Mech = {
   bodies: [{ id: 'ground', shape: { box: [1, 0.02, 1] }, pos: [0, -0.01, 0], fixed: true }],
@@ -52,9 +54,10 @@ export function MechEditor({ mech, focus, save, remove, close }: { mech: Mech; f
     <form className="component-editor" aria-label="Bench editor" onSubmit={submit}>
       <h3>3D bench</h3>
       <div className="row">
-        <button type="button" onClick={() => add((m) => m.bodies.push({ id: fresh('body', bodies(m)), shape: { box: [0.05, 0.05, 0.05] }, pos: [0, 0.1, 0], mass_kg: 0.1 }))}>+ Body</button>
-        <button
+        <Button type="button" aria-label="+ Body" onClick={() => add((m) => m.bodies.push({ id: fresh('body', bodies(m)), shape: { box: [0.05, 0.05, 0.05] }, pos: [0, 0.1, 0], mass_kg: 0.1 }))}><Icon name="plus" />Body</Button>
+        <Button
           type="button"
+          aria-label="+ Joint"
           onClick={() =>
             add((m) => {
               const [a, b] = [bodies(m)[0] ?? 'a', bodies(m).at(-1) ?? 'b'];
@@ -62,16 +65,16 @@ export function MechEditor({ mech, focus, save, remove, close }: { mech: Mech; f
             })
           }
         >
-          + Joint
-        </button>
-        <button type="button" onClick={() => add((m) => (m.mounts ??= []).push({ part: 'part-id', body: bodies(m).at(-1) }))}>+ Mount</button>
+          <Icon name="plus" />Joint
+        </Button>
+        <Button type="button" aria-label="+ Mount" onClick={() => add((m) => (m.mounts ??= []).push({ part: 'part-id', body: bodies(m).at(-1) }))}><Icon name="plus" />Mount</Button>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
-      <textarea ref={area} className="code" spellCheck={false} value={text} onChange={(e) => setText(e.target.value)} aria-label="Bench JSON" />
+      <CodeEditor ref={area} language="json" value={text} onChange={(e) => setText(e.target.value)} aria-label="Bench JSON" />
       <div className="row">
-        <button type="submit">Save bench</button>
-        {remove && <button type="button" onClick={remove}>Remove bench</button>}
-        <button type="button" onClick={close}>Close</button>
+        <Button type="submit">Save bench</Button>
+        {remove && <Button type="button" onClick={remove}>Remove bench</Button>}
+        <Button type="button" onClick={close}>Close</Button>
       </div>
     </form>
   );
