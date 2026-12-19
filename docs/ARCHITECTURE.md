@@ -1173,4 +1173,4 @@ Deviations: the IR is serde data (JSON in tests), not postcard bytes yet; sketch
 - The inspector shows the wire's net and pins, colour swatches plus a custom colour, and "Straighten".
 - Every edit is one undoable `updateWire` command. `Wire` gains optional `points` (bend points) and `color`; neither is written when empty, so older projects save unchanged.
 
-Deviations: nets for colouring are computed from wires only, so pins a part ties together internally are separate nets on the canvas; wires running entirely over a part body can only be selected at their handles once selected (select them where they leave the part).
+Deviations: nets for colouring are computed from wires only, so pins a part ties together internally are separate nets on the canvas; a wire whose whole route lies over part bodies (e.g. between two pins of one board) cannot be clicked yet.
