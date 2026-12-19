@@ -1,6 +1,7 @@
 // Analysis tab (§5.5): probes, supplies with battery life, and the operating point.
 import type { Command, Project, RunReport } from './backend/types';
 import { Icon } from './icons';
+import { Button, NumberInput } from './widgets';
 
 const csv = (rows: (string | number | undefined)[][]) => rows.map((r) => r.map((c) => (typeof c === 'string' && /[",\n]/.test(c) ? `"${c.replace(/"/g, '""')}"` : (c ?? ''))).join(',')).join('\n') + '\n';
 
@@ -43,7 +44,7 @@ export function Analysis({ project, report, exec }: { project: Project; report: 
               <td>{p.id}</td>
               <td><code>{p.a}{p.b ? ` − ${p.b}` : ''}</code></td>
               <td className="num">{report.probes[p.id]?.toFixed(3)} V</td>
-              <td><button title="Remove probe" aria-label="Remove probe" onClick={() => exec({ cmd: 'removeProbe', id: p.id })}><Icon name="x" /></button></td>
+              <td><Button title="Remove probe" aria-label="Remove probe" onClick={() => exec({ cmd: 'removeProbe', id: p.id })}><Icon name="x" /></Button></td>
             </tr>
           ))}
         </tbody>
@@ -63,7 +64,7 @@ export function Analysis({ project, report, exec }: { project: Project; report: 
           ))}
         </tbody>
       </table>
-      <h4>Operating point <button onClick={exportCsv}><Icon name="download" />Export CSV</button></h4>
+      <h4>Operating point <Button onClick={exportCsv}><Icon name="download" />Export CSV</Button></h4>
       <table>
         <thead><tr><th>Net</th><th className="num">V</th><th /></tr></thead>
         <tbody>
@@ -71,20 +72,14 @@ export function Analysis({ project, report, exec }: { project: Project; report: 
             <tr key={n.pins[0]}>
               <td><code>{n.pins.slice(0, 3).join(' ')}{n.pins.length > 3 ? ` +${n.pins.length - 3}` : ''}</code></td>
               <td className="num">{n.v.toFixed(3)}</td>
-              <td>{!n.pins.some((p) => probed.has(p)) && <button title="Add probe" aria-label="Add probe" onClick={() => addProbe(n.pins[0])}><Icon name="plus" /></button>}</td>
+              <td>{!n.pins.some((p) => probed.has(p)) && <Button title="Add probe" aria-label="Add probe" onClick={() => addProbe(n.pins[0])}><Icon name="plus" /></Button>}</td>
             </tr>
           ))}
         </tbody>
       </table>
       <label className="field">
         Ambient °C
-        <input
-          type="number"
-          step="any"
-          defaultValue={ambient}
-          key={ambient}
-          onBlur={(e) => +e.target.value !== ambient && exec({ cmd: 'setAmbient', value: +e.target.value })}
-        />
+        <NumberInput key={ambient} value={ambient} step="any" onCommit={(value) => exec({ cmd: 'setAmbient', value })} />
       </label>
       <table>
         <thead><tr><th>Part</th><th className="num">mA</th><th className="num">mW</th><th className="num">Tj °C</th></tr></thead>

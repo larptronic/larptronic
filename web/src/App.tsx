@@ -4,6 +4,7 @@ import { capabilities, createBackend, type SimBackend } from './backend/api';
 import type { Command, Firmware, Mech, Project, RunReport } from './backend/types';
 import { ComponentEditor, NEW_COMPONENT } from './ComponentEditor';
 import { Icon } from './icons';
+import { Button, Checkbox, FileButton, NumberInput, Select, TextArea, TextInput } from './widgets';
 import { MechEditor, NEW_MECH } from './MechEditor';
 import { isBoard, isPython, modelOf, partDef, PARTS, setProjectComponents, sketchFile } from './library';
 import { layoutOf } from './parts';
@@ -593,14 +594,23 @@ export function App() {
       <header>
         <div className="brand-wrap">
           <svg className="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
-            <rect x="1.5" y="1.5" width="29" height="29" rx="2" fill="var(--accent)" />
-            <path d="M10 8v16h11" fill="none" stroke="var(--on-accent)" strokeWidth="4" />
-            <circle cx="22" cy="10" r="3" fill="var(--on-accent)" />
+            <rect x="1.5" y="1.5" width="29" height="29" rx="4" fill="var(--accent)" stroke="var(--border)" strokeWidth="1.5" />
+            <g fill="var(--on-accent)">
+              <rect x="4.5" y="10.5" width="6.5" height="2" rx=".5" />
+              <rect x="4.5" y="15" width="6.5" height="2" rx=".5" />
+              <rect x="4.5" y="19.5" width="6.5" height="2" rx=".5" />
+              <rect x="21" y="10.5" width="6.5" height="2" rx=".5" />
+              <rect x="21" y="15" width="6.5" height="2" rx=".5" />
+              <rect x="21" y="19.5" width="6.5" height="2" rx=".5" />
+              <rect x="9" y="7" width="14" height="18" rx="2" />
+            </g>
+            <rect x="12.5" y="11" width="7" height="7" rx="1" fill="var(--accent)" />
+            <circle cx="16" cy="21.5" r="1.25" fill="var(--accent)" />
           </svg>
           <strong className="brand">larptronic</strong>
         </div>
         <div className="group">
-          <select value={source} onChange={(e) => (setFolderPath(null), setSource(e.target.value))} aria-label="Project">
+          <Select value={source} onChange={(e) => (setFolderPath(null), setSource(e.target.value))} aria-label="Project">
             {source.startsWith('folder:') && <option value={source}>{source.split(/[/\\]/).at(-1)}</option>}
             <optgroup label="Examples">
               {examples.map((x) => (
@@ -614,47 +624,46 @@ export function App() {
                 ))}
               </optgroup>
             )}
-          </select>
-          <button onClick={save} title={desktop ? 'Save to the project folder' : 'Save in this browser (OPFS)'}>Save</button>
-          {desktop && <button onClick={openFolder}>Open…</button>}
-          {!desktop && <button onClick={exportLtp}>Export .ltp</button>}
-          <label className="button">
+          </Select>
+          <Button className="primary" onClick={save} title={desktop ? 'Save to the project folder' : 'Save in this browser (OPFS)'}>Save</Button>
+          {desktop && <Button onClick={openFolder}>Open…</Button>}
+          {!desktop && <Button onClick={exportLtp}>Export .ltp</Button>}
+          <FileButton input={{ accept: '.ltp,.zip', hidden: true, onChange: (e) => (importLtp(e.target.files?.[0]), (e.target.value = '')) }}>
             Import .ltp
-            <input type="file" accept=".ltp,.zip" hidden onChange={(e) => (importLtp(e.target.files?.[0]), (e.target.value = ''))} />
-          </label>
+          </FileButton>
         </div>
         <div className="group transport">
-          <button onClick={toggleRun} aria-label={running ? 'Pause' : 'Run'} className={running ? 'running' : 'primary'}>
+          <Button onClick={toggleRun} aria-label={running ? 'Pause' : 'Run'} className={running ? 'running' : 'primary'}>
             {running ? (
               <svg className="btn-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2" width="3.4" height="12" fill="currentColor" /><rect x="9.6" y="2" width="3.4" height="12" fill="currentColor" /></svg>
             ) : (
               <svg className="btn-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9-5.5z" fill="currentColor" /></svg>
             )}
             {running ? 'Pause' : 'Run'}
-          </button>
-          <button onClick={() => (backend?.reset(), setLive({}))} title="Restart the simulation from t = 0">
+          </Button>
+          <Button onClick={() => (backend?.reset(), setLive({}))} title="Restart the simulation from t = 0">
             <svg className="btn-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
             Reset
-          </button>
+          </Button>
           <label title="Simulation speed relative to real time">
             Speed
-            <select value={speed} onChange={(e) => (setSpeed(+e.target.value), backend?.setSpeed(+e.target.value))}>
+            <Select value={speed} onChange={(e) => (setSpeed(+e.target.value), backend?.setSpeed(+e.target.value))}>
               {[0.1, 0.5, 1, 2, 10].map((s) => (
                 <option key={s} value={s}>{s}×</option>
               ))}
-            </select>
+            </Select>
           </label>
         </div>
         <div className="group">
-          <button onClick={() => backend && apply(backend.undo())} title="Undo (Ctrl+Z)" aria-label="Undo">
+          <Button onClick={() => backend && apply(backend.undo())} title="Undo (Ctrl+Z)" aria-label="Undo">
             <svg className="btn-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3 2.5 6.5 6 10M3 6.5h5.5a4 4 0 0 1 4 4V13" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
-          </button>
-          <button onClick={() => backend && apply(backend.redo())} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">
+          </Button>
+          <Button onClick={() => backend && apply(backend.redo())} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">
             <svg className="btn-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3l3.5 3.5L10 10M13 6.5H7.5a4 4 0 0 0-4 4V13" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
-          </button>
+          </Button>
         </div>
         <div className="theme-wrap">
-          <button className="theme-toggle" aria-haspopup="dialog" aria-expanded={themeOpen} onClick={() => setThemeOpen((o) => !o)} title="Theme, fonts and accent">
+          <Button className="theme-toggle" aria-haspopup="dialog" aria-expanded={themeOpen} onClick={() => setThemeOpen((o) => !o)} title="Theme, fonts and accent">
             <svg className="btn-icon" viewBox="0 0 16 16" aria-hidden="true">
               <path d="M8 1.5a6.5 6.5 0 1 0 0 13c.9 0 1.4-.6 1.4-1.3 0-.4-.2-.8-.4-1.1-.2-.3-.4-.6-.4-1 0-.7.6-1.3 1.4-1.3h1.3A2.2 2.2 0 0 0 13.5 7.6C13.5 4.2 11 1.5 8 1.5Z" fill="none" stroke="currentColor" strokeWidth="1.4" />
               <circle cx="4.8" cy="7" r="1" fill="currentColor" />
@@ -662,42 +671,42 @@ export function App() {
               <circle cx="9.8" cy="4.5" r="1" fill="currentColor" />
             </svg>
             Theme
-          </button>
+          </Button>
           {themeOpen && (
             <>
               <div className="popover-backdrop" onClick={() => setThemeOpen(false)} />
               <div className="theme-popover" role="dialog" aria-label="Theme">
                 <div className="popover-head">
                   <h3>Theme</h3>
-                  <button className="close-btn" onClick={() => setThemeOpen(false)} aria-label="Close theme panel"><Icon name="x" /></button>
+                  <Button className="close-btn" onClick={() => setThemeOpen(false)} aria-label="Close theme panel"><Icon name="x" /></Button>
                 </div>
                 <div className="theme-list" role="group" aria-label="Themes">
-                  <button className={themePref.choice === 'auto' ? 'theme-item on' : 'theme-item'} aria-pressed={themePref.choice === 'auto'} onClick={() => chooseTheme('auto')}>
+                  <Button className={themePref.choice === 'auto' ? 'theme-item on' : 'theme-item'} aria-pressed={themePref.choice === 'auto'} onClick={() => chooseTheme('auto')}>
                     <span className="theme-swatch auto" aria-hidden="true" />
                     <span className="theme-name">Auto (system)</span>
                     <span className="theme-meta">{theme.mode} · {theme.name}</span>
-                  </button>
+                  </Button>
                   {customTheme && (
-                    <button className={themePref.choice === 'custom' ? 'theme-item on' : 'theme-item'} aria-pressed={themePref.choice === 'custom'} onClick={() => chooseTheme('custom')}>
+                    <Button className={themePref.choice === 'custom' ? 'theme-item on' : 'theme-item'} aria-pressed={themePref.choice === 'custom'} onClick={() => chooseTheme('custom')}>
                       <span className="theme-swatch" aria-hidden="true" style={{ background: `linear-gradient(90deg, ${customTheme.colors.bg} 0 36%, ${customTheme.colors.panel} 36% 54%, ${customTheme.colors.accent} 54% 78%, ${customTheme.colors.accentAlt} 78%)` }} />
                       <span className="theme-name">{customTheme.name}</span>
                       <span className="theme-meta">custom · {customTheme.mode}</span>
-                    </button>
+                    </Button>
                   )}
                   {THEMES.map((t) => (
-                    <button key={t.id} className={themePref.choice === t.id ? 'theme-item on' : 'theme-item'} aria-pressed={themePref.choice === t.id} onClick={() => chooseTheme(t.id)}>
+                    <Button key={t.id} className={themePref.choice === t.id ? 'theme-item on' : 'theme-item'} aria-pressed={themePref.choice === t.id} onClick={() => chooseTheme(t.id)}>
                       <span className="theme-swatch" aria-hidden="true" style={{ background: `linear-gradient(90deg, ${t.colors.bg} 0 32%, ${t.colors.panel} 32% 50%, ${t.colors.accent} 50% 70%, ${t.colors.accentAlt} 70% 84%, ${t.colors.text} 84%)` }} />
                       <span className="theme-name">{t.name}</span>
                       <span className="theme-meta">{t.mode}</span>
-                    </button>
+                    </Button>
                   ))}
                 </div>
                 <div className="theme-accents">
                   <h4>Accent</h4>
                   <div className="accent-row" role="group" aria-label="Accent color">
-                    <button className={!themePref.accent ? 'accent-swatch on' : 'accent-swatch'} style={{ background: theme.colors.accent }} title={`Theme accent (${theme.colors.accent})`} aria-label="Use theme accent" aria-pressed={!themePref.accent} onClick={() => chooseAccent(undefined)} />
+                    <Button className={!themePref.accent ? 'accent-swatch on' : 'accent-swatch'} style={{ background: theme.colors.accent }} title={`Theme accent (${theme.colors.accent})`} aria-label="Use theme accent" aria-pressed={!themePref.accent} onClick={() => chooseAccent(undefined)} />
                     {ACCENT_PRESETS.map((a) => (
-                      <button key={a.value} className={themePref.accent === a.value ? 'accent-swatch on' : 'accent-swatch'} style={{ background: a.value }} title={a.name} aria-label={`Accent ${a.name}`} aria-pressed={themePref.accent === a.value} onClick={() => chooseAccent(a.value)} />
+                      <Button key={a.value} className={themePref.accent === a.value ? 'accent-swatch on' : 'accent-swatch'} style={{ background: a.value }} title={a.name} aria-label={`Accent ${a.name}`} aria-pressed={themePref.accent === a.value} onClick={() => chooseAccent(a.value)} />
                     ))}
                     <label className="accent-custom" title="Custom accent color">
                       <input type="color" aria-label="Custom accent color" value={accentInput} onChange={(e) => chooseAccent(e.target.value)} />
@@ -706,10 +715,9 @@ export function App() {
                   </div>
                 </div>
                 <div className="theme-upload">
-                  <label className="button file-button">
+                  <FileButton input={{ className: 'file-overlay', accept: '.json,application/json', onChange: (e) => (uploadTheme(e.target.files?.[0]), (e.target.value = '')) }}>
                     Load theme JSON…
-                    <input type="file" className="file-overlay" accept=".json,application/json" onChange={(e) => (uploadTheme(e.target.files?.[0]), (e.target.value = ''))} />
-                  </label>
+                  </FileButton>
                   <a className="theme-example" href={`${BASE}theme.example.json`} download>Example JSON</a>
                 </div>
                 {themeError && <p className="theme-error" role="alert">{themeError}</p>}
@@ -721,7 +729,7 @@ export function App() {
       </header>
       <main style={{ gridTemplateColumns: `${leftWidth}px 7px minmax(0, 1fr) 7px ${rightWidth}px` }}>
         <nav className="palette" aria-label="Parts">
-          <input type="search" placeholder="Search parts…" aria-label="Search parts" value={filter} onChange={(e) => setFilter(e.target.value)} />
+          <TextInput type="search" placeholder="Search parts…" aria-label="Search parts" value={filter} onChange={(e) => setFilter(e.target.value)} />
           <p className="muted palette-hint">Drag a part onto the bench, or click to add it.</p>
           {groups.map(([label, defs]) => {
             const shown = defs.filter(matches);
@@ -730,7 +738,7 @@ export function App() {
                 <details key={label} open>
                   <summary>{label}</summary>
                   {shown.map((d) => (
-                    <button
+                    <Button
                       key={d.id}
                       className="part"
                       title={d.name || d.id}
@@ -740,13 +748,13 @@ export function App() {
                       onClick={() => addPart(d.id)}
                     >
                       {d.name || d.id.slice(5)}
-                    </button>
+                    </Button>
                   ))}
                 </details>
               )
             );
           })}
-          <button className="part new" aria-label="+ New component…" onClick={() => editComponent(NEW_COMPONENT)}><Icon name="plus" />New component…</button>
+          <Button className="part new" aria-label="+ New component…" onClick={() => editComponent(NEW_COMPONENT)}><Icon name="plus" />New component…</Button>
         </nav>
         <div
           className="resizer"
@@ -772,21 +780,20 @@ export function App() {
           {dragOver && <div className="drop-hint" aria-hidden="true">Drop to add</div>}
           {project && (
             <div className="views" role="group" aria-label="View">
-              {mech && <button className={view === 'circuit' ? 'on' : ''} onClick={() => setView('circuit')}>Circuit</button>}
-              {mech && <button className={view === 'bench' ? 'on' : ''} onClick={() => setView('bench')}>3D bench</button>}
-              <button aria-label={mech ? 'Edit bench…' : '+ 3D bench…'} onClick={() => editMech()}>
+              {mech && <Button className={view === 'circuit' ? 'on' : ''} onClick={() => setView('circuit')}>Circuit</Button>}
+              {mech && <Button className={view === 'bench' ? 'on' : ''} onClick={() => setView('bench')}>3D bench</Button>}
+              <Button aria-label={mech ? 'Edit bench…' : '+ 3D bench…'} onClick={() => editMech()}>
                 {!mech && <Icon name="plus" />}
                 {mech ? 'Edit bench…' : '3D bench…'}
-              </button>
-              {bench && report?.mech && (
-                <span className="muted" data-testid="bench-joints">
-                  {[
-                    ...Object.entries(report.mech.joints_deg).map(([j, d]) => `${j} ${d.toFixed(1)}°`),
-                    ...Object.entries(report.mech.joints_mm ?? {}).map(([j, d]) => `${j} ${d.toFixed(1)} mm`),
-                    ...(report.mech.contacts ?? []).map(([a, b]) => `${a}↔${b}`),
-                  ].join(' · ')}
-                </span>
-              )}
+              </Button>
+              {bench && report?.mech && (() => {
+                const status = [
+                  ...Object.entries(report.mech.joints_deg).map(([j, d]) => `${j} ${d.toFixed(1)}°`),
+                  ...Object.entries(report.mech.joints_mm ?? {}).map(([j, d]) => `${j} ${d.toFixed(1)} mm`),
+                  ...(report.mech.contacts ?? []).map(([a, b]) => `${a}↔${b}`),
+                ];
+                return status.length > 0 && <span className="muted" data-testid="bench-joints">{status.join(' · ')}</span>;
+              })()}
             </div>
           )}
         </div>
@@ -829,7 +836,7 @@ export function App() {
               <section data-testid="body-info">
                 <div className="title-row">
                   <h3>{b.id} <span className="muted">{Object.keys(b.shape)[0]}{b.fixed ? ' · fixed' : ''}</span></h3>
-                  <button onClick={() => editMech(b.id)}>Edit…</button>
+                  <Button onClick={() => editMech(b.id)}>Edit…</Button>
                 </div>
                 <p>Position {pos.map((v) => (v * 1000).toFixed(1)).join(', ')} mm</p>
                 {joints.length > 0 && <p>Joints {joints.map((j) => `${j.id} (${j.kind ?? 'revolute'}, to ${j.a === b.id ? j.b : j.a})`).join(', ')}</p>}
@@ -845,31 +852,24 @@ export function App() {
               <>
                 <div className="title-row">
                   <h3>{sel.id} <span className="muted">{partDef(sel.kind)?.name ?? sel.kind}</span></h3>
-                  <button className="danger" title="Delete (Del)" onClick={() => removePart(sel.id)}>Delete</button>
+                  <Button className="danger" title="Delete (Del)" onClick={() => removePart(sel.id)}>Delete</Button>
                 </div>
                 {report?.radios?.[sel.id] && <p className="muted">ESP-NOW MAC {report.radios[sel.id]}</p>}
                 {accurate.includes(sel.id) && <p className="badge" data-testid="mode">Accurate mode: HEX firmware, run instruction by instruction</p>}
-                {isBoard(sel.kind) && <button onClick={() => (setCodeBoard(sel.id), setTab('sketch'))}>Edit sketch</button>}
-                {sel.kind.startsWith('user/') && <button onClick={() => editComponent(partDef(sel.kind)!)}>Edit component</button>}
+                {isBoard(sel.kind) && <Button onClick={() => (setCodeBoard(sel.id), setTab('sketch'))}>Edit sketch</Button>}
+                {sel.kind.startsWith('user/') && <Button onClick={() => editComponent(partDef(sel.kind)!)}>Edit component</Button>}
                 {Object.entries({ ...partDef(sel.kind)?.model.params, ...sel.params })
                   .filter(([k]) => (k !== 'accurate' || partDef(sel.kind)?.board?.mcu === 'ATmega328P') && (k !== 'sketch' || partDef(sel.kind)?.board?.firmware === 'micropython'))
                   .map(([k, v]) =>
                     FLAGS.has(k) ? (
                       <label key={k} className="field">
                         {PARAM_LABELS[k] ?? k}
-                        <input type="checkbox" defaultChecked={v >= 0.5} key={`${sel.id}.${k}.${v}`} onChange={(e) => exec({ cmd: 'setParam', part: sel.id, key: k, value: e.target.checked ? 1 : 0 })} />
+                        <Checkbox defaultChecked={v >= 0.5} key={`${sel.id}.${k}.${v}`} onChange={(e) => exec({ cmd: 'setParam', part: sel.id, key: k, value: e.target.checked ? 1 : 0 })} />
                       </label>
                     ) : (
                       <label key={k} className="field">
                         {PARAM_LABELS[k] ?? k}
-                        <input
-                          type="number"
-                          step="any"
-                          defaultValue={v}
-                          key={`${sel.id}.${k}.${v}`}
-                          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-                          onBlur={(e) => +e.target.value !== v && exec({ cmd: 'setParam', part: sel.id, key: k, value: +e.target.value })}
-                        />
+                        <NumberInput key={`${sel.id}.${k}.${v}`} value={v} step="any" onCommit={(value) => exec({ cmd: 'setParam', part: sel.id, key: k, value })} />
                       </label>
                     ),
                   )}
@@ -884,12 +884,12 @@ export function App() {
                     {backend?.ports && (
                       <label className="field">
                         Serial port
-                        <select value={port} onFocus={() => backend.ports!().then(setPorts)} onChange={(e) => setPort(e.target.value)}>
+                        <Select value={port} onFocus={() => backend.ports!().then(setPorts)} onChange={(e) => setPort(e.target.value)}>
                           <option value="">choose…</option>
                           {ports.map((p) => (
                             <option key={p}>{p}</option>
                           ))}
-                        </select>
+                        </Select>
                       </label>
                     )}
                     <label className="field">
@@ -910,7 +910,7 @@ export function App() {
                   return key === 'on' ? (
                     <label key={key} className="field">
                       {label}
-                      <input type="checkbox" checked={value > 0.5} onChange={(e) => set(e.target.checked ? 1 : 0)} />
+                      <Checkbox checked={value > 0.5} onChange={(e) => set(e.target.checked ? 1 : 0)} />
                     </label>
                   ) : (
                     <label key={key} className="field">
@@ -947,11 +947,11 @@ export function App() {
           </section>
           <section className="grow">
             <div className="tabs">
-              <button className={tab === 'serial' ? 'on' : ''} onClick={() => setTab('serial')}>Serial monitor</button>
-              <button className={tab === 'sketch' ? 'on' : ''} onClick={() => setTab('sketch')}>Sketch</button>
-              <button className={tab === 'analysis' ? 'on' : ''} onClick={() => setTab('analysis')}>Analysis</button>
-              {editing && <button className={tab === 'component' ? 'on' : ''} onClick={() => setTab('component')}>Component</button>}
-              {editingMech && <button className={tab === 'bench' ? 'on' : ''} onClick={() => setTab('bench')}>Bench</button>}
+              <Button className={tab === 'serial' ? 'on' : ''} onClick={() => setTab('serial')}>Serial monitor</Button>
+              <Button className={tab === 'sketch' ? 'on' : ''} onClick={() => setTab('sketch')}>Sketch</Button>
+              <Button className={tab === 'analysis' ? 'on' : ''} onClick={() => setTab('analysis')}>Analysis</Button>
+              {editing && <Button className={tab === 'component' ? 'on' : ''} onClick={() => setTab('component')}>Component</Button>}
+              {editingMech && <Button className={tab === 'bench' ? 'on' : ''} onClick={() => setTab('bench')}>Bench</Button>}
             </div>
             {tab === 'bench' && editingMech ? (
               <MechEditor key={JSON.stringify(editingMech) + mechFocus} mech={editingMech} focus={mechFocus} save={saveMech} remove={mech ? () => saveMech(null) : undefined} close={closeMech} />
@@ -972,11 +972,11 @@ export function App() {
                 <>
                   <div className="row">
                     {boardParts.length > 1 ? (
-                      <select value={code.id} onChange={(e) => setCodeBoard(e.target.value)} aria-label="Sketch board">
+                      <Select className="sketch-select" value={code.id} onChange={(e) => setCodeBoard(e.target.value)} aria-label="Sketch board">
                         {boardParts.map((p) => (
                           <option key={p.id} value={p.id}>{p.id}</option>
                         ))}
-                      </select>
+                      </Select>
                     ) : (
                       <b>{code.id}</b>
                     )}
@@ -984,24 +984,24 @@ export function App() {
                       {isPython(code) ? 'MicroPython main.py' : accurateParam(code) ? 'Arduino sketch · accurate mode' : 'Arduino sketch · fast mode'}
                     </span>
                   </div>
-                  <textarea className="code" spellCheck={false} value={codeText} onChange={(e) => setSketches((s) => ({ ...s, [code.id]: e.target.value }))} aria-label="Sketch source" />
-                  <button className="primary" onClick={build} disabled={building}>{building ? 'Building…' : isPython(code) ? 'Run script' : 'Build & run'}</button>
+                  <TextArea className="code" spellCheck={false} value={codeText} onChange={(e) => setSketches((s) => ({ ...s, [code.id]: e.target.value }))} aria-label="Sketch source" />
+                  <Button className="primary" onClick={build} disabled={building}>{building ? 'Building…' : isPython(code) ? 'Run script' : 'Build & run'}</Button>
                 </>
               )
             ) : (
               <>
                 {tab === 'serial' && monitored.length > 1 && (
-                  <select value={monitorBoard} onChange={(e) => setMonitor(e.target.value)} aria-label="Serial monitor board">
+                  <Select className="serial-select" value={monitorBoard} onChange={(e) => setMonitor(e.target.value)} aria-label="Serial monitor board">
                     {monitored.map((b) => (
                       <option key={b} value={b}>{b}</option>
                     ))}
-                  </select>
+                  </Select>
                 )}
                 <pre data-testid="serial" ref={outRef}>{serial}</pre>
                 {tab === 'serial' && monitorBoard && boards.includes(monitorBoard) && (
                   <form className="serial-input" onSubmit={sendSerial}>
-                    <input type="text" name="line" placeholder={`Send to ${monitorBoard} (Enter)`} aria-label="Serial input" autoComplete="off" />
-                    <button type="submit" className="primary">Send</button>
+                    <TextInput name="line" placeholder={`Send to ${monitorBoard} (Enter)`} aria-label="Serial input" autoComplete="off" />
+                    <Button type="submit" className="primary">Send</Button>
                   </form>
                 )}
               </>

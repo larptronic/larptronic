@@ -1,6 +1,7 @@
 // Editor for a project component (`user/<name>`): pins, params and its Rhai behavior.
 // Validation and the compile check happen in the core on `defineComponent`; errors come back to the alert.
 import type { PartDef } from './library';
+import { Button, TextArea, TextInput } from './widgets';
 
 const TEMPLATE = `// Hooks: init(), on_pin_change(pin, high), on_timer(). State lives in \`this\`.
 // API: read(pin) volts, is_high(pin), drive(pin, volts), release(pin), timer(ms), now_ms(), param(key), show(text), print(text)
@@ -51,24 +52,24 @@ export function ComponentEditor({ def, save, remove, close }: { def: PartDef; sa
       <h3>{isNew ? 'New component' : `Edit ${def.id}`}</h3>
       {isNew && (
         <label className="field">
-          Id <input name="slug" required pattern="[a-z0-9-]+" placeholder="my-sensor" aria-label="Component id" />
+          Id <TextInput name="slug" required pattern="[a-z0-9-]+" placeholder="my-sensor" aria-label="Component id" />
         </label>
       )}
       <label className="field">
-        Name <input name="name" defaultValue={def.name} aria-label="Component name" />
+        Name <TextInput name="name" defaultValue={def.name} aria-label="Component name" />
       </label>
       <label className="field">
-        Pins <input name="pins" defaultValue={def.pins.map((p) => p.id).join(', ')} title="Comma separated; GND is ground, VCC/VIN/3V3/5V power, the rest io" aria-label="Component pins" />
+        Pins <TextInput name="pins" defaultValue={def.pins.map((p) => p.id).join(', ')} title="Comma separated; GND is ground, VCC/VIN/3V3/5V power, the rest io" aria-label="Component pins" />
       </label>
       <label className="field">
         Params
-        <textarea name="params" rows={2} defaultValue={Object.entries(def.model.params).map(([k, v]) => `${k} = ${v}`).join('\n')} aria-label="Component params" />
+        <TextArea name="params" rows={2} defaultValue={Object.entries(def.model.params).map(([k, v]) => `${k} = ${v}`).join('\n')} aria-label="Component params" />
       </label>
-      <textarea name="source" className="code" spellCheck={false} defaultValue={def.model.source} aria-label="Component source" />
+      <TextArea name="source" className="code" spellCheck={false} defaultValue={def.model.source} aria-label="Component source" />
       <div className="row">
-        <button type="submit">Save component</button>
-        {remove && <button type="button" onClick={remove}>Delete</button>}
-        <button type="button" onClick={close}>Close</button>
+        <Button type="submit">Save component</Button>
+        {remove && <Button type="button" onClick={remove}>Delete</Button>}
+        <Button type="button" onClick={close}>Close</Button>
       </div>
     </form>
   );
