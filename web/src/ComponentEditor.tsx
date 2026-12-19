@@ -1,7 +1,7 @@
 // Editor for a project component (`user/<name>`): pins, params and its Rhai behavior.
 // Validation and the compile check happen in the core on `defineComponent`; errors come back to the alert.
 import type { PartDef } from './library';
-import { Button, TextArea, TextInput } from './widgets';
+import { Button, CodeEditor, TextArea, TextInput } from './widgets';
 
 const TEMPLATE = `// Hooks: init(), on_pin_change(pin, high), on_timer(). State lives in \`this\`.
 // API: read(pin) volts, is_high(pin), drive(pin, volts), release(pin), timer(ms), now_ms(), param(key), show(text), print(text)
@@ -65,7 +65,7 @@ export function ComponentEditor({ def, save, remove, close }: { def: PartDef; sa
         Params
         <TextArea name="params" rows={2} defaultValue={Object.entries(def.model.params).map(([k, v]) => `${k} = ${v}`).join('\n')} aria-label="Component params" />
       </label>
-      <TextArea name="source" className="code" spellCheck={false} defaultValue={def.model.source} aria-label="Component source" />
+      <CodeEditor language="rhai" name="source" defaultValue={def.model.source} aria-label="Component source" />
       <div className="row">
         <Button type="submit">Save component</Button>
         {remove && <Button type="button" onClick={remove}>Delete</Button>}

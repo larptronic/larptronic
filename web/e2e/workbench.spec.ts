@@ -562,3 +562,20 @@ test('a HEX file is flashed to a real Uno over Web Serial (STK500)', async ({ pa
   // The image starts with the reset vector: a JMP (0x0C94) at 0x0000.
   expect(head.slice(0, 2)).toEqual([0x0c, 0x94]);
 });
+
+test('code editors highlight sketches, components and bench JSON', async ({ page }) => {
+  await open(page, 'blink');
+  await page.getByRole('button', { name: 'Sketch', exact: true }).click();
+  await page.getByLabel('Sketch source').fill('// note\nvoid setup() { Serial.begin(9600); }\n');
+  const highlight = page.locator('.code-highlight');
+  await expect(highlight.locator('.tok-comment')).toHaveText('// note');
+  await expect(highlight.locator('.tok-type').first()).toHaveText('void');
+  await expect(highlight.locator('.tok-function').first()).toHaveText('setup');
+  await expect(highlight.locator('.tok-number')).toHaveText('9600');
+  await page.getByRole('button', { name: '+ New component…' }).click();
+  await expect(page.locator('.code-editor .tok-keyword').first()).toHaveText('fn');
+  await expect(page.locator('.code-editor .tok-string').first()).toContainText('"OUT"');
+  await page.getByRole('button', { name: '+ 3D bench…' }).click();
+  await expect(page.locator('.code-editor .tok-property').first()).toContainText('"bodies"');
+  await expect(page.locator('.code-editor .tok-keyword').first()).toHaveText('true');
+});

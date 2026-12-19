@@ -4,7 +4,7 @@ import { capabilities, createBackend, type SimBackend } from './backend/api';
 import type { Command, Firmware, Mech, Project, RunReport } from './backend/types';
 import { ComponentEditor, NEW_COMPONENT } from './ComponentEditor';
 import { Icon } from './icons';
-import { Button, Checkbox, FileButton, NumberInput, Select, TextArea, TextInput } from './widgets';
+import { Button, Checkbox, CodeEditor, FileButton, NumberInput, Select, TextInput } from './widgets';
 import { MechEditor, NEW_MECH } from './MechEditor';
 import { isBoard, isPython, modelOf, partDef, PARTS, setProjectComponents, sketchFile } from './library';
 import { layoutOf } from './parts';
@@ -984,7 +984,7 @@ export function App() {
                       {isPython(code) ? 'MicroPython main.py' : accurateParam(code) ? 'Arduino sketch · accurate mode' : 'Arduino sketch · fast mode'}
                     </span>
                   </div>
-                  <TextArea className="code" spellCheck={false} value={codeText} onChange={(e) => setSketches((s) => ({ ...s, [code.id]: e.target.value }))} aria-label="Sketch source" />
+                  <CodeEditor language={isPython(code) ? 'python' : 'cpp'} value={codeText} onChange={(e) => setSketches((s) => ({ ...s, [code.id]: e.target.value }))} aria-label="Sketch source" />
                   <Button className="primary" onClick={build} disabled={building}>{building ? 'Building…' : isPython(code) ? 'Run script' : 'Build & run'}</Button>
                 </>
               )

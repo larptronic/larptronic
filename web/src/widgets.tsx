@@ -4,6 +4,7 @@ import {
   forwardRef,
   isValidElement,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ButtonHTMLAttributes,
@@ -15,6 +16,7 @@ import {
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from 'react';
+import { tokenize, type Language } from './highlight';
 import { Icon } from './icons';
 
 export function Button({ className = '', ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
@@ -47,6 +49,39 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<H
   ref,
 ) {
   return <textarea ref={ref} className={`input ${className}`.trim()} {...props} />;
+});
+
+export const CodeEditor = forwardRef<
+  HTMLTextAreaElement,
+  TextareaHTMLAttributes<HTMLTextAreaElement> & { language?: Language }
+>(function CodeEditor({ className = '', language = 'cpp', value, defaultValue, onChange, onScroll, ...props }, ref) {
+  const [inner, setInner] = useState(String(defaultValue ?? ''));
+  const code = value !== undefined ? String(value) : inner;
+  const tokens = useMemo(() => tokenize(code, language), [code, language]);
+  return (
+    <div className={`code-editor ${className}`.trim()}>
+      <pre className="code-highlight" aria-hidden="true"><code>{tokens.map((t, i) => (t.type === 'plain' ? t.value : <span key={i} className={`tok-${t.type}`}>{t.value}</span>))}</code></pre>
+      <TextArea
+        ref={ref}
+        className="code-input"
+        spellCheck={false}
+        {...props}
+        {...(value !== undefined ? { value } : { defaultValue })}
+        onChange={(e) => {
+          if (value === undefined) setInner(e.target.value);
+          onChange?.(e);
+        }}
+        onScroll={(e) => {
+          const pre = e.currentTarget.previousElementSibling as HTMLElement | null;
+          if (pre) {
+            pre.scrollTop = e.currentTarget.scrollTop;
+            pre.scrollLeft = e.currentTarget.scrollLeft;
+          }
+          onScroll?.(e);
+        }}
+      />
+    </div>
+  );
 });
 
 export function Checkbox({ className = '', ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>) {

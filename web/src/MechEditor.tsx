@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Mech } from './backend/types';
 import { Icon } from './icons';
-import { Button, TextArea } from './widgets';
+import { Button, CodeEditor } from './widgets';
 
 export const NEW_MECH: Mech = {
   bodies: [{ id: 'ground', shape: { box: [1, 0.02, 1] }, pos: [0, -0.01, 0], fixed: true }],
@@ -70,7 +70,7 @@ export function MechEditor({ mech, focus, save, remove, close }: { mech: Mech; f
         <Button type="button" aria-label="+ Mount" onClick={() => add((m) => (m.mounts ??= []).push({ part: 'part-id', body: bodies(m).at(-1) }))}><Icon name="plus" />Mount</Button>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
-      <TextArea ref={area} className="code" spellCheck={false} value={text} onChange={(e) => setText(e.target.value)} aria-label="Bench JSON" />
+      <CodeEditor ref={area} language="json" value={text} onChange={(e) => setText(e.target.value)} aria-label="Bench JSON" />
       <div className="row">
         <Button type="submit">Save bench</Button>
         {remove && <Button type="button" onClick={remove}>Remove bench</Button>}
