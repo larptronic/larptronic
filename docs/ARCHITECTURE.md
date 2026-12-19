@@ -1163,3 +1163,14 @@ Deviations: no `faer`, no cluster decomposition and a numeric Jacobian: one dens
 - Errors are collected per feature: a wrong dimension (length vs angle), a conflicting or unconverged sketch, an open or branched profile, a missing body, a non-construction revolve axis, a bad count. A feature that uses a failed one reports "uses failed feature X".
 
 Deviations: the IR is serde data (JSON in tests), not postcard bytes yet; sketches sit on principal or datum planes only (not on faces); no hole detection inside profiles (left to the executor); patterns and mirrors take whole features, not faces; Sweep/Loft/Shell op variants not reserved yet; nothing evaluates the IR until the OCCT executor lands.
+
+**Wires on the circuit canvas** done:
+- Wires are drawn as 3.5-unit ribbons with an outline in the canvas colour, instead of 1 px lines. A dot marks every wired pin, and a bigger one marks a pin where several wires meet.
+- Colour comes from the net unless the user picks one: grey for ground, red for supply, and the theme's other colours for signal nets. Hovering a wire or pin haloes its whole net and dims the others.
+- A wire's first leg leaves its pin the way the pin faces (vertically from top and bottom headers), so wires from one header fan out instead of overlapping.
+- Clicking a wire selects it, outside part bodies: inside a part the part wins, so buttons stay pressable. Del deletes it.
+- The selected wire shows handles. Drag an end onto another pin to reconnect it. Drag a leg's midpoint to add a bend (snapped to a 5-unit grid). Drag a bend to move it; double-click it to remove it.
+- The inspector shows the wire's net and pins, colour swatches plus a custom colour, and "Straighten".
+- Every edit is one undoable `updateWire` command. `Wire` gains optional `points` (bend points) and `color`; neither is written when empty, so older projects save unchanged.
+
+Deviations: nets for colouring are computed from wires only, so pins a part ties together internally are separate nets on the canvas; a wire whose whole route lies over part bodies (e.g. between two pins of one board) cannot be clicked yet.

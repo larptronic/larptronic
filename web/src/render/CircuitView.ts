@@ -1,20 +1,38 @@
 // GPU circuit canvas (ADR-009): three.js orthographic scene; per-frame state (LED glow,
 // diagnostics outline) changes material uniforms only, never the DOM.
 import * as THREE from 'three';
-import type { Project, RunReport } from '../backend/types';
+import type { Project, RunReport, Wire } from '../backend/types';
 import type { Live } from '../parts';
 import { modelOf, partDef } from '../library';
 import { layoutOf } from '../parts';
+import { discGeometry, distToPath, netsOf, ribbon, route, type NetKind, type Pt } from './wires';
 
 export interface ViewCallbacks {
   select(id: string | null): void;
   moved(id: string, x: number, y: number): void;
   wire(a: string, b: string): void;
+  selectWire(id: string | null): void;
+  /** Endpoints, bend points or colour changed: one undoable command. */
+  updateWire(w: Wire): void;
   press(id: string, down: boolean): void;
   isRunning(): boolean;
 }
 
-type Hit = { kind: 'pin'; ref: string } | { kind: 'part'; id: string } | null;
+type Hit =
+  | { kind: 'pin'; ref: string }
+  | { kind: 'part'; id: string }
+  | { kind: 'wire'; id: string }
+  /** Handles of the selected wire: an end, a bend point, or a segment midpoint (adds a bend). */
+  | { kind: 'end'; end: 'a' | 'b' }
+  | { kind: 'bend'; i: number }
+  | { kind: 'mid'; i: number }
+  | null;
+
+type Drag = { mode: 'part' | 'pan' | 'wire' | 'press' | 'bend' | 'end'; id?: string; ref?: string; sx: number; sy: number; ox: number; oy: number; moved: boolean; i?: number; pts?: Pt[]; end?: 'a' | 'b' };
+
+const WIRE = 3.5; // ribbon width, world units
+const WIRE_HIT = 6; // screen px
+const GRID = 5;
 
 interface PartNode {
   group: THREE.Group;
@@ -34,23 +52,27 @@ export class CircuitView {
   private project: Project | null = null;
   private nodes = new Map<string, PartNode>();
   private wires = new THREE.Group();
+  private overlay = new THREE.Group();
+  private selWire: string | null = null;
+  private hoverNet: number | null = null;
+  private nets: ReturnType<typeof netsOf> = { net: new Map(), kind: [] };
   private rubber = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffffff }));
   private center = new THREE.Vector2(330, 140);
   private zoom = 1.2;
   private dirty = true;
-  private drag: { mode: 'part' | 'pan' | 'wire' | 'press'; id?: string; ref?: string; sx: number; sy: number; ox: number; oy: number; moved: boolean } | null = null;
+  private drag: Drag | null = null;
   private selected: string | null = null;
   private ro: ResizeObserver;
   private raf = 0;
   private frame: RunReport | null = null;
-  private theme = { selection: '#5ac8fa', accent: '#5ac8fa', error: '#ff453a', warning: '#ffa500', wires: ['#ff9f0a', '#30d158', '#64d2ff'] };
+  private theme = { selection: '#5ac8fa', accent: '#5ac8fa', error: '#ff453a', warning: '#ffa500', canvas: '#1c1c1e', ground: '#8e8e93', supply: '#ff453a', wires: ['#ff9f0a', '#30d158', '#64d2ff'] };
 
   constructor(private canvas: HTMLCanvasElement, private cb: ViewCallbacks) {
     // Transparent canvas: the dotted bench grid behind it is themed with CSS.
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
     this.renderer.setPixelRatio(window.devicePixelRatio);
     this.readTheme();
-    this.scene.add(this.wires, this.rubber);
+    this.scene.add(this.wires, this.overlay, this.rubber);
     this.rubber.visible = false;
     this.ro = new ResizeObserver(() => this.invalidate());
     this.ro.observe(canvas);
@@ -58,6 +80,7 @@ export class CircuitView {
     canvas.addEventListener('pointermove', this.onMove);
     canvas.addEventListener('pointerup', this.onUp);
     canvas.addEventListener('wheel', this.onWheel, { passive: false });
+    canvas.addEventListener('dblclick', this.onDouble);
     const loop = () => {
       this.raf = requestAnimationFrame(loop);
       if (this.dirty) this.render();
@@ -90,7 +113,12 @@ export class CircuitView {
       accent: v('--accent', '#5ac8fa'),
       error: v('--danger', '#ff453a'),
       warning: v('--warn', '#ffa500'),
-      wires: [1, 2, 3, 4, 5, 6].map((i) => v(`--wire-${i}`, '#888888')),
+      canvas: v('--canvas', '#1c1c1e'),
+      // Ground and supply keep their colours on every theme; signals take the theme's others.
+      ground: v('--wire-6', '#8e8e93'),
+      supply: v('--wire-5', '#ff453a'),
+      // Not the accent: on themes with a red accent it would read as a supply.
+      wires: [v('--wire-2', '#0090ff'), v('--wire-3', '#30a46c'), v('--wire-4', '#f76b15'), '#8e4ec6'],
     };
     (this.rubber.material as THREE.LineBasicMaterial).color.set(this.theme.selection);
   }
@@ -98,13 +126,14 @@ export class CircuitView {
   /** Re-reads the CSS theme tokens; parts are rebuilt so their label ink follows the palette. */
   setTheme() {
     this.readTheme();
-    if (this.project) this.setProject(this.project, this.selected);
+    if (this.project) this.setProject(this.project, this.selected, this.selWire);
     this.invalidate();
   }
 
-  setProject(p: Project, selected: string | null) {
+  setProject(p: Project, selected: string | null, selWire: string | null = null) {
     this.project = p;
     this.selected = selected;
+    this.selWire = selWire;
     for (const n of this.nodes.values()) this.scene.remove(n.group);
     this.nodes.clear();
     for (const part of p.parts) {
@@ -210,17 +239,80 @@ export class CircuitView {
     return [n.group.position.x + at[0], n.group.position.y - at[1]];
   }
 
-  private rebuildWires() {
+  /** Colour of a wire: the user's choice, else ground/supply/signal by net. */
+  wireColor(w: Wire): string {
+    if (w.color) return w.color;
+    const n = this.nets.net.get(w.a) ?? 0;
+    const kind: NetKind = this.nets.kind[n] ?? 'signal';
+    return kind === 'ground' ? this.theme.ground : kind === 'supply' ? this.theme.supply : this.theme.wires[n % this.theme.wires.length];
+  }
+
+  /** World control points a → bends → b; `pts` overrides the bends (project coordinates) while dragging. */
+  private ctrl(w: Wire, pts = w.points ?? []): Pt[] | null {
+    const a = this.pinWorld(w.a);
+    const b = this.pinWorld(w.b);
+    if (!a || !b) return null;
+    return [a, ...pts.map(([x, y]): Pt => [x, -y]), b];
+  }
+
+  /** The wire's drawn path; it leaves `a` vertically when that pin sits on a top or bottom edge. */
+  private path(w: Wire, ctrl: Pt[]): Pt[] {
+    const [id, pin] = w.a.split('.');
+    const part = this.project?.parts.find((p) => p.id === id);
+    const l = part && layoutOf(part.kind);
+    const at = l?.pins[pin];
+    const vertical = !!at && Math.min(at[1], l!.h - at[1]) < Math.min(at[0], l!.w - at[0]);
+    return route(ctrl, vertical);
+  }
+
+  private rebuildWires(drag?: { id: string; pts: Pt[] }) {
     this.wires.clear();
-    const colors = this.theme.wires.map((c) => new THREE.Color(c));
-    this.project?.wires.forEach((w, i) => {
-      const a = this.pinWorld(w.a);
-      const b = this.pinWorld(w.b);
-      if (!a || !b) return;
-      // Orthogonal route with one elbow.
-      const pts = [new THREE.Vector3(a[0], a[1], 0.3), new THREE.Vector3(b[0], a[1], 0.3), new THREE.Vector3(b[0], b[1], 0.3)];
-      this.wires.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: colors[i % colors.length] })));
-    });
+    this.overlay.clear();
+    const wires = this.project?.wires ?? [];
+    this.nets = netsOf(wires);
+    const mesh = (g: THREE.BufferGeometry, color: string, opacity = 1) => new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity, side: THREE.DoubleSide }));
+    const lit = (ref: string) => this.hoverNet !== null && this.nets.net.get(ref) === this.hoverNet;
+    for (const w of wires) {
+      const ctrl = this.ctrl(w, drag?.id === w.id ? drag.pts : undefined);
+      if (!ctrl) continue;
+      const path = this.path(w, ctrl);
+      const on = w.id === this.selWire || lit(w.a);
+      // Dim the other nets while one is highlighted, so it reads at a glance.
+      const dim = this.hoverNet !== null && !lit(w.a) && w.id !== this.selWire;
+      if (on) this.wires.add(mesh(ribbon(path, WIRE + 6, 0.28), this.theme.selection, 0.45));
+      this.wires.add(mesh(ribbon(path, WIRE + 2, 0.29), this.theme.canvas, dim ? 0.4 : 1));
+      this.wires.add(mesh(ribbon(path, WIRE, 0.3), this.wireColor(w), dim ? 0.4 : 1));
+    }
+    // A dot on every wired pin; a bigger one where several wires meet.
+    const count = new Map<string, number>();
+    for (const w of wires) for (const p of [w.a, w.b]) count.set(p, (count.get(p) ?? 0) + 1);
+    for (const [ref, n] of count) {
+      const at = this.pinWorld(ref);
+      const w = wires.find((x) => x.a === ref || x.b === ref)!;
+      if (!at) continue;
+      const r = n > 1 ? 4.5 : 3;
+      if (lit(ref)) this.overlay.add(mesh(discGeometry(at[0], at[1], r + 3.5, 0.31), this.theme.selection, 0.6));
+      this.overlay.add(mesh(discGeometry(at[0], at[1], r + 1, 0.32), this.theme.canvas));
+      this.overlay.add(mesh(discGeometry(at[0], at[1], r, 0.33), this.wireColor(w)));
+    }
+    // Handles on the selected wire: its ends, its bends, and a midpoint on each leg to add a bend.
+    const sel = wires.find((w) => w.id === this.selWire);
+    const ctrl = sel && this.ctrl(sel, drag?.id === sel.id ? drag.pts : undefined);
+    if (ctrl) {
+      const ring = (p: Pt, r: number, color: string) => {
+        this.overlay.add(mesh(discGeometry(p[0], p[1], r + 1.5, 0.5), this.theme.canvas));
+        this.overlay.add(mesh(discGeometry(p[0], p[1], r, 0.51), color));
+      };
+      ring(ctrl[0], 5, this.theme.selection);
+      ring(ctrl[ctrl.length - 1], 5, this.theme.selection);
+      ctrl.slice(1, -1).forEach((p) => ring(p, 4, this.theme.accent));
+      this.mids(ctrl).forEach((p) => ring(p, 2.5, this.theme.selection));
+    }
+  }
+
+  /** Midpoints between consecutive control points, where dragging inserts a bend. */
+  private mids(ctrl: Pt[]): Pt[] {
+    return ctrl.slice(1).map((q, i): Pt => [(ctrl[i][0] + q[0]) / 2, (ctrl[i][1] + q[1]) / 2]);
   }
 
   private toWorld(ev: PointerEvent | WheelEvent): [number, number] {
@@ -230,6 +322,18 @@ export class CircuitView {
 
   private hit(wx: number, wy: number): Hit {
     if (!this.project) return null;
+    const tol = WIRE_HIT / this.zoom;
+    const sel = this.project.wires.find((w) => w.id === this.selWire);
+    const ctrl = sel && this.ctrl(sel);
+    if (ctrl) {
+      const near = (p: Pt) => Math.hypot(p[0] - wx, p[1] - wy) <= tol;
+      if (near(ctrl[0])) return { kind: 'end', end: 'a' };
+      if (near(ctrl[ctrl.length - 1])) return { kind: 'end', end: 'b' };
+      const bend = ctrl.slice(1, -1).findIndex(near);
+      if (bend >= 0) return { kind: 'bend', i: bend };
+      const mid = this.mids(ctrl).findIndex(near);
+      if (mid >= 0) return { kind: 'mid', i: mid };
+    }
     for (const part of [...this.project.parts].reverse()) {
       for (const pin of Object.keys(layoutOf(part.kind)!.pins)) {
         const p = this.pinWorld(`${part.id}.${pin}`)!;
@@ -240,22 +344,48 @@ export class CircuitView {
       const l = layoutOf(part.kind)!;
       if (wx >= part.x && wx <= part.x + l.w && -wy >= part.y && -wy <= part.y + l.h) return { kind: 'part', id: part.id };
     }
+    // Inside a part the part wins (buttons stay pressable where a wire crosses them);
+    // wires are picked along their legs outside parts. The last drawn wins.
+    for (const w of [...this.project.wires].reverse()) {
+      const c = this.ctrl(w);
+      if (c && distToPath(this.path(w, c), [wx, wy]) <= tol) return { kind: 'wire', id: w.id };
+    }
     return null;
+  }
+
+  private selectWire(id: string | null) {
+    if (id !== this.selWire) {
+      this.selWire = id;
+      this.cb.selectWire(id);
+      this.rebuildWires();
+    }
   }
 
   private onDown = (ev: PointerEvent) => {
     this.canvas.setPointerCapture(ev.pointerId);
     const [wx, wy] = this.toWorld(ev);
     const h = this.hit(wx, wy);
-    const base = { sx: ev.clientX, sy: ev.clientY, moved: false };
-    if (h?.kind === 'pin') {
-      this.drag = { mode: 'wire', ref: h.ref, ...base, ox: 0, oy: 0 };
+    const base = { sx: ev.clientX, sy: ev.clientY, moved: false, ox: 0, oy: 0 };
+    const sel = this.project?.wires.find((w) => w.id === this.selWire);
+    if (h?.kind === 'end') {
+      this.drag = { mode: 'end', end: h.end, ...base };
+    } else if (h?.kind === 'bend' || h?.kind === 'mid') {
+      const pts = (sel!.points ?? []).map((p): Pt => [...p]);
+      if (h.kind === 'mid') pts.splice(h.i, 0, [wx, -wy]); // the new bend starts under the pointer
+      this.drag = { mode: 'bend', i: h.i, pts, ...base, ox: pts[h.i][0], oy: pts[h.i][1] };
+    } else if (h?.kind === 'pin') {
+      this.drag = { mode: 'wire', ref: h.ref, ...base };
+    } else if (h?.kind === 'wire') {
+      this.selected = null;
+      this.cb.select(null);
+      this.selectWire(h.id);
     } else if (h?.kind === 'part') {
       const part = this.project!.parts.find((p) => p.id === h.id)!;
+      this.selectWire(null);
       this.selected = h.id;
       this.cb.select(h.id);
       if (['button', 'switch', 'spdt'].includes(modelOf(part.kind)!) && this.cb.isRunning()) {
-        this.drag = { mode: 'press', id: h.id, ...base, ox: 0, oy: 0 };
+        this.drag = { mode: 'press', id: h.id, ...base };
         const pressed = this.nodes.get(h.id)!.pressed;
         if (pressed) pressed.visible = true;
         this.cb.press(h.id, true);
@@ -265,16 +395,31 @@ export class CircuitView {
     } else {
       this.selected = null;
       this.cb.select(null);
+      this.selectWire(null);
       this.drag = { mode: 'pan', ...base, ox: this.center.x, oy: this.center.y };
     }
     this.invalidate();
+  };
+
+  /** Double-clicking a bend point removes it. */
+  private onDouble = (ev: MouseEvent) => {
+    const h = this.hit(...this.toWorld(ev as PointerEvent));
+    const sel = this.project?.wires.find((w) => w.id === this.selWire);
+    if (h?.kind === 'bend' && sel) this.cb.updateWire({ ...sel, points: (sel.points ?? []).filter((_, i) => i !== h.i) });
   };
 
   private onMove = (ev: PointerEvent) => {
     const d = this.drag;
     if (!d) {
       const h = this.hit(...this.toWorld(ev));
-      this.canvas.style.cursor = h?.kind === 'pin' ? 'crosshair' : h ? 'pointer' : 'default';
+      this.canvas.style.cursor = h?.kind === 'pin' ? 'crosshair' : h?.kind === 'bend' || h?.kind === 'mid' || h?.kind === 'end' ? 'move' : h ? 'pointer' : 'default';
+      const w = h?.kind === 'wire' ? this.project!.wires.find((x) => x.id === h.id) : undefined;
+      const net = h?.kind === 'pin' ? this.nets.net.get(h.ref) : w ? this.nets.net.get(w.a) : undefined;
+      if ((net ?? null) !== this.hoverNet) {
+        this.hoverNet = net ?? null;
+        this.rebuildWires();
+        this.invalidate();
+      }
       return;
     }
     const dx = (ev.clientX - d.sx) / this.zoom;
@@ -290,8 +435,14 @@ export class CircuitView {
       Object.assign(part, { x: Math.round(d.ox + dx), y: Math.round(d.oy + dy) });
       this.rebuildWires();
       Object.assign(part, saved);
-    } else if (d.mode === 'wire') {
-      const a = this.pinWorld(d.ref!)!;
+    } else if (d.mode === 'bend') {
+      // Bends snap to the grid so legs line up straight.
+      d.pts![d.i!] = [Math.round((d.ox + dx) / GRID) * GRID, Math.round((d.oy + dy) / GRID) * GRID];
+      this.rebuildWires({ id: this.selWire!, pts: d.pts! });
+    } else if (d.mode === 'wire' || d.mode === 'end') {
+      const sel = this.project!.wires.find((w) => w.id === this.selWire);
+      const from = d.mode === 'wire' ? d.ref! : d.end === 'a' ? sel!.b : sel!.a;
+      const a = this.pinWorld(from)!;
       const [wx, wy] = this.toWorld(ev);
       this.rubber.geometry.setFromPoints([new THREE.Vector3(a[0], a[1], 0.4), new THREE.Vector3(wx, wy, 0.4)]);
       this.rubber.visible = true;
@@ -304,11 +455,19 @@ export class CircuitView {
     this.drag = null;
     this.rubber.visible = false;
     if (!d) return;
+    const sel = this.project?.wires.find((w) => w.id === this.selWire);
     if (d.mode === 'part' && d.moved) {
       this.cb.moved(d.id!, Math.round(d.ox + (ev.clientX - d.sx) / this.zoom), Math.round(d.oy + (ev.clientY - d.sy) / this.zoom));
     } else if (d.mode === 'wire') {
       const h = this.hit(...this.toWorld(ev));
       if (h?.kind === 'pin' && h.ref !== d.ref) this.cb.wire(d.ref!, h.ref);
+    } else if (d.mode === 'end' && sel) {
+      const h = this.hit(...this.toWorld(ev));
+      const other = d.end === 'a' ? sel.b : sel.a;
+      if (h?.kind === 'pin' && h.ref !== other && h.ref !== sel[d.end!]) this.cb.updateWire({ ...sel, [d.end!]: h.ref });
+    } else if (d.mode === 'bend' && sel) {
+      if (d.moved) this.cb.updateWire({ ...sel, points: d.pts! });
+      else this.rebuildWires(); // a click on a midpoint adds nothing
     } else if (d.mode === 'press') {
       const pressed = this.nodes.get(d.id!)!.pressed;
       if (pressed) pressed.visible = false;
