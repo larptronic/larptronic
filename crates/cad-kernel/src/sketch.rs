@@ -97,6 +97,9 @@ pub struct Sketch {
     pub points: Vec<[f64; 2]>,
     pub curves: Vec<Curve>,
     pub constraints: Vec<Constraint>,
+    /// Curves that guide but are not part of the profile (e.g. a revolve axis).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub construction: Vec<usize>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -522,6 +525,7 @@ mod tests {
     /// A rough quadrilateral: points 0..4, lines 0..4 around it.
     fn quad() -> Sketch {
         Sketch {
+            construction: vec![],
             points: vec![[0.3, -0.2], [9.0, 0.8], [11.0, 6.5], [-0.5, 4.0]],
             curves: (0..4)
                 .map(|i| Curve::Line {
@@ -655,6 +659,7 @@ mod tests {
         // straight down from the circle center to a point on the circle; points 6 and
         // 7 mirror across line 3.
         let mut s = Sketch {
+            construction: vec![],
             points: vec![
                 [-20.0, 9.0],
                 [21.0, 11.0],
@@ -744,6 +749,7 @@ mod tests {
         for _ in 0..50 {
             let (w, h) = (1.0 + 99.0 * rnd(), 1.0 + 99.0 * rnd());
             let mut s = Sketch {
+                construction: vec![],
                 points: [[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]]
                     .iter()
                     .map(|p| [p[0] + 3.0 * (rnd() - 0.5), p[1] + 3.0 * (rnd() - 0.5)])
