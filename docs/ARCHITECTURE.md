@@ -1169,8 +1169,17 @@ Deviations: the IR is serde data (JSON in tests), not postcard bytes yet; sketch
 - Colour comes from the net unless the user picks one: grey for ground, red for supply, and the theme's other colours for signal nets. Hovering a wire or pin haloes its whole net and dims the others.
 - A wire's first leg leaves its pin the way the pin faces (vertically from top and bottom headers), so wires from one header fan out instead of overlapping.
 - Clicking a wire selects it, outside part bodies: inside a part the part wins, so buttons stay pressable. Del deletes it.
-- The selected wire shows handles. Drag an end onto another pin to reconnect it. Drag a leg's midpoint, or press anywhere on any wire and drag, to add a bend there (snapped to a 5-unit grid); double-clicking a wire adds one where it was clicked. The new bend goes into the leg nearest the click, so the route keeps its order. Drag a bend to move it; double-click it to remove it.
+- The selected wire shows handles. Drag an end onto another pin to reconnect it. Drag a leg's midpoint, or press anywhere on any wire and drag, to add a bend there (snapped to a 5-unit grid); double-clicking a wire adds one where it was clicked. The new bend goes into the leg nearest the click, so the route keeps its order. Every corner of the drawn route is a bend, the automatic right-angle elbows included: drag it to move it (it snaps level with its neighbours, else to the grid); double-click it to remove it, and its neighbours are joined by one straight segment, slanted if need be.
+- The first edit of a wire's corners turns its whole drawn route into `points` with `free` set, so it looks the same and from then on its points are joined by straight segments. A wire without `free` keeps automatic elbows between its points, so projects saved earlier draw as before. "Straighten" clears both.
 - The inspector shows the wire's net and pins, colour swatches plus a custom colour, and "Straighten".
-- Every edit is one undoable `updateWire` command. `Wire` gains optional `points` (bend points) and `color`; neither is written when empty, so older projects save unchanged.
+- Every edit is one undoable `updateWire` command. `Wire` gains optional `points` (bend points), `free` and `color`; none is written when empty or false, so older projects save unchanged.
 
 Deviations: nets for colouring are computed from wires only, so pins a part ties together internally are separate nets on the canvas; a wire whose whole route lies over part bodies (e.g. between two pins of one board) cannot be clicked yet.
+
+**Multimeter** done: part `core/multimeter` (builtin `multimeter`, pack `core` 1.22.0, 152 parts) is wired to pins like any part, instead of being a probe in the Analysis tab. It has three jacks, as a bench meter does:
+- V–COM is the voltmeter input, `r_in` = 10 MΩ.
+- A–COM is the current shunt, `r_shunt` = 0.1 Ω. It is always in the circuit, so it must go in series; across a supply it is a near short and the supply's own checks flag it.
+- `mode` selects the reading: 0 = DC volts (V − COM), 1 = DC amps (the shunt current A → COM). The inspector's "Measure (live)" selector changes it during a run, as a live value (the saved `mode` is the start mode).
+- The reading goes into `RunReport.displays` as a one-row text display with 4 significant digits and an SI prefix ("2.500 mA", "4.200 µA"). It is drawn on the meter's screen on the canvas and in the inspector.
+
+Deviations: DC only, averaged like the operating point (no AC/RMS, no min/max hold); no ohms, diode or continuity mode; no fuse or range limits on the A jack.

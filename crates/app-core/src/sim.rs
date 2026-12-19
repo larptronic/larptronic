@@ -219,6 +219,29 @@ enum Role {
     Contact,
 }
 
+/// A meter reading with 4 significant digits and an SI prefix: `"3.300 V"`, `"-12.50 mA"`.
+fn meter_text(x: f64, unit: &str) -> String {
+    let a = libm::fabs(x);
+    let (scale, prefix) = if !(1e-9..1.0).contains(&a) {
+        (1.0, "")
+    } else if a >= 1e-3 {
+        (1e3, "m")
+    } else if a >= 1e-6 {
+        (1e6, "µ")
+    } else {
+        (1e9, "n")
+    };
+    let v = libm::fabs(x * scale);
+    let decimals = if v >= 100.0 {
+        1
+    } else if v >= 10.0 {
+        2
+    } else {
+        3
+    };
+    format!("{:.decimals$} {prefix}{unit}", x * scale)
+}
+
 /// The LED pins of a multi-LED part model (each an LED to or from COM).
 fn led_pins(model: &str) -> &'static [&'static str] {
     match model {
@@ -977,6 +1000,7 @@ impl Simulator {
         }
         let mut diagnostics = self.diagnostics.clone();
         diagnostics.sort_by(|a, b| b.severity.cmp(&a.severity).then(a.t_ms.total_cmp(&b.t_ms)));
+        let meters = self.meters();
         RunReport {
             t_ms: self.now as f64 / PS_PER_MS as f64,
             trace_hash: format!("{:016x}", self.trace.hash()),
@@ -1012,6 +1036,7 @@ impl Simulator {
                     let powered = self.powered(*part);
                     Some((self.project.parts[*part].id.clone(), chip.display(powered)?))
                 }))
+                .chain(meters)
                 .chain(self.scripts.iter().filter_map(|sp| {
                     // The script decides what an unpowered display shows.
                     let rows = sp.shown.as_ref()?.split('\n').map(String::from).collect();
@@ -1593,6 +1618,35 @@ impl Simulator {
 
     fn net_v(&self, ep: &str) -> f64 {
         self.pin_node.get(ep).map_or(0.0, |&n| self.avg(|s| s.v[n]))
+    }
+
+    /// Multimeter screens: V–COM in volts (`mode` 0) or the A→COM shunt current in amps (1).
+    fn meters(&mut self) -> Vec<(String, Display)> {
+        self.ensure_solved();
+        let mut out = vec![];
+        for idx in 0..self.project.parts.len() {
+            let id = self.project.parts[idx].id.clone();
+            if parts::model(&self.project.parts[idx].kind) != "multimeter" {
+                continue;
+            }
+            let com = self.net_v(&format!("{id}.COM"));
+            let text = if self.param(idx, "mode") >= 0.5 {
+                let r = self.param(idx, "r_shunt").max(1e-3);
+                meter_text((self.net_v(&format!("{id}.A")) - com) / r, "A")
+            } else {
+                meter_text(self.net_v(&format!("{id}.V")) - com, "V")
+            };
+            let rows = vec![text];
+            out.push((
+                id,
+                Display::Text {
+                    rows,
+                    on: true,
+                    backlight: true,
+                },
+            ));
+        }
+        out
     }
 
     fn probes(&mut self) -> BTreeMap<String, f64> {
@@ -3429,6 +3483,22 @@ impl Simulator {
                         push(&mut c, el, idx, Role::Pin(b, pin));
                     }
                 }
+                "multimeter" => {
+                    let (com, r_in) = (node(id, "COM"), self.param(idx, "r_in").max(1.0));
+                    let r_shunt = self.param(idx, "r_shunt").max(1e-3);
+                    let shunt = Element::Resistor {
+                        a: node(id, "A"),
+                        b: com,
+                        r: r_shunt,
+                    };
+                    push(&mut c, shunt, idx, Role::Body);
+                    let input = Element::Resistor {
+                        a: node(id, "V"),
+                        b: com,
+                        r: r_in,
+                    };
+                    push(&mut c, input, idx, Role::Rail);
+                }
                 "resistor" => push(
                     &mut c,
                     Element::Resistor {
@@ -5039,6 +5109,36 @@ mod tests {
             "{cool} {hot}"
         );
         assert!(warn.unwrap().contains("105 °C ambient"));
+    }
+
+    #[test]
+    fn multimeter_reads_volts_across_and_amps_in_series() {
+        // 5 V → r1 → meter m1 A→COM (in series) → r2 → GND; m2 V–COM across r2.
+        let project = Project::from_json(
+            r#"{"format":1,"name":"t","parts":[{"id":"uno","kind":"uno"},
+            {"id":"r1","kind":"resistor","params":{"ohms":1000}},{"id":"r2","kind":"resistor","params":{"ohms":1000}},
+            {"id":"m1","kind":"core/multimeter","params":{"mode":1}},{"id":"m2","kind":"core/multimeter"}],
+            "wires":[{"id":"1","a":"uno.5V","b":"r1.1"},{"id":"2","a":"r1.2","b":"m1.A"},{"id":"3","a":"m1.COM","b":"r2.1"},
+                     {"id":"4","a":"r2.2","b":"uno.GND"},{"id":"5","a":"m2.V","b":"r2.1"},{"id":"6","a":"m2.COM","b":"uno.GND"}]}"#,
+        )
+        .unwrap();
+        let mut sim = Simulator::new(project, &BTreeMap::new(), vec![]).unwrap();
+        let text = |sim: &mut Simulator, id: &str| match &sim.report().displays[id] {
+            Display::Text { rows, .. } => rows[0].clone(),
+            d => panic!("{d:?}"),
+        };
+        // 5 V over 2000.1 Ω (the shunt adds 0.1 Ω); the 10 MΩ input barely loads r2.
+        assert_eq!(text(&mut sim, "m1"), "2.500 mA");
+        assert_eq!(text(&mut sim, "m2"), "2.500 V");
+        let set = Action::Set {
+            key: "mode".into(),
+            value: 1.0,
+        };
+        sim.inject("m2", set).unwrap();
+        assert_eq!(text(&mut sim, "m2"), "0.000 A", "nothing on its A jack");
+        assert_eq!(meter_text(-0.01234, "A"), "-12.34 mA");
+        assert_eq!(meter_text(123.45, "V"), "123.5 V");
+        assert_eq!(meter_text(4.2e-6, "A"), "4.200 µA");
     }
 
     #[test]

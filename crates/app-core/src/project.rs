@@ -56,6 +56,10 @@ pub struct Wire {
     /// Bend points on the canvas between `a` and `b` (drawing only).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub points: Vec<[f64; 2]>,
+    /// `points` are the whole drawn route, joined by straight (possibly slanted) segments;
+    /// otherwise the canvas joins them with automatic right-angle elbows.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub free: bool,
     /// CSS colour chosen by the user; otherwise the canvas colours by net.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
@@ -540,6 +544,7 @@ mod tests {
             a: a.into(),
             b: b.into(),
             points: vec![],
+            free: false,
             color: None,
         }
     }
@@ -561,6 +566,7 @@ mod tests {
         let mut w = wire("w1", "r.1", "l.A");
         w.points = vec![[10.0, 20.0], [10.0, 40.0]];
         w.color = Some("#ff0000".into());
+        w.free = true;
         d.execute(Command::UpdateWire { wire: w.clone() }).unwrap();
         assert_eq!(d.project.wires, vec![w]);
         let json = d.project.to_json();
@@ -572,7 +578,7 @@ mod tests {
         assert!(d.undo());
         assert_eq!(d.project, before);
         assert!(
-            !before.to_json().contains("points"),
+            !before.to_json().contains("points") && !before.to_json().contains("free"),
             "plain wires stay as they were saved"
         );
         let bad = d.execute(Command::UpdateWire {

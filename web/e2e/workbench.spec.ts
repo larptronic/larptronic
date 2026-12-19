@@ -598,30 +598,53 @@ test('wires are selected, recoloured, rerouted, reconnected and deleted on the c
   await expect(panel).toContainText('r1.2 → led1.K');
   await expect(page.getByTestId('wire-net')).toContainText('Ground net:');
   await expect(page.getByTestId('wire-net')).toContainText('uno.GND');
-  // Drag the leg's midpoint (484,152) down to add a bend; undo takes it out again.
-  await page.mouse.move(...(await toScreen(page, 484, 152)));
+  // Now r1.2 (456,142) → elbow (512,142) → led1.K (512,162). The automatic elbow is a bend
+  // like any other: dragging the first leg's midpoint (484,142) adds one next to it.
+  await page.mouse.move(...(await toScreen(page, 484, 142)));
   await page.mouse.down();
-  await page.mouse.move(...(await toScreen(page, 484, 180)));
-  await page.mouse.move(...(await toScreen(page, 484, 200)));
+  await page.mouse.move(...(await toScreen(page, 484, 130)));
+  await page.mouse.move(...(await toScreen(page, 484, 120)));
   await page.mouse.up();
-  await expect(panel.getByRole('button', { name: 'Straighten (1 bend)' })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Straighten (2 bends)' })).toBeVisible();
   await page.keyboard.press('Control+z');
   await expect(panel.getByRole('button', { name: /Straighten/ })).toHaveCount(0);
   await expect(panel).toContainText('r1.2 → led1.K');
+  // Double-clicking the automatic elbow removes it: one slanted segment from pin to pin.
+  await page.mouse.dblclick(...(await toScreen(page, 512, 142)));
+  await expect(panel.getByRole('button', { name: 'Straighten', exact: true })).toBeVisible();
+  await page.mouse.click(...(await toScreen(page, 300, 260))); // deselect…
+  await expect(panel).toHaveCount(0);
+  await page.mouse.click(...(await toScreen(page, 470, 147))); // …and pick it on the slant
+  await expect(panel).toContainText('r1.2 → led1.K');
+  await panel.getByRole('button', { name: 'Straighten', exact: true }).click();
+  await expect(panel.getByRole('button', { name: /Straighten/ })).toHaveCount(0);
   // Bends go anywhere: drag from any point on the wire pulls one out there…
   await page.mouse.move(...(await toScreen(page, 470, 142)));
   await page.mouse.down();
   await page.mouse.move(...(await toScreen(page, 470, 136)));
   await page.mouse.move(...(await toScreen(page, 470, 130)));
   await page.mouse.up();
-  await expect(panel.getByRole('button', { name: 'Straighten (1 bend)' })).toBeVisible();
-  // …and a double-click on another leg (now along y=130) adds one right where it was clicked.
-  await page.mouse.dblclick(...(await toScreen(page, 478, 130)));
   await expect(panel.getByRole('button', { name: 'Straighten (2 bends)' })).toBeVisible();
-  await panel.getByRole('button', { name: 'Straighten (2 bends)' }).click();
+  // …and a double-click on a segment (the slant from r1.2 up to it) adds one right where it was clicked.
+  await page.mouse.dblclick(...(await toScreen(page, 463, 136)));
+  await expect(panel.getByRole('button', { name: 'Straighten (3 bends)' })).toBeVisible();
+  await panel.getByRole('button', { name: 'Straighten (3 bends)' }).click();
   await expect(panel.getByRole('button', { name: /Straighten/ })).toHaveCount(0);
   await page.keyboard.press('Delete');
   await expect(panel).toHaveCount(0);
   await page.mouse.click(...(await toScreen(page, 478, 142)));
   await expect(panel).toHaveCount(0); // nothing left to select there
+});
+
+test('a multimeter from the palette shows its reading and switches between volts and amps', async ({ page }) => {
+  await open(page, 'blink');
+  await page.getByLabel('Search parts').fill('multimeter');
+  await page.getByRole('navigation', { name: 'Parts' }).getByRole('button', { name: /multimeter/ }).click();
+  const heading = page.getByRole('heading', { name: /Digital multimeter/ });
+  await expect(heading).toBeVisible(); // added and selected
+  const id = (await heading.textContent())!.split(' ')[0];
+  const screen = page.getByLabel(`${id} shows`);
+  await expect(screen).toHaveText('0.000 V'); // nothing wired to it yet
+  await page.getByLabel('Measure (live)').selectOption('1');
+  await expect(screen).toHaveText('0.000 A');
 });

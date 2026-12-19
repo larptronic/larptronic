@@ -477,6 +477,13 @@ pub const BUILTINS: &[Builtin] = &[
         ]),
         params: &["vih", "r_in", "r_en", "vsat", "r_on", "i_max", "vf_flyback"],
     },
+    // Bench multimeter: V–COM is the `r_in` voltmeter input, A–COM the `r_shunt` current
+    // shunt (always in circuit, like a real meter's A jack); `mode` 0 shows volts, 1 amps.
+    Builtin {
+        id: "multimeter",
+        pins: Some(&["COM", "V", "A"]),
+        params: &["mode", "r_in", "r_shunt"],
+    },
 ];
 
 #[derive(Debug, Clone)]
