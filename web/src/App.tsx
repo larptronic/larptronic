@@ -874,6 +874,7 @@ export function App() {
                 const net = wireNets!.net.get(wireSel.a)!;
                 const pins = [...wireNets!.net].filter(([, n]) => n === net).map(([p]) => p);
                 const kind = wireNets!.kind[net];
+                const custom = !!wireSel.color && !WIRE_COLORS.some(([, c]) => c === wireSel.color);
                 return (
                   <div data-testid="wire-inspector">
                     <div className="title-row">
@@ -884,14 +885,16 @@ export function App() {
                     <p className="muted" data-testid="wire-net">{kind === 'signal' ? 'Signal' : kind === 'ground' ? 'Ground' : 'Supply'} net: {pins.join(', ')}</p>
                     <fieldset className="swatches">
                       <legend>Colour</legend>
-                      <Button aria-pressed={!wireSel.color} onClick={() => exec({ cmd: 'updateWire', wire: { ...wireSel, color: undefined } })}>Auto (by net)</Button>
-                      {WIRE_COLORS.map(([name, c]) => (
-                        <button key={c} className="swatch" style={{ background: c }} title={name} aria-label={name} aria-pressed={wireSel.color === c} onClick={() => exec({ cmd: 'updateWire', wire: { ...wireSel, color: c } })} />
-                      ))}
-                      <label className="field">
-                        Custom
-                        <input type="color" value={wireSel.color ?? '#808080'} onChange={(e) => exec({ cmd: 'updateWire', wire: { ...wireSel, color: e.target.value } })} />
-                      </label>
+                      <div className="accent-row" role="group" aria-label="Wire colour">
+                        <Button className={!wireSel.color ? 'accent-swatch auto on' : 'accent-swatch auto'} title="Auto (by net)" aria-label="Auto (by net)" aria-pressed={!wireSel.color} onClick={() => exec({ cmd: 'updateWire', wire: { ...wireSel, color: undefined } })} />
+                        {WIRE_COLORS.map(([name, c]) => (
+                          <Button key={c} className={wireSel.color === c ? 'accent-swatch on' : 'accent-swatch'} style={{ background: c }} title={name} aria-label={name} aria-pressed={wireSel.color === c} onClick={() => exec({ cmd: 'updateWire', wire: { ...wireSel, color: c } })} />
+                        ))}
+                        <label className={custom ? 'accent-custom on' : 'accent-custom'} style={custom ? { background: wireSel.color, borderStyle: 'solid' } : undefined} title="Custom wire colour">
+                          <input type="color" aria-label="Custom wire colour" value={wireSel.color ?? '#808080'} onChange={(e) => exec({ cmd: 'updateWire', wire: { ...wireSel, color: e.target.value } })} />
+                          {!custom && <Icon name="plus" />}
+                        </label>
+                      </div>
                     </fieldset>
                     {(wireSel.points?.length ?? 0) > 0 && (
                       <Button onClick={() => exec({ cmd: 'updateWire', wire: { ...wireSel, points: undefined } })}>Straighten ({wireSel.points!.length} {wireSel.points!.length === 1 ? 'bend' : 'bends'})</Button>
