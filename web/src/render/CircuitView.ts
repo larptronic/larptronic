@@ -265,6 +265,26 @@ export class CircuitView {
     return route(ctrl, vertical);
   }
 
+  /** Index of the leg (between control points k and k+1) nearest `p`: where a new bend goes. */
+  private legAt(w: Wire, ctrl: Pt[], p: Pt): number {
+    let best = 0;
+    let bd = Infinity;
+    for (let k = 0; k + 1 < ctrl.length; k++) {
+      // The first leg keeps the wire's exit direction, so measure it on the drawn path.
+      const d = distToPath(k === 0 ? this.path(w, ctrl.slice(0, 2)) : route(ctrl.slice(k, k + 2)), p);
+      if (d < bd) [best, bd] = [k, d];
+    }
+    return best;
+  }
+
+  /** The wire's bends with a new one at `at` (project coordinates) on the leg nearest it. */
+  private withBend(w: Wire, at: Pt): { pts: Pt[]; i: number } {
+    const i = this.legAt(w, this.ctrl(w)!, [at[0], -at[1]]);
+    const pts = (w.points ?? []).map((p): Pt => [...p]);
+    pts.splice(i, 0, at);
+    return { pts, i };
+  }
+
   private rebuildWires(drag?: { id: string; pts: Pt[] }) {
     this.wires.clear();
     this.overlay.clear();
@@ -379,6 +399,9 @@ export class CircuitView {
       this.selected = null;
       this.cb.select(null);
       this.selectWire(h.id);
+      // Pressing anywhere on a wire and dragging pulls a new bend out of it; a plain click only selects.
+      const { pts, i } = this.withBend(this.project!.wires.find((w) => w.id === h.id)!, [wx, -wy]);
+      this.drag = { mode: 'bend', i, pts, ...base, ox: wx, oy: -wy };
     } else if (h?.kind === 'part') {
       const part = this.project!.parts.find((p) => p.id === h.id)!;
       this.selectWire(null);
@@ -406,6 +429,10 @@ export class CircuitView {
     const h = this.hit(...this.toWorld(ev as PointerEvent));
     const sel = this.project?.wires.find((w) => w.id === this.selWire);
     if (h?.kind === 'bend' && sel) this.cb.updateWire({ ...sel, points: (sel.points ?? []).filter((_, i) => i !== h.i) });
+    // Double-clicking a wire (or a leg's midpoint dot) puts a bend right there.
+    const [wx, wy] = this.toWorld(ev as PointerEvent);
+    const w = h?.kind === 'wire' ? this.project?.wires.find((x) => x.id === h.id) : h?.kind === 'mid' ? sel : undefined;
+    if (w) this.cb.updateWire({ ...w, points: this.withBend(w, [Math.round(wx / GRID) * GRID, Math.round(-wy / GRID) * GRID]).pts });
   };
 
   private onMove = (ev: PointerEvent) => {

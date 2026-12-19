@@ -896,7 +896,7 @@ export function App() {
                     {(wireSel.points?.length ?? 0) > 0 && (
                       <Button onClick={() => exec({ cmd: 'updateWire', wire: { ...wireSel, points: undefined } })}>Straighten ({wireSel.points!.length} {wireSel.points!.length === 1 ? 'bend' : 'bends'})</Button>
                     )}
-                    <p className="muted">Drag a round end onto another pin to reconnect it. Drag a small dot on a leg to add a bend; drag a bend to move it, double-click it to remove it.</p>
+                    <p className="muted">Drag a round end onto another pin to reconnect it. Drag anywhere on the wire to pull out a bend, or double-click where you want one; drag a bend to move it, double-click it to remove it.</p>
                   </div>
                 );
               })()
@@ -1079,7 +1079,7 @@ export function App() {
         />
         t = {((report?.t_ms ?? 0) / 1000).toFixed(3)} / {((report?.end_ms ?? 0) / 1000).toFixed(3)} s · {report?.events ?? 0} events · trace {report?.trace_hash ?? '-'}
         <span className="hint">
-          Drag pin → pin to wire · click a wire to edit it · drag to move · scroll to zoom · Del deletes · {running ? 'click buttons and switches to use them' : 'press Run to start'}
+          Drag pin → pin to wire · click a wire to edit it, drag it to bend it · drag to move · scroll to zoom · Del deletes · {running ? 'click buttons and switches to use them' : 'press Run to start'}
         </span>
       </footer>
     </div>
