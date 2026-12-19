@@ -1129,5 +1129,47 @@
     "visual": {
       "layout": "ntc"
     }
+  },
+  {
+    "schema": 1,
+    "version": "1.0.0",
+    "id": "core/multimeter",
+    "name": "Digital multimeter, DC volts and amps",
+    "category": [
+      "instrument",
+      "meter"
+    ],
+    "pins": [
+      {
+        "id": "COM",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "V",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "A",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "multimeter",
+      "params": {
+        "mode": 0.0,
+        "r_in": 10000000.0,
+        "r_shunt": 0.1
+      }
+    },
+    "visual": {
+      "layout": "multimeter"
+    }
   }
 ]

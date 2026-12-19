@@ -678,6 +678,39 @@ Object.assign(LAYOUTS, {
   tcrt5000: module(70, 48, '#1d4d8a', ['VCC', 'GND', 'DO', 'AO'], (p) => `${p.id} · line ${param(p, 'reflectance')}`),
   irobstacle: module(60, 48, '#1d4d8a', ['OUT', 'GND', 'VCC'], (p) => `${p.id} · IR ${param(p, 'range_cm')} cm`),
   water: module(60, 48, '#a32020', ['S', '+', '-'], (p) => `${p.id} · ${param(p, 'level_mm')} mm`, 16),
+  // Bench multimeter: the screen shows the core's reading; jacks COM, V, A along the bottom.
+  multimeter: {
+    w: 72,
+    h: 100,
+    pins: { COM: [16, 90], V: [36, 90], A: [56, 90] },
+    draw(ctx, part) {
+      ctx.fillStyle = '#e0b21b';
+      ctx.fillRect(0, 0, 72, 100);
+      ctx.fillStyle = '#2b2b2b';
+      ctx.fillRect(4, 4, 64, 92);
+      ctx.fillStyle = '#e8f1f5';
+      ctx.font = '6px sans-serif';
+      ctx.textAlign = 'center';
+      for (const [n, [x]] of Object.entries(this.pins)) ctx.fillText(n === 'V' ? 'VΩ' : n, x, 80);
+      ctx.font = '7px sans-serif';
+      ctx.fillText(part.id, 36, 46);
+      pinDots(ctx, this.pins);
+    },
+    screen: {
+      at: [8, 10],
+      w: 56,
+      h: 26,
+      px: [224, 104],
+      draw(ctx, d) {
+        ctx.fillStyle = '#b9c7a3';
+        ctx.fillRect(0, 0, 224, 104);
+        ctx.fillStyle = '#1d2a0c';
+        ctx.font = 'bold 40px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(d?.kind === 'text' ? d.rows[0] : '', 112, 68);
+      },
+    },
+  },
 } satisfies Record<string, PartLayout>);
 
 // Project components get a generic box: pins down the left side, then the right, labelled.

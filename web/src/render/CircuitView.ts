@@ -265,22 +265,32 @@ export class CircuitView {
     return route(ctrl, vertical);
   }
 
-  /** Index of the leg (between control points k and k+1) nearest `p`: where a new bend goes. */
-  private legAt(w: Wire, ctrl: Pt[], p: Pt): number {
-    let best = 0;
-    let bd = Infinity;
-    for (let k = 0; k + 1 < ctrl.length; k++) {
-      // The first leg keeps the wire's exit direction, so measure it on the drawn path.
-      const d = distToPath(k === 0 ? this.path(w, ctrl.slice(0, 2)) : route(ctrl.slice(k, k + 2)), p);
-      if (d < bd) [best, bd] = [k, d];
-    }
-    return best;
+  /**
+   * The wire as drawn, in world coordinates: a free wire's straight segments through its
+   * points, else elbows through them. `pts` (a drag preview) is always a free route.
+   */
+  private poly(w: Wire, pts?: Pt[]): Pt[] | null {
+    const ctrl = this.ctrl(w, pts);
+    return ctrl && (pts || w.free ? ctrl : this.path(w, ctrl));
   }
 
-  /** The wire's bends with a new one at `at` (project coordinates) on the leg nearest it. */
+  /** Every corner of the drawn route, automatic elbows included, in project coordinates. */
+  private corners(w: Wire): Pt[] {
+    const pts = this.poly(w)!.slice(1, -1).map(([x, y]): Pt => [x, -y]);
+    return pts.filter((p, i) => i === 0 || p[0] !== pts[i - 1][0] || p[1] !== pts[i - 1][1]);
+  }
+
+  /** The wire's corners with a new one at `at` (project coordinates) on the segment nearest it. */
   private withBend(w: Wire, at: Pt): { pts: Pt[]; i: number } {
-    const i = this.legAt(w, this.ctrl(w)!, [at[0], -at[1]]);
-    const pts = (w.points ?? []).map((p): Pt => [...p]);
+    const poly = this.poly(w)!;
+    const pts = this.corners(w);
+    let i = 0;
+    let bd = Infinity;
+    for (let k = 0; k + 1 < poly.length; k++) {
+      const d = distToPath(poly.slice(k, k + 2), [at[0], -at[1]]);
+      if (d < bd) [i, bd] = [k, d];
+    }
+    i = Math.min(i, pts.length); // a duplicate corner dropped by `corners` shortens the list
     pts.splice(i, 0, at);
     return { pts, i };
   }
@@ -293,9 +303,8 @@ export class CircuitView {
     const mesh = (g: THREE.BufferGeometry, color: string, opacity = 1) => new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity, side: THREE.DoubleSide }));
     const lit = (ref: string) => this.hoverNet !== null && this.nets.net.get(ref) === this.hoverNet;
     for (const w of wires) {
-      const ctrl = this.ctrl(w, drag?.id === w.id ? drag.pts : undefined);
-      if (!ctrl) continue;
-      const path = this.path(w, ctrl);
+      const path = this.poly(w, drag?.id === w.id ? drag.pts : undefined);
+      if (!path) continue;
       const on = w.id === this.selWire || lit(w.a);
       // Dim the other nets while one is highlighted, so it reads at a glance.
       const dim = this.hoverNet !== null && !lit(w.a) && w.id !== this.selWire;
@@ -317,7 +326,7 @@ export class CircuitView {
     }
     // Handles on the selected wire: its ends, its bends, and a midpoint on each leg to add a bend.
     const sel = wires.find((w) => w.id === this.selWire);
-    const ctrl = sel && this.ctrl(sel, drag?.id === sel.id ? drag.pts : undefined);
+    const ctrl = sel && this.poly(sel, drag?.id === sel.id ? drag.pts : undefined);
     if (ctrl) {
       const ring = (p: Pt, r: number, color: string) => {
         this.overlay.add(mesh(discGeometry(p[0], p[1], r + 1.5, 0.5), this.theme.canvas));
@@ -330,7 +339,7 @@ export class CircuitView {
     }
   }
 
-  /** Midpoints between consecutive control points, where dragging inserts a bend. */
+  /** Midpoints of the drawn segments, where dragging inserts a bend. */
   private mids(ctrl: Pt[]): Pt[] {
     return ctrl.slice(1).map((q, i): Pt => [(ctrl[i][0] + q[0]) / 2, (ctrl[i][1] + q[1]) / 2]);
   }
@@ -344,7 +353,7 @@ export class CircuitView {
     if (!this.project) return null;
     const tol = WIRE_HIT / this.zoom;
     const sel = this.project.wires.find((w) => w.id === this.selWire);
-    const ctrl = sel && this.ctrl(sel);
+    const ctrl = sel && this.poly(sel);
     if (ctrl) {
       const near = (p: Pt) => Math.hypot(p[0] - wx, p[1] - wy) <= tol;
       if (near(ctrl[0])) return { kind: 'end', end: 'a' };
@@ -367,8 +376,8 @@ export class CircuitView {
     // Inside a part the part wins (buttons stay pressable where a wire crosses them);
     // wires are picked along their legs outside parts. The last drawn wins.
     for (const w of [...this.project.wires].reverse()) {
-      const c = this.ctrl(w);
-      if (c && distToPath(this.path(w, c), [wx, wy]) <= tol) return { kind: 'wire', id: w.id };
+      const c = this.poly(w);
+      if (c && distToPath(c, [wx, wy]) <= tol) return { kind: 'wire', id: w.id };
     }
     return null;
   }
@@ -390,7 +399,7 @@ export class CircuitView {
     if (h?.kind === 'end') {
       this.drag = { mode: 'end', end: h.end, ...base };
     } else if (h?.kind === 'bend' || h?.kind === 'mid') {
-      const pts = (sel!.points ?? []).map((p): Pt => [...p]);
+      const pts = this.corners(sel!); // automatic elbows become real corners once touched
       if (h.kind === 'mid') pts.splice(h.i, 0, [wx, -wy]); // the new bend starts under the pointer
       this.drag = { mode: 'bend', i: h.i, pts, ...base, ox: pts[h.i][0], oy: pts[h.i][1] };
     } else if (h?.kind === 'pin') {
@@ -424,15 +433,15 @@ export class CircuitView {
     this.invalidate();
   };
 
-  /** Double-clicking a bend point removes it. */
+  /** Double-clicking a corner removes it: its neighbours are then joined by one straight segment. */
   private onDouble = (ev: MouseEvent) => {
     const h = this.hit(...this.toWorld(ev as PointerEvent));
     const sel = this.project?.wires.find((w) => w.id === this.selWire);
-    if (h?.kind === 'bend' && sel) this.cb.updateWire({ ...sel, points: (sel.points ?? []).filter((_, i) => i !== h.i) });
+    if (h?.kind === 'bend' && sel) this.cb.updateWire({ ...sel, points: this.corners(sel).filter((_, i) => i !== h.i), free: true });
     // Double-clicking a wire (or a leg's midpoint dot) puts a bend right there.
     const [wx, wy] = this.toWorld(ev as PointerEvent);
     const w = h?.kind === 'wire' ? this.project?.wires.find((x) => x.id === h.id) : h?.kind === 'mid' ? sel : undefined;
-    if (w) this.cb.updateWire({ ...w, points: this.withBend(w, [Math.round(wx / GRID) * GRID, Math.round(-wy / GRID) * GRID]).pts });
+    if (w) this.cb.updateWire({ ...w, points: this.withBend(w, [Math.round(wx / GRID) * GRID, Math.round(-wy / GRID) * GRID]).pts, free: true });
   };
 
   private onMove = (ev: PointerEvent) => {
@@ -463,8 +472,11 @@ export class CircuitView {
       this.rebuildWires();
       Object.assign(part, saved);
     } else if (d.mode === 'bend') {
-      // Bends snap to the grid so legs line up straight.
-      d.pts![d.i!] = [Math.round((d.ox + dx) / GRID) * GRID, Math.round((d.oy + dy) / GRID) * GRID];
+      // A corner snaps level with its neighbours (so segments run straight), else to the grid.
+      const ctrl = this.ctrl(this.project!.wires.find((w) => w.id === this.selWire)!, d.pts)!;
+      const near = [ctrl[d.i!], ctrl[d.i! + 2]].map(([x, y]): Pt => [x, -y]);
+      const snap = (v: number, axis: 0 | 1) => near.find((n) => Math.abs(n[axis] - v) < GRID)?.[axis] ?? Math.round(v / GRID) * GRID;
+      d.pts![d.i!] = [snap(d.ox + dx, 0), snap(d.oy + dy, 1)];
       this.rebuildWires({ id: this.selWire!, pts: d.pts! });
     } else if (d.mode === 'wire' || d.mode === 'end') {
       const sel = this.project!.wires.find((w) => w.id === this.selWire);
@@ -493,7 +505,7 @@ export class CircuitView {
       const other = d.end === 'a' ? sel.b : sel.a;
       if (h?.kind === 'pin' && h.ref !== other && h.ref !== sel[d.end!]) this.cb.updateWire({ ...sel, [d.end!]: h.ref });
     } else if (d.mode === 'bend' && sel) {
-      if (d.moved) this.cb.updateWire({ ...sel, points: d.pts! });
+      if (d.moved) this.cb.updateWire({ ...sel, points: d.pts!, free: true });
       else this.rebuildWires(); // a click on a midpoint adds nothing
     } else if (d.mode === 'press') {
       const pressed = this.nodes.get(d.id!)!.pressed;

@@ -33,6 +33,7 @@ const BASE = import.meta.env.BASE_URL;
 /** Parameters the user changes while the simulation runs (injected, not saved). */
 const LIVE: Record<string, { key: string; label: string; min: number; max: number; log?: boolean }[]> = {
   pot: [{ key: 'pos', label: 'Turn knob (live)', min: 0, max: 1 }],
+  multimeter: [{ key: 'mode', label: 'Measure (live)', min: 0, max: 1 }],
   switch: [{ key: 'on', label: 'Switch on (live)', min: 0, max: 1 }],
   spdt: [{ key: 'on', label: 'Slide to 2 (live)', min: 0, max: 1 }],
   ldr: [{ key: 'lux', label: 'Light, 1–100k lux (live)', min: 1, max: 100_000, log: true }],
@@ -43,7 +44,7 @@ const LIVE: Record<string, { key: string; label: string; min: number; max: numbe
   keypad: [{ key: 'key', label: 'Press key 1–16, 0 = none (live)', min: 0, max: 16 }],
   ds3231: [{ key: 'temp_c', label: 'Temperature, −40–85 °C (live)', min: -40, max: 85 }],
 };
-const PARAM_LABELS: Record<string, string> = { ohms: 'Resistance (Ω)', watts: 'Power rating (W)', vf: 'Forward voltage (V)', if_ref: 'Reference current (A)', n: 'Ideality', rs: 'Series R (Ω)', if_max: 'Max current (A)', pos: 'Position (0–1)', vr_max: 'Max reverse voltage (V)', vz: 'Zener voltage (V)', iz_ref: 'Zener test current (A)', rz: 'Zener impedance (Ω)', p_max: 'Max power (W)', on: 'On (0/1)', v: 'Voltage (V)', r_int: 'Internal resistance (Ω)', i_max: 'Max current (A)', r10: 'Resistance at 10 lux (Ω)', gamma: 'Gamma', r_dark: 'Dark resistance (Ω)', lux: 'Light (lux)', r25: 'Resistance at 25 °C (Ω)', beta: 'Beta (K)', temp_c: 'Temperature (°C)', bf: 'Forward gain β', br: 'Reverse gain', vbe: 'Vbe at ref. current (V)', ic_ref: 'Ref. collector current (A)', ic_max: 'Max collector current (A)', vth: 'Threshold voltage (V)', k: 'Transconductance k (A/V²)', lambda: 'Channel-length modulation (1/V)', vgs_max: 'Max |Vgs| (V)', id_max: 'Max drain current (A)', accurate: 'Accurate mode', sketch: 'Arduino C++ sketch', addr: 'I2C address (decimal)', r_load: 'Supply load (Ω)', v_min: 'Min supply (V)', v_max: 'Max supply (V)', us_min: 'Pulse at 0° (µs)', us_max: 'Pulse at full range (µs)', range_deg: 'Range (°)', deg_per_s: 'Speed (°/s)', torque_nm: 'Stall torque (N·m)', load_nm: 'Load torque (N·m)', r_stall: 'Stall load (Ω)', r: 'Winding resistance (Ω)', friction: 'Friction (N·m·s)', gear: 'Gear ratio', vih: 'Input high threshold (V)', r_in: 'Input resistance (Ω)', r_en: 'Enable pull-up (Ω)', vsat: 'Saturation drop at 1 A (V)', r_on: 'On resistance (Ω)', distance_cm: 'Distance (cm)', motion: 'Motion', hold_s: 'Hold time (s)', vil: 'Input low threshold (V)', r_out: 'Output resistance (Ω)', common_anode: 'Common anode', vf_r: 'Red forward voltage (V)', vf_g: 'Green forward voltage (V)', vf_b: 'Blue forward voltage (V)', active_low: 'Active low input', r_coil: 'Coil resistance (Ω)', r_contact: 'Contact resistance (Ω)', i_contact_max: 'Max contact current (A)', pressure_hpa: 'Pressure (hPa)', ax: 'Acceleration X (g)', ay: 'Acceleration Y (g)', az: 'Acceleration Z (g)', gx: 'Rotation X (°/s)', gy: 'Rotation Y (°/s)', gz: 'Rotation Z (°/s)', humidity: 'Relative humidity (%)', dht11: 'DHT11 data format', start_ms: 'Min start pulse (ms)', offset_v: 'Output at 0 °C (V)', steps_per_rev: 'Full steps per turn', max_rpm: 'Max speed (rpm)', start_unix: 'Start time (Unix s, UTC)', key: 'Pressed key (0 = none, 1–16)', x: 'Stick X (0–1)', y: 'Stick Y (0–1)', pressed: 'Pressed', position: 'Position (detents)', moisture: 'Moisture (%)', threshold: 'Wet threshold (%)', level_mm: 'Water level (mm)', hz: 'Tone (Hz)' };
+const PARAM_LABELS: Record<string, string> = { ohms: 'Resistance (Ω)', watts: 'Power rating (W)', vf: 'Forward voltage (V)', if_ref: 'Reference current (A)', n: 'Ideality', rs: 'Series R (Ω)', if_max: 'Max current (A)', pos: 'Position (0–1)', vr_max: 'Max reverse voltage (V)', vz: 'Zener voltage (V)', iz_ref: 'Zener test current (A)', rz: 'Zener impedance (Ω)', p_max: 'Max power (W)', on: 'On (0/1)', v: 'Voltage (V)', r_int: 'Internal resistance (Ω)', i_max: 'Max current (A)', r10: 'Resistance at 10 lux (Ω)', gamma: 'Gamma', r_dark: 'Dark resistance (Ω)', lux: 'Light (lux)', r25: 'Resistance at 25 °C (Ω)', beta: 'Beta (K)', temp_c: 'Temperature (°C)', bf: 'Forward gain β', br: 'Reverse gain', vbe: 'Vbe at ref. current (V)', ic_ref: 'Ref. collector current (A)', ic_max: 'Max collector current (A)', vth: 'Threshold voltage (V)', k: 'Transconductance k (A/V²)', lambda: 'Channel-length modulation (1/V)', vgs_max: 'Max |Vgs| (V)', id_max: 'Max drain current (A)', accurate: 'Accurate mode', sketch: 'Arduino C++ sketch', addr: 'I2C address (decimal)', r_load: 'Supply load (Ω)', v_min: 'Min supply (V)', v_max: 'Max supply (V)', us_min: 'Pulse at 0° (µs)', us_max: 'Pulse at full range (µs)', range_deg: 'Range (°)', deg_per_s: 'Speed (°/s)', torque_nm: 'Stall torque (N·m)', load_nm: 'Load torque (N·m)', r_stall: 'Stall load (Ω)', r: 'Winding resistance (Ω)', friction: 'Friction (N·m·s)', gear: 'Gear ratio', vih: 'Input high threshold (V)', r_in: 'Input resistance (Ω)', r_shunt: 'Shunt resistance (Ω)', mode: 'Start mode (0 = volts, 1 = amps)', r_en: 'Enable pull-up (Ω)', vsat: 'Saturation drop at 1 A (V)', r_on: 'On resistance (Ω)', distance_cm: 'Distance (cm)', motion: 'Motion', hold_s: 'Hold time (s)', vil: 'Input low threshold (V)', r_out: 'Output resistance (Ω)', common_anode: 'Common anode', vf_r: 'Red forward voltage (V)', vf_g: 'Green forward voltage (V)', vf_b: 'Blue forward voltage (V)', active_low: 'Active low input', r_coil: 'Coil resistance (Ω)', r_contact: 'Contact resistance (Ω)', i_contact_max: 'Max contact current (A)', pressure_hpa: 'Pressure (hPa)', ax: 'Acceleration X (g)', ay: 'Acceleration Y (g)', az: 'Acceleration Z (g)', gx: 'Rotation X (°/s)', gy: 'Rotation Y (°/s)', gz: 'Rotation Z (°/s)', humidity: 'Relative humidity (%)', dht11: 'DHT11 data format', start_ms: 'Min start pulse (ms)', offset_v: 'Output at 0 °C (V)', steps_per_rev: 'Full steps per turn', max_rpm: 'Max speed (rpm)', start_unix: 'Start time (Unix s, UTC)', key: 'Pressed key (0 = none, 1–16)', x: 'Stick X (0–1)', y: 'Stick Y (0–1)', pressed: 'Pressed', position: 'Position (detents)', moisture: 'Moisture (%)', threshold: 'Wet threshold (%)', level_mm: 'Water level (mm)', hz: 'Tone (Hz)' };
 /** On/off parameters, shown as checkboxes. */
 const FLAGS = new Set(['on', 'accurate', 'sketch', 'motion', 'common_anode', 'active_low', 'dht11', 'pressed']);
 /** Starting point for a board that has no sketch yet. */
@@ -896,10 +897,10 @@ export function App() {
                         </label>
                       </div>
                     </fieldset>
-                    {(wireSel.points?.length ?? 0) > 0 && (
-                      <Button onClick={() => exec({ cmd: 'updateWire', wire: { ...wireSel, points: undefined } })}>Straighten ({wireSel.points!.length} {wireSel.points!.length === 1 ? 'bend' : 'bends'})</Button>
+                    {((wireSel.points?.length ?? 0) > 0 || wireSel.free) && (
+                      <Button onClick={() => exec({ cmd: 'updateWire', wire: { ...wireSel, points: undefined, free: undefined } })}>{wireSel.points?.length ? `Straighten (${wireSel.points.length} ${wireSel.points.length === 1 ? 'bend' : 'bends'})` : 'Straighten'}</Button>
                     )}
-                    <p className="muted">Drag a round end onto another pin to reconnect it. Drag anywhere on the wire to pull out a bend, or double-click where you want one; drag a bend to move it, double-click it to remove it.</p>
+                    <p className="muted">Drag a round end onto another pin to reconnect it. Drag anywhere on the wire to pull out a bend, or double-click where you want one. Every corner is a bend: drag it to move it, double-click it to remove it (its neighbours are then joined straight, slanted if need be). Straighten goes back to automatic right angles.</p>
                   </div>
                 );
               })()
@@ -964,7 +965,15 @@ export function App() {
                 {LIVE[modelOf(sel.kind)]?.map(({ key, label, min, max, log }) => {
                   const value = liveValue(sel, key);
                   const set = (v: number) => setLiveValue(sel.id, key, v);
-                  return key === 'on' ? (
+                  return key === 'mode' ? (
+                    <label key={key} className="field">
+                      {label}
+                      <Select value={value >= 0.5 ? '1' : '0'} onChange={(e) => set(+e.target.value)}>
+                        <option value="0">DC volts (V–COM)</option>
+                        <option value="1">DC amps (A–COM)</option>
+                      </Select>
+                    </label>
+                  ) : key === 'on' ? (
                     <label key={key} className="field">
                       {label}
                       <Checkbox checked={value > 0.5} onChange={(e) => set(e.target.checked ? 1 : 0)} />

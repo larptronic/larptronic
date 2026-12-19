@@ -16,6 +16,8 @@ export interface Wire {
   b: string;
   /** Bend points on the canvas (project coordinates), drawing only. */
   points?: [number, number][];
+  /** `points` are the whole route, joined by straight (possibly slanted) segments; otherwise auto elbows join them. */
+  free?: boolean;
   /** CSS colour chosen by the user; otherwise coloured by net. */
   color?: string;
 }
