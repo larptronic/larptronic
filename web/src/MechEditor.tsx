@@ -4,6 +4,7 @@
 // gets in the way.
 import { useEffect, useRef, useState } from 'react';
 import type { Mech } from './backend/types';
+import { Icon } from './icons';
 
 export const NEW_MECH: Mech = {
   bodies: [{ id: 'ground', shape: { box: [1, 0.02, 1] }, pos: [0, -0.01, 0], fixed: true }],
@@ -52,9 +53,10 @@ export function MechEditor({ mech, focus, save, remove, close }: { mech: Mech; f
     <form className="component-editor" aria-label="Bench editor" onSubmit={submit}>
       <h3>3D bench</h3>
       <div className="row">
-        <button type="button" onClick={() => add((m) => m.bodies.push({ id: fresh('body', bodies(m)), shape: { box: [0.05, 0.05, 0.05] }, pos: [0, 0.1, 0], mass_kg: 0.1 }))}>+ Body</button>
+        <button type="button" aria-label="+ Body" onClick={() => add((m) => m.bodies.push({ id: fresh('body', bodies(m)), shape: { box: [0.05, 0.05, 0.05] }, pos: [0, 0.1, 0], mass_kg: 0.1 }))}><Icon name="plus" />Body</button>
         <button
           type="button"
+          aria-label="+ Joint"
           onClick={() =>
             add((m) => {
               const [a, b] = [bodies(m)[0] ?? 'a', bodies(m).at(-1) ?? 'b'];
@@ -62,9 +64,9 @@ export function MechEditor({ mech, focus, save, remove, close }: { mech: Mech; f
             })
           }
         >
-          + Joint
+          <Icon name="plus" />Joint
         </button>
-        <button type="button" onClick={() => add((m) => (m.mounts ??= []).push({ part: 'part-id', body: bodies(m).at(-1) }))}>+ Mount</button>
+        <button type="button" aria-label="+ Mount" onClick={() => add((m) => (m.mounts ??= []).push({ part: 'part-id', body: bodies(m).at(-1) }))}><Icon name="plus" />Mount</button>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
       <textarea ref={area} className="code" spellCheck={false} value={text} onChange={(e) => setText(e.target.value)} aria-label="Bench JSON" />

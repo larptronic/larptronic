@@ -1,5 +1,6 @@
 // Analysis tab (§5.5): probes, supplies with battery life, and the operating point.
 import type { Command, Project, RunReport } from './backend/types';
+import { Icon } from './icons';
 
 const csv = (rows: (string | number | undefined)[][]) => rows.map((r) => r.map((c) => (typeof c === 'string' && /[",\n]/.test(c) ? `"${c.replace(/"/g, '""')}"` : (c ?? ''))).join(',')).join('\n') + '\n';
 
@@ -42,14 +43,14 @@ export function Analysis({ project, report, exec }: { project: Project; report: 
               <td>{p.id}</td>
               <td><code>{p.a}{p.b ? ` − ${p.b}` : ''}</code></td>
               <td className="num">{report.probes[p.id]?.toFixed(3)} V</td>
-              <td><button title="Remove probe" onClick={() => exec({ cmd: 'removeProbe', id: p.id })}>✕</button></td>
+              <td><button title="Remove probe" aria-label="Remove probe" onClick={() => exec({ cmd: 'removeProbe', id: p.id })}><Icon name="x" /></button></td>
             </tr>
           ))}
         </tbody>
       </table>
       <h4>Supplies</h4>
       <table>
-        <thead><tr><th>Supply</th><th>V</th><th>mA (max)</th><th>Avg mA</th><th>Life</th></tr></thead>
+        <thead><tr><th>Supply</th><th className="num">V</th><th className="num">mA (max)</th><th className="num">Avg mA</th><th className="num">Life</th></tr></thead>
         <tbody>
           {report.supplies.map((s) => (
             <tr key={s.id} className={s.i_ma > s.i_max_ma ? 'warning' : ''}>
@@ -62,15 +63,15 @@ export function Analysis({ project, report, exec }: { project: Project; report: 
           ))}
         </tbody>
       </table>
-      <h4>Operating point <button onClick={exportCsv}>Export CSV</button></h4>
+      <h4>Operating point <button onClick={exportCsv}><Icon name="download" />Export CSV</button></h4>
       <table>
-        <thead><tr><th>Net</th><th>V</th><th /></tr></thead>
+        <thead><tr><th>Net</th><th className="num">V</th><th /></tr></thead>
         <tbody>
           {report.op.nets.map((n) => (
             <tr key={n.pins[0]}>
               <td><code>{n.pins.slice(0, 3).join(' ')}{n.pins.length > 3 ? ` +${n.pins.length - 3}` : ''}</code></td>
               <td className="num">{n.v.toFixed(3)}</td>
-              <td>{!n.pins.some((p) => probed.has(p)) && <button title="Add probe" onClick={() => addProbe(n.pins[0])}>+</button>}</td>
+              <td>{!n.pins.some((p) => probed.has(p)) && <button title="Add probe" aria-label="Add probe" onClick={() => addProbe(n.pins[0])}><Icon name="plus" /></button>}</td>
             </tr>
           ))}
         </tbody>
@@ -86,7 +87,7 @@ export function Analysis({ project, report, exec }: { project: Project; report: 
         />
       </label>
       <table>
-        <thead><tr><th>Part</th><th>mA</th><th>mW</th><th>Tj °C</th></tr></thead>
+        <thead><tr><th>Part</th><th className="num">mA</th><th className="num">mW</th><th className="num">Tj °C</th></tr></thead>
         <tbody>
           {report.op.parts.map((p) => (
             <tr key={p.id}>

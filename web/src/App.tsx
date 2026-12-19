@@ -3,6 +3,7 @@ import { Analysis } from './Analysis';
 import { capabilities, createBackend, type SimBackend } from './backend/api';
 import type { Command, Firmware, Mech, Project, RunReport } from './backend/types';
 import { ComponentEditor, NEW_COMPONENT } from './ComponentEditor';
+import { Icon } from './icons';
 import { MechEditor, NEW_MECH } from './MechEditor';
 import { isBoard, isPython, modelOf, partDef, PARTS, setProjectComponents, sketchFile } from './library';
 import { layoutOf } from './parts';
@@ -668,11 +669,11 @@ export function App() {
               <div className="theme-popover" role="dialog" aria-label="Theme">
                 <div className="popover-head">
                   <h3>Theme</h3>
-                  <button className="close-btn" onClick={() => setThemeOpen(false)} aria-label="Close theme panel">✕</button>
+                  <button className="close-btn" onClick={() => setThemeOpen(false)} aria-label="Close theme panel"><Icon name="x" /></button>
                 </div>
                 <div className="theme-list" role="group" aria-label="Themes">
                   <button className={themePref.choice === 'auto' ? 'theme-item on' : 'theme-item'} aria-pressed={themePref.choice === 'auto'} onClick={() => chooseTheme('auto')}>
-                    <span className="theme-swatch auto" aria-hidden="true">◐</span>
+                    <span className="theme-swatch auto" aria-hidden="true" />
                     <span className="theme-name">Auto (system)</span>
                     <span className="theme-meta">{theme.mode} · {theme.name}</span>
                   </button>
@@ -700,7 +701,7 @@ export function App() {
                     ))}
                     <label className="accent-custom" title="Custom accent color">
                       <input type="color" aria-label="Custom accent color" value={accentInput} onChange={(e) => chooseAccent(e.target.value)} />
-                      <span>+</span>
+                      <Icon name="plus" />
                     </label>
                   </div>
                 </div>
@@ -745,7 +746,7 @@ export function App() {
               )
             );
           })}
-          <button className="part new" onClick={() => editComponent(NEW_COMPONENT)}>+ New component…</button>
+          <button className="part new" aria-label="+ New component…" onClick={() => editComponent(NEW_COMPONENT)}><Icon name="plus" />New component…</button>
         </nav>
         <div
           className="resizer"
@@ -773,7 +774,10 @@ export function App() {
             <div className="views" role="group" aria-label="View">
               {mech && <button className={view === 'circuit' ? 'on' : ''} onClick={() => setView('circuit')}>Circuit</button>}
               {mech && <button className={view === 'bench' ? 'on' : ''} onClick={() => setView('bench')}>3D bench</button>}
-              <button onClick={() => editMech()}>{mech ? 'Edit bench…' : '+ 3D bench…'}</button>
+              <button aria-label={mech ? 'Edit bench…' : '+ 3D bench…'} onClick={() => editMech()}>
+                {!mech && <Icon name="plus" />}
+                {mech ? 'Edit bench…' : '3D bench…'}
+              </button>
               {bench && report?.mech && (
                 <span className="muted" data-testid="bench-joints">
                   {[
@@ -996,8 +1000,8 @@ export function App() {
                 <pre data-testid="serial" ref={outRef}>{serial}</pre>
                 {tab === 'serial' && monitorBoard && boards.includes(monitorBoard) && (
                   <form className="serial-input" onSubmit={sendSerial}>
-                    <input name="line" placeholder={`Send to ${monitorBoard} (Enter)`} aria-label="Serial input" autoComplete="off" />
-                    <button type="submit">Send</button>
+                    <input type="text" name="line" placeholder={`Send to ${monitorBoard} (Enter)`} aria-label="Serial input" autoComplete="off" />
+                    <button type="submit" className="primary">Send</button>
                   </form>
                 )}
               </>
