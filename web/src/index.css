@@ -417,12 +417,12 @@ aside p { margin: 4px 0; }
 .diags li b { font-family: var(--font-mono); font-size: 11px; letter-spacing: .01em; }
 .diags li code { margin-left: 3px; color: var(--muted); }
 .diags li div { color: var(--text); margin-top: 3px; }
-.swatches { border: 0; padding: 0; margin: 6px 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.swatches legend { font-size: 12.5px; margin-bottom: 4px; }
-.swatches .field { width: 100%; margin: 2px 0 0; }
-.swatch { width: 22px; height: 22px; border: 1.5px solid var(--border); border-radius: 50%; cursor: pointer; padding: 0; }
-.swatch[aria-pressed=true], .swatches .btn[aria-pressed=true] { outline: 2px solid var(--accent); outline-offset: 2px; }
-.swatch:focus-visible { outline: 2px solid var(--accent-alt); outline-offset: 2px; }
+.swatches { border: 0; padding: 0; margin: 6px 0; }
+.swatches legend { font-size: 12.5px; margin-bottom: 6px; padding: 0; }
+.accent-swatch.auto { display: grid; place-items: center; background: var(--surface); }
+.accent-swatch.auto::after { content: ''; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--text); background: linear-gradient(90deg, var(--text) 50%, transparent 50%); }
+.accent-custom.on { outline: 2px solid var(--text); outline-offset: 1px; }
+.accent-custom:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .field { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 6px 0; font-size: 12.5px; }
 .field input[type=file] { max-width: 170px; font-size: 11px; }
 .field input[type=range] { flex: 1; max-width: 170px; }
