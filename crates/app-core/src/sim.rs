@@ -4253,7 +4253,7 @@ fn led_model(vf: f64, if_ref: f64, n: f64) -> (f64, f64) {
     (if_ref / exp(vf / (n * VT)), n)
 }
 
-/// Union-find over pins: wires join pins, every board GND pin (else a battery `-`) is ground (node 0).
+/// Union-find over pins: wires and part buses join pins, every board GND pin (else a battery `-`) is ground (node 0).
 fn build_nets(project: &Project) -> (BTreeMap<String, Node>, usize) {
     let mut names = vec![];
     let mut index = BTreeMap::new();
@@ -4281,6 +4281,14 @@ fn build_nets(project: &Project) -> (BTreeMap<String, Node>, usize) {
     };
     for w in &project.wires {
         union(&mut parent, index[&w.a], index[&w.b]);
+    }
+    for part in &project.parts {
+        for bus in project.def(&part.kind).map_or(&[][..], |d| &d.buses) {
+            for pair in bus.windows(2) {
+                let pin = |p: &String| index[&format!("{}.{p}", part.id)];
+                union(&mut parent, pin(&pair[0]), pin(&pair[1]));
+            }
+        }
     }
     let mut grounds: Vec<usize> = project
         .parts
@@ -5139,6 +5147,31 @@ mod tests {
         assert_eq!(meter_text(-0.01234, "A"), "-12.34 mA");
         assert_eq!(meter_text(123.45, "V"), "123.5 V");
         assert_eq!(meter_text(4.2e-6, "A"), "4.200 µA");
+    }
+
+    #[test]
+    fn breadboard_strips_and_rails_join_seated_pins() {
+        // 5 V → top + rail → r1 (a1 … a5) → LED (e5 → e6) → column 6 → GND: only buses join them.
+        let project = Project::from_json(
+            r#"{"format":1,"name":"t","parts":[{"id":"uno","kind":"uno"},{"id":"bb","kind":"core/breadboard-half"},
+            {"id":"r1","kind":"resistor","params":{"ohms":220}},{"id":"l1","kind":"led"}],
+            "wires":[{"id":"1","a":"uno.5V","b":"bb.tp1"},{"id":"2","a":"bb.tp3","b":"bb.b1","color":"red"},
+                     {"id":"c1","a":"r1.1","b":"bb.a1","contact":true},{"id":"c2","a":"r1.2","b":"bb.a5","contact":true},
+                     {"id":"c3","a":"l1.A","b":"bb.e5","contact":true},{"id":"c4","a":"l1.K","b":"bb.e6","contact":true},
+                     {"id":"3","a":"bb.c6","b":"uno.GND"}]}"#,
+        )
+        .unwrap();
+        let mut sim = Simulator::new(project, &BTreeMap::new(), vec![]).unwrap();
+        let r = sim.report();
+        assert!(
+            r.leds_ma["l1"] > 10.0,
+            "LED lit through the breadboard: {r:?}"
+        );
+        assert!(
+            r.diagnostics.iter().all(|d| !d.entity.starts_with("bb")),
+            "{:?}",
+            r.diagnostics
+        );
     }
 
     #[test]

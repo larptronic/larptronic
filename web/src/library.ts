@@ -9,6 +9,8 @@ export interface PartDef {
   category: string[];
   aliases?: string[];
   pins: { id: string; name?: string; electrical: { kind: 'passive' | 'io' | 'power' | 'ground' } }[];
+  /** Pins joined inside the part (a breadboard's strips and rails). */
+  buses?: string[][];
   model: { kind: 'builtin' | 'script'; id: string; params: Record<string, number>; source?: string };
   visual: { layout: string; color?: string; svg?: string };
   board?: { firmware: 'arduino' | 'micropython'; mcu: string; defines?: string[] };

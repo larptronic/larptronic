@@ -10,8 +10,8 @@ const SOURCES = Object.fromEntries(
 
 /** Material colours: flat print inks that sit on the paper theme; darker, quieter on dark themes. */
 const MATERIALS = {
-  light: { pcb: '#3a87a6', silk: '#fbf7ea', ic: '#26262e', header: '#26262e', metal: '#c9c3b2', pin: '#d6b45a', lead: '#8f8a7d', resistor: '#e2c48e', gold: '#c9a227', red: '#c8453c', 'led-off': '#e8e0c8' },
-  dark: { pcb: '#2a6a85', silk: '#e9e3d2', ic: '#0d0f16', header: '#0d0f16', metal: '#8d887b', pin: '#c3a24e', lead: '#77736a', resistor: '#b99a64', gold: '#b8962a', red: '#b3443b', 'led-off': '#3a3d48' },
+  light: { pcb: '#3a87a6', silk: '#fbf7ea', ic: '#26262e', header: '#26262e', metal: '#c9c3b2', pin: '#d6b45a', lead: '#8f8a7d', resistor: '#e2c48e', gold: '#c9a227', red: '#c8453c', 'led-off': '#e8e0c8', breadboard: '#f3efe3', hole: '#4a4740', blue: '#2f63b5' },
+  dark: { pcb: '#2a6a85', silk: '#e9e3d2', ic: '#0d0f16', header: '#0d0f16', metal: '#8d887b', pin: '#c3a24e', lead: '#77736a', resistor: '#b99a64', gold: '#b8962a', red: '#b3443b', 'led-off': '#3a3d48', breadboard: '#4a4c55', hole: '#14161d', blue: '#4a7bc8' },
 };
 /** Theme tokens: CSS custom property each one reads. */
 const THEME_TOKENS: Record<string, string> = { ink: '--border', text: '--text', muted: '--muted', paper: '--surface', canvas: '--canvas', accent: '--accent', 'accent-alt': '--accent-alt', 'font-ui': '--font-ui', 'font-display': '--font-display', 'font-mono': '--font-mono' };

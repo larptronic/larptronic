@@ -1,0 +1,10327 @@
+[
+  {
+    "schema": 1,
+    "version": "1.0.0",
+    "id": "core/breadboard-mini",
+    "name": "Breadboard, mini (170 holes)",
+    "category": [
+      "prototyping",
+      "breadboard"
+    ],
+    "pins": [
+      {
+        "id": "a1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a2",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b2",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c2",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d2",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e2",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f2",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g2",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h2",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i2",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j2",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a3",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b3",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c3",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d3",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e3",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f3",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g3",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h3",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i3",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j3",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a4",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b4",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c4",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d4",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e4",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f4",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g4",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h4",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i4",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j4",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a5",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b5",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c5",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d5",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e5",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f5",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g5",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h5",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i5",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j5",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a6",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b6",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c6",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d6",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e6",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f6",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g6",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h6",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i6",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j6",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a7",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b7",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c7",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d7",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e7",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f7",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g7",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h7",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i7",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j7",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a8",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b8",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c8",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d8",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e8",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f8",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g8",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h8",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i8",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j8",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a9",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b9",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c9",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d9",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e9",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f9",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g9",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h9",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i9",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j9",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a10",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b10",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c10",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d10",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e10",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f10",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g10",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h10",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i10",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j10",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a11",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b11",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c11",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d11",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e11",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f11",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g11",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h11",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i11",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j11",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a12",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b12",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c12",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d12",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e12",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f12",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g12",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h12",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i12",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j12",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a13",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b13",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c13",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d13",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e13",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f13",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g13",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h13",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i13",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j13",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a14",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b14",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c14",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d14",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e14",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f14",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g14",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h14",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i14",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j14",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a15",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b15",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c15",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d15",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e15",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f15",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g15",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h15",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i15",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j15",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a16",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b16",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c16",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d16",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e16",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f16",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g16",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h16",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i16",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j16",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a17",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b17",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c17",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d17",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e17",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f17",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g17",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h17",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i17",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j17",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "buses": [
+      [
+        "a1",
+        "b1",
+        "c1",
+        "d1",
+        "e1"
+      ],
+      [
+        "f1",
+        "g1",
+        "h1",
+        "i1",
+        "j1"
+      ],
+      [
+        "a2",
+        "b2",
+        "c2",
+        "d2",
+        "e2"
+      ],
+      [
+        "f2",
+        "g2",
+        "h2",
+        "i2",
+        "j2"
+      ],
+      [
+        "a3",
+        "b3",
+        "c3",
+        "d3",
+        "e3"
+      ],
+      [
+        "f3",
+        "g3",
+        "h3",
+        "i3",
+        "j3"
+      ],
+      [
+        "a4",
+        "b4",
+        "c4",
+        "d4",
+        "e4"
+      ],
+      [
+        "f4",
+        "g4",
+        "h4",
+        "i4",
+        "j4"
+      ],
+      [
+        "a5",
+        "b5",
+        "c5",
+        "d5",
+        "e5"
+      ],
+      [
+        "f5",
+        "g5",
+        "h5",
+        "i5",
+        "j5"
+      ],
+      [
+        "a6",
+        "b6",
+        "c6",
+        "d6",
+        "e6"
+      ],
+      [
+        "f6",
+        "g6",
+        "h6",
+        "i6",
+        "j6"
+      ],
+      [
+        "a7",
+        "b7",
+        "c7",
+        "d7",
+        "e7"
+      ],
+      [
+        "f7",
+        "g7",
+        "h7",
+        "i7",
+        "j7"
+      ],
+      [
+        "a8",
+        "b8",
+        "c8",
+        "d8",
+        "e8"
+      ],
+      [
+        "f8",
+        "g8",
+        "h8",
+        "i8",
+        "j8"
+      ],
+      [
+        "a9",
+        "b9",
+        "c9",
+        "d9",
+        "e9"
+      ],
+      [
+        "f9",
+        "g9",
+        "h9",
+        "i9",
+        "j9"
+      ],
+      [
+        "a10",
+        "b10",
+        "c10",
+        "d10",
+        "e10"
+      ],
+      [
+        "f10",
+        "g10",
+        "h10",
+        "i10",
+        "j10"
+      ],
+      [
+        "a11",
+        "b11",
+        "c11",
+        "d11",
+        "e11"
+      ],
+      [
+        "f11",
+        "g11",
+        "h11",
+        "i11",
+        "j11"
+      ],
+      [
+        "a12",
+        "b12",
+        "c12",
+        "d12",
+        "e12"
+      ],
+      [
+        "f12",
+        "g12",
+        "h12",
+        "i12",
+        "j12"
+      ],
+      [
+        "a13",
+        "b13",
+        "c13",
+        "d13",
+        "e13"
+      ],
+      [
+        "f13",
+        "g13",
+        "h13",
+        "i13",
+        "j13"
+      ],
+      [
+        "a14",
+        "b14",
+        "c14",
+        "d14",
+        "e14"
+      ],
+      [
+        "f14",
+        "g14",
+        "h14",
+        "i14",
+        "j14"
+      ],
+      [
+        "a15",
+        "b15",
+        "c15",
+        "d15",
+        "e15"
+      ],
+      [
+        "f15",
+        "g15",
+        "h15",
+        "i15",
+        "j15"
+      ],
+      [
+        "a16",
+        "b16",
+        "c16",
+        "d16",
+        "e16"
+      ],
+      [
+        "f16",
+        "g16",
+        "h16",
+        "i16",
+        "j16"
+      ],
+      [
+        "a17",
+        "b17",
+        "c17",
+        "d17",
+        "e17"
+      ],
+      [
+        "f17",
+        "g17",
+        "h17",
+        "i17",
+        "j17"
+      ]
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "breadboard",
+      "params": {}
+    },
+    "visual": {
+      "layout": "breadboard",
+      "svg": "breadboard-mini.svg"
+    }
+  },
+  {
+    "schema": 1,
+    "version": "1.0.0",
+    "id": "core/breadboard-half",
+    "name": "Breadboard, small / half-size (400 holes)",
+    "category": [
+      "prototyping",
+      "breadboard"
+    ],
+    "pins": [
+      {
+        "id": "a1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a2",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b2",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c2",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d2",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e2",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f2",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g2",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h2",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i2",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j2",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a3",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b3",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c3",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d3",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e3",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f3",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g3",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h3",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i3",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j3",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a4",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b4",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c4",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d4",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e4",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f4",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g4",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h4",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i4",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j4",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a5",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b5",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c5",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d5",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e5",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f5",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g5",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h5",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i5",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j5",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a6",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b6",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c6",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d6",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e6",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f6",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g6",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h6",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i6",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j6",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a7",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b7",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c7",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d7",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e7",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f7",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g7",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h7",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i7",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j7",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a8",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b8",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c8",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d8",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e8",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f8",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g8",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h8",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i8",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j8",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a9",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b9",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c9",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d9",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e9",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f9",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g9",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h9",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i9",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j9",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a10",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b10",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c10",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d10",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e10",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f10",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g10",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h10",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i10",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j10",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a11",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b11",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c11",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d11",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e11",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f11",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g11",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h11",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i11",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j11",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a12",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b12",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c12",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d12",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e12",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f12",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g12",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h12",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i12",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j12",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a13",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b13",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c13",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d13",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e13",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f13",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g13",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h13",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i13",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j13",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a14",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b14",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c14",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d14",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e14",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f14",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g14",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h14",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i14",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j14",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a15",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b15",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c15",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d15",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e15",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f15",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g15",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h15",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i15",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j15",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a16",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b16",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c16",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d16",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e16",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f16",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g16",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h16",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i16",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j16",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a17",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b17",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c17",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d17",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e17",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f17",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g17",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h17",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i17",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j17",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a18",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b18",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c18",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d18",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e18",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f18",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g18",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h18",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i18",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j18",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a19",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b19",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c19",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d19",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e19",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f19",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g19",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h19",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i19",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j19",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a20",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b20",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c20",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d20",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e20",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f20",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g20",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h20",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i20",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j20",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a21",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b21",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c21",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d21",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e21",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f21",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g21",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h21",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i21",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j21",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a22",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b22",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c22",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d22",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e22",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f22",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g22",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h22",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i22",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j22",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a23",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b23",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c23",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d23",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e23",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f23",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g23",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h23",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i23",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j23",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a24",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b24",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c24",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d24",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e24",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f24",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g24",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h24",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i24",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j24",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a25",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b25",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c25",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d25",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e25",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f25",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g25",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h25",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i25",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j25",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a26",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b26",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c26",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d26",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e26",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f26",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g26",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h26",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i26",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j26",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a27",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b27",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c27",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d27",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e27",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f27",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g27",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h27",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i27",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j27",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a28",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b28",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c28",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d28",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e28",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f28",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g28",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h28",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i28",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j28",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a29",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b29",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c29",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d29",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e29",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f29",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g29",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h29",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i29",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j29",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a30",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b30",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c30",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d30",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e30",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f30",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g30",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h30",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i30",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j30",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp2",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp3",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp4",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp5",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp6",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp7",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp8",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp9",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp10",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp11",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp12",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp13",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp14",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp15",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp16",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp17",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp18",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp19",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp20",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp21",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp22",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp23",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp24",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp25",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn2",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn3",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn4",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn5",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn6",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn7",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn8",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn9",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn10",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn11",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn12",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn13",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn14",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn15",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn16",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn17",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn18",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn19",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn20",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn21",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn22",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn23",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn24",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn25",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp2",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp3",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp4",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp5",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp6",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp7",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp8",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp9",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp10",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp11",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp12",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp13",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp14",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp15",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp16",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp17",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp18",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp19",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp20",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp21",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp22",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp23",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp24",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp25",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn2",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn3",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn4",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn5",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn6",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn7",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn8",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn9",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn10",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn11",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn12",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn13",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn14",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn15",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn16",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn17",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn18",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn19",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn20",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn21",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn22",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn23",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn24",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn25",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "buses": [
+      [
+        "a1",
+        "b1",
+        "c1",
+        "d1",
+        "e1"
+      ],
+      [
+        "f1",
+        "g1",
+        "h1",
+        "i1",
+        "j1"
+      ],
+      [
+        "a2",
+        "b2",
+        "c2",
+        "d2",
+        "e2"
+      ],
+      [
+        "f2",
+        "g2",
+        "h2",
+        "i2",
+        "j2"
+      ],
+      [
+        "a3",
+        "b3",
+        "c3",
+        "d3",
+        "e3"
+      ],
+      [
+        "f3",
+        "g3",
+        "h3",
+        "i3",
+        "j3"
+      ],
+      [
+        "a4",
+        "b4",
+        "c4",
+        "d4",
+        "e4"
+      ],
+      [
+        "f4",
+        "g4",
+        "h4",
+        "i4",
+        "j4"
+      ],
+      [
+        "a5",
+        "b5",
+        "c5",
+        "d5",
+        "e5"
+      ],
+      [
+        "f5",
+        "g5",
+        "h5",
+        "i5",
+        "j5"
+      ],
+      [
+        "a6",
+        "b6",
+        "c6",
+        "d6",
+        "e6"
+      ],
+      [
+        "f6",
+        "g6",
+        "h6",
+        "i6",
+        "j6"
+      ],
+      [
+        "a7",
+        "b7",
+        "c7",
+        "d7",
+        "e7"
+      ],
+      [
+        "f7",
+        "g7",
+        "h7",
+        "i7",
+        "j7"
+      ],
+      [
+        "a8",
+        "b8",
+        "c8",
+        "d8",
+        "e8"
+      ],
+      [
+        "f8",
+        "g8",
+        "h8",
+        "i8",
+        "j8"
+      ],
+      [
+        "a9",
+        "b9",
+        "c9",
+        "d9",
+        "e9"
+      ],
+      [
+        "f9",
+        "g9",
+        "h9",
+        "i9",
+        "j9"
+      ],
+      [
+        "a10",
+        "b10",
+        "c10",
+        "d10",
+        "e10"
+      ],
+      [
+        "f10",
+        "g10",
+        "h10",
+        "i10",
+        "j10"
+      ],
+      [
+        "a11",
+        "b11",
+        "c11",
+        "d11",
+        "e11"
+      ],
+      [
+        "f11",
+        "g11",
+        "h11",
+        "i11",
+        "j11"
+      ],
+      [
+        "a12",
+        "b12",
+        "c12",
+        "d12",
+        "e12"
+      ],
+      [
+        "f12",
+        "g12",
+        "h12",
+        "i12",
+        "j12"
+      ],
+      [
+        "a13",
+        "b13",
+        "c13",
+        "d13",
+        "e13"
+      ],
+      [
+        "f13",
+        "g13",
+        "h13",
+        "i13",
+        "j13"
+      ],
+      [
+        "a14",
+        "b14",
+        "c14",
+        "d14",
+        "e14"
+      ],
+      [
+        "f14",
+        "g14",
+        "h14",
+        "i14",
+        "j14"
+      ],
+      [
+        "a15",
+        "b15",
+        "c15",
+        "d15",
+        "e15"
+      ],
+      [
+        "f15",
+        "g15",
+        "h15",
+        "i15",
+        "j15"
+      ],
+      [
+        "a16",
+        "b16",
+        "c16",
+        "d16",
+        "e16"
+      ],
+      [
+        "f16",
+        "g16",
+        "h16",
+        "i16",
+        "j16"
+      ],
+      [
+        "a17",
+        "b17",
+        "c17",
+        "d17",
+        "e17"
+      ],
+      [
+        "f17",
+        "g17",
+        "h17",
+        "i17",
+        "j17"
+      ],
+      [
+        "a18",
+        "b18",
+        "c18",
+        "d18",
+        "e18"
+      ],
+      [
+        "f18",
+        "g18",
+        "h18",
+        "i18",
+        "j18"
+      ],
+      [
+        "a19",
+        "b19",
+        "c19",
+        "d19",
+        "e19"
+      ],
+      [
+        "f19",
+        "g19",
+        "h19",
+        "i19",
+        "j19"
+      ],
+      [
+        "a20",
+        "b20",
+        "c20",
+        "d20",
+        "e20"
+      ],
+      [
+        "f20",
+        "g20",
+        "h20",
+        "i20",
+        "j20"
+      ],
+      [
+        "a21",
+        "b21",
+        "c21",
+        "d21",
+        "e21"
+      ],
+      [
+        "f21",
+        "g21",
+        "h21",
+        "i21",
+        "j21"
+      ],
+      [
+        "a22",
+        "b22",
+        "c22",
+        "d22",
+        "e22"
+      ],
+      [
+        "f22",
+        "g22",
+        "h22",
+        "i22",
+        "j22"
+      ],
+      [
+        "a23",
+        "b23",
+        "c23",
+        "d23",
+        "e23"
+      ],
+      [
+        "f23",
+        "g23",
+        "h23",
+        "i23",
+        "j23"
+      ],
+      [
+        "a24",
+        "b24",
+        "c24",
+        "d24",
+        "e24"
+      ],
+      [
+        "f24",
+        "g24",
+        "h24",
+        "i24",
+        "j24"
+      ],
+      [
+        "a25",
+        "b25",
+        "c25",
+        "d25",
+        "e25"
+      ],
+      [
+        "f25",
+        "g25",
+        "h25",
+        "i25",
+        "j25"
+      ],
+      [
+        "a26",
+        "b26",
+        "c26",
+        "d26",
+        "e26"
+      ],
+      [
+        "f26",
+        "g26",
+        "h26",
+        "i26",
+        "j26"
+      ],
+      [
+        "a27",
+        "b27",
+        "c27",
+        "d27",
+        "e27"
+      ],
+      [
+        "f27",
+        "g27",
+        "h27",
+        "i27",
+        "j27"
+      ],
+      [
+        "a28",
+        "b28",
+        "c28",
+        "d28",
+        "e28"
+      ],
+      [
+        "f28",
+        "g28",
+        "h28",
+        "i28",
+        "j28"
+      ],
+      [
+        "a29",
+        "b29",
+        "c29",
+        "d29",
+        "e29"
+      ],
+      [
+        "f29",
+        "g29",
+        "h29",
+        "i29",
+        "j29"
+      ],
+      [
+        "a30",
+        "b30",
+        "c30",
+        "d30",
+        "e30"
+      ],
+      [
+        "f30",
+        "g30",
+        "h30",
+        "i30",
+        "j30"
+      ],
+      [
+        "tp1",
+        "tp2",
+        "tp3",
+        "tp4",
+        "tp5",
+        "tp6",
+        "tp7",
+        "tp8",
+        "tp9",
+        "tp10",
+        "tp11",
+        "tp12",
+        "tp13",
+        "tp14",
+        "tp15",
+        "tp16",
+        "tp17",
+        "tp18",
+        "tp19",
+        "tp20",
+        "tp21",
+        "tp22",
+        "tp23",
+        "tp24",
+        "tp25"
+      ],
+      [
+        "tn1",
+        "tn2",
+        "tn3",
+        "tn4",
+        "tn5",
+        "tn6",
+        "tn7",
+        "tn8",
+        "tn9",
+        "tn10",
+        "tn11",
+        "tn12",
+        "tn13",
+        "tn14",
+        "tn15",
+        "tn16",
+        "tn17",
+        "tn18",
+        "tn19",
+        "tn20",
+        "tn21",
+        "tn22",
+        "tn23",
+        "tn24",
+        "tn25"
+      ],
+      [
+        "bp1",
+        "bp2",
+        "bp3",
+        "bp4",
+        "bp5",
+        "bp6",
+        "bp7",
+        "bp8",
+        "bp9",
+        "bp10",
+        "bp11",
+        "bp12",
+        "bp13",
+        "bp14",
+        "bp15",
+        "bp16",
+        "bp17",
+        "bp18",
+        "bp19",
+        "bp20",
+        "bp21",
+        "bp22",
+        "bp23",
+        "bp24",
+        "bp25"
+      ],
+      [
+        "bn1",
+        "bn2",
+        "bn3",
+        "bn4",
+        "bn5",
+        "bn6",
+        "bn7",
+        "bn8",
+        "bn9",
+        "bn10",
+        "bn11",
+        "bn12",
+        "bn13",
+        "bn14",
+        "bn15",
+        "bn16",
+        "bn17",
+        "bn18",
+        "bn19",
+        "bn20",
+        "bn21",
+        "bn22",
+        "bn23",
+        "bn24",
+        "bn25"
+      ]
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "breadboard",
+      "params": {}
+    },
+    "visual": {
+      "layout": "breadboard",
+      "svg": "breadboard-half.svg"
+    }
+  },
+  {
+    "schema": 1,
+    "version": "1.0.0",
+    "id": "core/breadboard-full",
+    "name": "Breadboard, big / full-size (830 holes)",
+    "category": [
+      "prototyping",
+      "breadboard"
+    ],
+    "pins": [
+      {
+        "id": "a1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a2",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b2",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c2",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d2",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e2",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f2",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g2",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h2",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i2",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j2",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a3",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b3",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c3",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d3",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e3",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f3",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g3",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h3",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i3",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j3",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a4",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b4",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c4",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d4",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e4",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f4",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g4",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h4",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i4",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j4",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a5",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b5",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c5",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d5",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e5",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f5",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g5",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h5",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i5",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j5",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a6",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b6",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c6",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d6",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e6",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f6",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g6",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h6",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i6",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j6",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a7",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b7",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c7",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d7",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e7",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f7",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g7",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h7",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i7",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j7",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a8",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b8",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c8",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d8",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e8",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f8",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g8",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h8",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i8",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j8",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a9",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b9",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c9",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d9",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e9",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f9",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g9",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h9",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i9",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j9",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a10",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b10",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c10",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d10",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e10",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f10",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g10",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h10",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i10",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j10",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a11",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b11",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c11",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d11",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e11",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f11",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g11",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h11",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i11",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j11",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a12",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b12",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c12",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d12",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e12",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f12",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g12",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h12",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i12",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j12",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a13",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b13",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c13",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d13",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e13",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f13",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g13",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h13",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i13",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j13",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a14",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b14",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c14",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d14",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e14",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f14",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g14",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h14",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i14",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j14",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a15",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b15",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c15",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d15",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e15",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f15",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g15",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h15",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i15",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j15",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a16",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b16",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c16",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d16",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e16",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f16",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g16",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h16",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i16",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j16",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a17",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b17",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c17",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d17",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e17",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f17",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g17",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h17",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i17",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j17",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a18",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b18",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c18",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d18",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e18",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f18",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g18",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h18",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i18",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j18",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a19",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b19",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c19",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d19",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e19",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f19",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g19",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h19",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i19",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j19",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a20",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b20",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c20",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d20",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e20",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f20",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g20",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h20",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i20",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j20",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a21",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b21",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c21",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d21",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e21",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f21",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g21",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h21",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i21",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j21",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a22",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b22",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c22",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d22",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e22",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f22",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g22",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h22",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i22",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j22",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a23",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b23",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c23",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d23",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e23",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f23",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g23",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h23",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i23",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j23",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a24",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b24",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c24",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d24",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e24",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f24",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g24",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h24",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i24",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j24",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a25",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b25",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c25",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d25",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e25",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f25",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g25",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h25",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i25",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j25",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a26",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b26",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c26",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d26",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e26",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f26",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g26",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h26",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i26",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j26",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a27",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b27",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c27",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d27",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e27",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f27",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g27",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h27",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i27",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j27",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a28",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b28",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c28",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d28",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e28",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f28",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g28",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h28",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i28",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j28",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a29",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b29",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c29",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d29",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e29",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f29",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g29",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h29",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i29",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j29",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a30",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b30",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c30",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d30",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e30",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f30",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g30",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h30",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i30",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j30",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a31",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b31",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c31",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d31",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e31",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f31",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g31",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h31",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i31",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j31",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a32",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b32",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c32",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d32",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e32",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f32",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g32",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h32",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i32",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j32",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a33",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b33",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c33",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d33",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e33",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f33",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g33",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h33",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i33",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j33",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a34",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b34",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c34",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d34",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e34",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f34",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g34",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h34",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i34",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j34",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a35",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b35",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c35",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d35",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e35",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f35",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g35",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h35",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i35",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j35",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a36",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b36",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c36",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d36",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e36",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f36",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g36",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h36",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i36",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j36",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a37",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b37",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c37",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d37",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e37",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f37",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g37",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h37",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i37",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j37",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a38",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b38",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c38",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d38",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e38",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f38",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g38",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h38",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i38",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j38",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a39",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b39",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c39",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d39",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e39",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f39",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g39",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h39",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i39",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j39",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a40",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b40",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c40",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d40",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e40",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f40",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g40",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h40",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i40",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j40",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a41",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b41",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c41",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d41",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e41",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f41",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g41",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h41",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i41",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j41",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a42",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b42",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c42",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d42",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e42",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f42",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g42",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h42",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i42",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j42",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a43",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b43",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c43",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d43",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e43",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f43",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g43",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h43",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i43",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j43",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a44",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b44",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c44",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d44",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e44",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f44",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g44",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h44",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i44",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j44",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a45",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b45",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c45",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d45",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e45",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f45",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g45",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h45",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i45",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j45",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a46",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b46",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c46",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d46",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e46",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f46",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g46",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h46",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i46",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j46",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a47",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b47",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c47",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d47",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e47",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f47",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g47",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h47",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i47",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j47",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a48",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b48",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c48",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d48",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e48",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f48",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g48",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h48",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i48",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j48",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a49",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b49",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c49",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d49",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e49",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f49",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g49",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h49",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i49",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j49",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a50",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b50",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c50",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d50",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e50",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f50",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g50",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h50",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i50",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j50",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a51",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b51",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c51",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d51",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e51",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f51",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g51",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h51",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i51",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j51",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a52",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b52",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c52",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d52",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e52",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f52",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g52",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h52",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i52",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j52",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a53",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b53",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c53",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d53",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e53",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f53",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g53",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h53",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i53",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j53",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a54",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b54",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c54",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d54",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e54",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f54",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g54",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h54",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i54",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j54",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a55",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b55",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c55",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d55",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e55",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f55",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g55",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h55",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i55",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j55",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a56",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b56",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c56",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d56",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e56",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f56",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g56",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h56",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i56",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j56",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a57",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b57",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c57",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d57",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e57",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f57",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g57",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h57",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i57",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j57",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a58",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b58",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c58",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d58",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e58",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f58",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g58",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h58",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i58",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j58",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a59",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b59",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c59",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d59",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e59",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f59",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g59",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h59",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i59",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j59",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a60",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b60",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c60",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d60",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e60",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f60",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g60",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h60",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i60",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j60",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a61",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b61",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c61",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d61",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e61",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f61",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g61",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h61",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i61",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j61",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a62",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b62",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c62",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d62",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e62",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f62",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g62",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h62",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i62",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j62",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "a63",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "b63",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "c63",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "d63",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "e63",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "f63",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "g63",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "h63",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "i63",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "j63",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp2",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp3",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp4",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp5",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp6",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp7",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp8",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp9",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp10",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp11",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp12",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp13",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp14",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp15",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp16",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp17",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp18",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp19",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp20",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp21",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp22",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp23",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp24",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp25",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp26",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp27",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp28",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp29",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp30",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp31",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp32",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp33",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp34",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp35",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp36",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp37",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp38",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp39",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp40",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp41",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp42",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp43",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp44",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp45",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp46",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp47",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp48",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp49",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tp50",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn2",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn3",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn4",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn5",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn6",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn7",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn8",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn9",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn10",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn11",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn12",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn13",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn14",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn15",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn16",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn17",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn18",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn19",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn20",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn21",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn22",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn23",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn24",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn25",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn26",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn27",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn28",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn29",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn30",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn31",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn32",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn33",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn34",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn35",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn36",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn37",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn38",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn39",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn40",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn41",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn42",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn43",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn44",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn45",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn46",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn47",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn48",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn49",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "tn50",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp2",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp3",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp4",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp5",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp6",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp7",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp8",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp9",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp10",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp11",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp12",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp13",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp14",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp15",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp16",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp17",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp18",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp19",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp20",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp21",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp22",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp23",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp24",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp25",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp26",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp27",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp28",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp29",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp30",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp31",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp32",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp33",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp34",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp35",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp36",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp37",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp38",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp39",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp40",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp41",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp42",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp43",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp44",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp45",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp46",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp47",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp48",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp49",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bp50",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn1",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn2",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn3",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn4",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn5",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn6",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn7",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn8",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn9",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn10",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn11",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn12",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn13",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn14",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn15",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn16",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn17",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn18",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn19",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn20",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn21",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn22",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn23",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn24",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn25",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn26",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn27",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn28",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn29",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn30",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn31",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn32",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn33",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn34",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn35",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn36",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn37",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn38",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn39",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn40",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn41",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn42",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn43",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn44",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn45",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn46",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn47",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn48",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn49",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "bn50",
+        "electrical": {
+          "kind": "passive"
+        }
+      }
+    ],
+    "buses": [
+      [
+        "a1",
+        "b1",
+        "c1",
+        "d1",
+        "e1"
+      ],
+      [
+        "f1",
+        "g1",
+        "h1",
+        "i1",
+        "j1"
+      ],
+      [
+        "a2",
+        "b2",
+        "c2",
+        "d2",
+        "e2"
+      ],
+      [
+        "f2",
+        "g2",
+        "h2",
+        "i2",
+        "j2"
+      ],
+      [
+        "a3",
+        "b3",
+        "c3",
+        "d3",
+        "e3"
+      ],
+      [
+        "f3",
+        "g3",
+        "h3",
+        "i3",
+        "j3"
+      ],
+      [
+        "a4",
+        "b4",
+        "c4",
+        "d4",
+        "e4"
+      ],
+      [
+        "f4",
+        "g4",
+        "h4",
+        "i4",
+        "j4"
+      ],
+      [
+        "a5",
+        "b5",
+        "c5",
+        "d5",
+        "e5"
+      ],
+      [
+        "f5",
+        "g5",
+        "h5",
+        "i5",
+        "j5"
+      ],
+      [
+        "a6",
+        "b6",
+        "c6",
+        "d6",
+        "e6"
+      ],
+      [
+        "f6",
+        "g6",
+        "h6",
+        "i6",
+        "j6"
+      ],
+      [
+        "a7",
+        "b7",
+        "c7",
+        "d7",
+        "e7"
+      ],
+      [
+        "f7",
+        "g7",
+        "h7",
+        "i7",
+        "j7"
+      ],
+      [
+        "a8",
+        "b8",
+        "c8",
+        "d8",
+        "e8"
+      ],
+      [
+        "f8",
+        "g8",
+        "h8",
+        "i8",
+        "j8"
+      ],
+      [
+        "a9",
+        "b9",
+        "c9",
+        "d9",
+        "e9"
+      ],
+      [
+        "f9",
+        "g9",
+        "h9",
+        "i9",
+        "j9"
+      ],
+      [
+        "a10",
+        "b10",
+        "c10",
+        "d10",
+        "e10"
+      ],
+      [
+        "f10",
+        "g10",
+        "h10",
+        "i10",
+        "j10"
+      ],
+      [
+        "a11",
+        "b11",
+        "c11",
+        "d11",
+        "e11"
+      ],
+      [
+        "f11",
+        "g11",
+        "h11",
+        "i11",
+        "j11"
+      ],
+      [
+        "a12",
+        "b12",
+        "c12",
+        "d12",
+        "e12"
+      ],
+      [
+        "f12",
+        "g12",
+        "h12",
+        "i12",
+        "j12"
+      ],
+      [
+        "a13",
+        "b13",
+        "c13",
+        "d13",
+        "e13"
+      ],
+      [
+        "f13",
+        "g13",
+        "h13",
+        "i13",
+        "j13"
+      ],
+      [
+        "a14",
+        "b14",
+        "c14",
+        "d14",
+        "e14"
+      ],
+      [
+        "f14",
+        "g14",
+        "h14",
+        "i14",
+        "j14"
+      ],
+      [
+        "a15",
+        "b15",
+        "c15",
+        "d15",
+        "e15"
+      ],
+      [
+        "f15",
+        "g15",
+        "h15",
+        "i15",
+        "j15"
+      ],
+      [
+        "a16",
+        "b16",
+        "c16",
+        "d16",
+        "e16"
+      ],
+      [
+        "f16",
+        "g16",
+        "h16",
+        "i16",
+        "j16"
+      ],
+      [
+        "a17",
+        "b17",
+        "c17",
+        "d17",
+        "e17"
+      ],
+      [
+        "f17",
+        "g17",
+        "h17",
+        "i17",
+        "j17"
+      ],
+      [
+        "a18",
+        "b18",
+        "c18",
+        "d18",
+        "e18"
+      ],
+      [
+        "f18",
+        "g18",
+        "h18",
+        "i18",
+        "j18"
+      ],
+      [
+        "a19",
+        "b19",
+        "c19",
+        "d19",
+        "e19"
+      ],
+      [
+        "f19",
+        "g19",
+        "h19",
+        "i19",
+        "j19"
+      ],
+      [
+        "a20",
+        "b20",
+        "c20",
+        "d20",
+        "e20"
+      ],
+      [
+        "f20",
+        "g20",
+        "h20",
+        "i20",
+        "j20"
+      ],
+      [
+        "a21",
+        "b21",
+        "c21",
+        "d21",
+        "e21"
+      ],
+      [
+        "f21",
+        "g21",
+        "h21",
+        "i21",
+        "j21"
+      ],
+      [
+        "a22",
+        "b22",
+        "c22",
+        "d22",
+        "e22"
+      ],
+      [
+        "f22",
+        "g22",
+        "h22",
+        "i22",
+        "j22"
+      ],
+      [
+        "a23",
+        "b23",
+        "c23",
+        "d23",
+        "e23"
+      ],
+      [
+        "f23",
+        "g23",
+        "h23",
+        "i23",
+        "j23"
+      ],
+      [
+        "a24",
+        "b24",
+        "c24",
+        "d24",
+        "e24"
+      ],
+      [
+        "f24",
+        "g24",
+        "h24",
+        "i24",
+        "j24"
+      ],
+      [
+        "a25",
+        "b25",
+        "c25",
+        "d25",
+        "e25"
+      ],
+      [
+        "f25",
+        "g25",
+        "h25",
+        "i25",
+        "j25"
+      ],
+      [
+        "a26",
+        "b26",
+        "c26",
+        "d26",
+        "e26"
+      ],
+      [
+        "f26",
+        "g26",
+        "h26",
+        "i26",
+        "j26"
+      ],
+      [
+        "a27",
+        "b27",
+        "c27",
+        "d27",
+        "e27"
+      ],
+      [
+        "f27",
+        "g27",
+        "h27",
+        "i27",
+        "j27"
+      ],
+      [
+        "a28",
+        "b28",
+        "c28",
+        "d28",
+        "e28"
+      ],
+      [
+        "f28",
+        "g28",
+        "h28",
+        "i28",
+        "j28"
+      ],
+      [
+        "a29",
+        "b29",
+        "c29",
+        "d29",
+        "e29"
+      ],
+      [
+        "f29",
+        "g29",
+        "h29",
+        "i29",
+        "j29"
+      ],
+      [
+        "a30",
+        "b30",
+        "c30",
+        "d30",
+        "e30"
+      ],
+      [
+        "f30",
+        "g30",
+        "h30",
+        "i30",
+        "j30"
+      ],
+      [
+        "a31",
+        "b31",
+        "c31",
+        "d31",
+        "e31"
+      ],
+      [
+        "f31",
+        "g31",
+        "h31",
+        "i31",
+        "j31"
+      ],
+      [
+        "a32",
+        "b32",
+        "c32",
+        "d32",
+        "e32"
+      ],
+      [
+        "f32",
+        "g32",
+        "h32",
+        "i32",
+        "j32"
+      ],
+      [
+        "a33",
+        "b33",
+        "c33",
+        "d33",
+        "e33"
+      ],
+      [
+        "f33",
+        "g33",
+        "h33",
+        "i33",
+        "j33"
+      ],
+      [
+        "a34",
+        "b34",
+        "c34",
+        "d34",
+        "e34"
+      ],
+      [
+        "f34",
+        "g34",
+        "h34",
+        "i34",
+        "j34"
+      ],
+      [
+        "a35",
+        "b35",
+        "c35",
+        "d35",
+        "e35"
+      ],
+      [
+        "f35",
+        "g35",
+        "h35",
+        "i35",
+        "j35"
+      ],
+      [
+        "a36",
+        "b36",
+        "c36",
+        "d36",
+        "e36"
+      ],
+      [
+        "f36",
+        "g36",
+        "h36",
+        "i36",
+        "j36"
+      ],
+      [
+        "a37",
+        "b37",
+        "c37",
+        "d37",
+        "e37"
+      ],
+      [
+        "f37",
+        "g37",
+        "h37",
+        "i37",
+        "j37"
+      ],
+      [
+        "a38",
+        "b38",
+        "c38",
+        "d38",
+        "e38"
+      ],
+      [
+        "f38",
+        "g38",
+        "h38",
+        "i38",
+        "j38"
+      ],
+      [
+        "a39",
+        "b39",
+        "c39",
+        "d39",
+        "e39"
+      ],
+      [
+        "f39",
+        "g39",
+        "h39",
+        "i39",
+        "j39"
+      ],
+      [
+        "a40",
+        "b40",
+        "c40",
+        "d40",
+        "e40"
+      ],
+      [
+        "f40",
+        "g40",
+        "h40",
+        "i40",
+        "j40"
+      ],
+      [
+        "a41",
+        "b41",
+        "c41",
+        "d41",
+        "e41"
+      ],
+      [
+        "f41",
+        "g41",
+        "h41",
+        "i41",
+        "j41"
+      ],
+      [
+        "a42",
+        "b42",
+        "c42",
+        "d42",
+        "e42"
+      ],
+      [
+        "f42",
+        "g42",
+        "h42",
+        "i42",
+        "j42"
+      ],
+      [
+        "a43",
+        "b43",
+        "c43",
+        "d43",
+        "e43"
+      ],
+      [
+        "f43",
+        "g43",
+        "h43",
+        "i43",
+        "j43"
+      ],
+      [
+        "a44",
+        "b44",
+        "c44",
+        "d44",
+        "e44"
+      ],
+      [
+        "f44",
+        "g44",
+        "h44",
+        "i44",
+        "j44"
+      ],
+      [
+        "a45",
+        "b45",
+        "c45",
+        "d45",
+        "e45"
+      ],
+      [
+        "f45",
+        "g45",
+        "h45",
+        "i45",
+        "j45"
+      ],
+      [
+        "a46",
+        "b46",
+        "c46",
+        "d46",
+        "e46"
+      ],
+      [
+        "f46",
+        "g46",
+        "h46",
+        "i46",
+        "j46"
+      ],
+      [
+        "a47",
+        "b47",
+        "c47",
+        "d47",
+        "e47"
+      ],
+      [
+        "f47",
+        "g47",
+        "h47",
+        "i47",
+        "j47"
+      ],
+      [
+        "a48",
+        "b48",
+        "c48",
+        "d48",
+        "e48"
+      ],
+      [
+        "f48",
+        "g48",
+        "h48",
+        "i48",
+        "j48"
+      ],
+      [
+        "a49",
+        "b49",
+        "c49",
+        "d49",
+        "e49"
+      ],
+      [
+        "f49",
+        "g49",
+        "h49",
+        "i49",
+        "j49"
+      ],
+      [
+        "a50",
+        "b50",
+        "c50",
+        "d50",
+        "e50"
+      ],
+      [
+        "f50",
+        "g50",
+        "h50",
+        "i50",
+        "j50"
+      ],
+      [
+        "a51",
+        "b51",
+        "c51",
+        "d51",
+        "e51"
+      ],
+      [
+        "f51",
+        "g51",
+        "h51",
+        "i51",
+        "j51"
+      ],
+      [
+        "a52",
+        "b52",
+        "c52",
+        "d52",
+        "e52"
+      ],
+      [
+        "f52",
+        "g52",
+        "h52",
+        "i52",
+        "j52"
+      ],
+      [
+        "a53",
+        "b53",
+        "c53",
+        "d53",
+        "e53"
+      ],
+      [
+        "f53",
+        "g53",
+        "h53",
+        "i53",
+        "j53"
+      ],
+      [
+        "a54",
+        "b54",
+        "c54",
+        "d54",
+        "e54"
+      ],
+      [
+        "f54",
+        "g54",
+        "h54",
+        "i54",
+        "j54"
+      ],
+      [
+        "a55",
+        "b55",
+        "c55",
+        "d55",
+        "e55"
+      ],
+      [
+        "f55",
+        "g55",
+        "h55",
+        "i55",
+        "j55"
+      ],
+      [
+        "a56",
+        "b56",
+        "c56",
+        "d56",
+        "e56"
+      ],
+      [
+        "f56",
+        "g56",
+        "h56",
+        "i56",
+        "j56"
+      ],
+      [
+        "a57",
+        "b57",
+        "c57",
+        "d57",
+        "e57"
+      ],
+      [
+        "f57",
+        "g57",
+        "h57",
+        "i57",
+        "j57"
+      ],
+      [
+        "a58",
+        "b58",
+        "c58",
+        "d58",
+        "e58"
+      ],
+      [
+        "f58",
+        "g58",
+        "h58",
+        "i58",
+        "j58"
+      ],
+      [
+        "a59",
+        "b59",
+        "c59",
+        "d59",
+        "e59"
+      ],
+      [
+        "f59",
+        "g59",
+        "h59",
+        "i59",
+        "j59"
+      ],
+      [
+        "a60",
+        "b60",
+        "c60",
+        "d60",
+        "e60"
+      ],
+      [
+        "f60",
+        "g60",
+        "h60",
+        "i60",
+        "j60"
+      ],
+      [
+        "a61",
+        "b61",
+        "c61",
+        "d61",
+        "e61"
+      ],
+      [
+        "f61",
+        "g61",
+        "h61",
+        "i61",
+        "j61"
+      ],
+      [
+        "a62",
+        "b62",
+        "c62",
+        "d62",
+        "e62"
+      ],
+      [
+        "f62",
+        "g62",
+        "h62",
+        "i62",
+        "j62"
+      ],
+      [
+        "a63",
+        "b63",
+        "c63",
+        "d63",
+        "e63"
+      ],
+      [
+        "f63",
+        "g63",
+        "h63",
+        "i63",
+        "j63"
+      ],
+      [
+        "tp1",
+        "tp2",
+        "tp3",
+        "tp4",
+        "tp5",
+        "tp6",
+        "tp7",
+        "tp8",
+        "tp9",
+        "tp10",
+        "tp11",
+        "tp12",
+        "tp13",
+        "tp14",
+        "tp15",
+        "tp16",
+        "tp17",
+        "tp18",
+        "tp19",
+        "tp20",
+        "tp21",
+        "tp22",
+        "tp23",
+        "tp24",
+        "tp25",
+        "tp26",
+        "tp27",
+        "tp28",
+        "tp29",
+        "tp30",
+        "tp31",
+        "tp32",
+        "tp33",
+        "tp34",
+        "tp35",
+        "tp36",
+        "tp37",
+        "tp38",
+        "tp39",
+        "tp40",
+        "tp41",
+        "tp42",
+        "tp43",
+        "tp44",
+        "tp45",
+        "tp46",
+        "tp47",
+        "tp48",
+        "tp49",
+        "tp50"
+      ],
+      [
+        "tn1",
+        "tn2",
+        "tn3",
+        "tn4",
+        "tn5",
+        "tn6",
+        "tn7",
+        "tn8",
+        "tn9",
+        "tn10",
+        "tn11",
+        "tn12",
+        "tn13",
+        "tn14",
+        "tn15",
+        "tn16",
+        "tn17",
+        "tn18",
+        "tn19",
+        "tn20",
+        "tn21",
+        "tn22",
+        "tn23",
+        "tn24",
+        "tn25",
+        "tn26",
+        "tn27",
+        "tn28",
+        "tn29",
+        "tn30",
+        "tn31",
+        "tn32",
+        "tn33",
+        "tn34",
+        "tn35",
+        "tn36",
+        "tn37",
+        "tn38",
+        "tn39",
+        "tn40",
+        "tn41",
+        "tn42",
+        "tn43",
+        "tn44",
+        "tn45",
+        "tn46",
+        "tn47",
+        "tn48",
+        "tn49",
+        "tn50"
+      ],
+      [
+        "bp1",
+        "bp2",
+        "bp3",
+        "bp4",
+        "bp5",
+        "bp6",
+        "bp7",
+        "bp8",
+        "bp9",
+        "bp10",
+        "bp11",
+        "bp12",
+        "bp13",
+        "bp14",
+        "bp15",
+        "bp16",
+        "bp17",
+        "bp18",
+        "bp19",
+        "bp20",
+        "bp21",
+        "bp22",
+        "bp23",
+        "bp24",
+        "bp25",
+        "bp26",
+        "bp27",
+        "bp28",
+        "bp29",
+        "bp30",
+        "bp31",
+        "bp32",
+        "bp33",
+        "bp34",
+        "bp35",
+        "bp36",
+        "bp37",
+        "bp38",
+        "bp39",
+        "bp40",
+        "bp41",
+        "bp42",
+        "bp43",
+        "bp44",
+        "bp45",
+        "bp46",
+        "bp47",
+        "bp48",
+        "bp49",
+        "bp50"
+      ],
+      [
+        "bn1",
+        "bn2",
+        "bn3",
+        "bn4",
+        "bn5",
+        "bn6",
+        "bn7",
+        "bn8",
+        "bn9",
+        "bn10",
+        "bn11",
+        "bn12",
+        "bn13",
+        "bn14",
+        "bn15",
+        "bn16",
+        "bn17",
+        "bn18",
+        "bn19",
+        "bn20",
+        "bn21",
+        "bn22",
+        "bn23",
+        "bn24",
+        "bn25",
+        "bn26",
+        "bn27",
+        "bn28",
+        "bn29",
+        "bn30",
+        "bn31",
+        "bn32",
+        "bn33",
+        "bn34",
+        "bn35",
+        "bn36",
+        "bn37",
+        "bn38",
+        "bn39",
+        "bn40",
+        "bn41",
+        "bn42",
+        "bn43",
+        "bn44",
+        "bn45",
+        "bn46",
+        "bn47",
+        "bn48",
+        "bn49",
+        "bn50"
+      ]
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "breadboard",
+      "params": {}
+    },
+    "visual": {
+      "layout": "breadboard",
+      "svg": "breadboard-full.svg"
+    }
+  }
+]

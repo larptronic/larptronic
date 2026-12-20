@@ -279,6 +279,16 @@
             }
           ]
         },
+        "buses": {
+          "description": "Groups of pins joined inside the part (a breadboard's strips and rails).",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
         "category": {
           "description": "Broad to narrow, e.g. `[\"output\", \"led\"]`.",
           "type": "array",

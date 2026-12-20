@@ -23,7 +23,7 @@ Parts on the circuit canvas are stylized but recognizable drawings of the real t
 |---|---|
 | Theme | `{ink}` outlines (theme border) · `{text}` labels on the bench · `{muted}` · `{paper}` stickers, highlights · `{canvas}` holes that show the bench · `{accent}` · `{accent-alt}` |
 | Effects | `{shadow}`: the offset shadow (ink on light themes, near-black on dark ones) |
-| Materials | `{pcb}` · `{silk}` (silkscreen) · `{ic}` · `{header}` · `{metal}` · `{pin}` (gold contacts) · `{lead}` (wire legs) · `{resistor}` · `{gold}` · `{red}` · `{led-off}` |
+| Materials | `{pcb}` · `{silk}` (silkscreen) · `{ic}` · `{header}` · `{metal}` · `{pin}` (gold contacts) · `{lead}` (wire legs) · `{resistor}` · `{gold}` · `{red}` · `{blue}` · `{led-off}` · `{breadboard}` (plastic) · `{hole}` |
 | Part | `{id}` (part id, escaped) · `{color}` (`visual.color`, e.g. an LED's) · `{band1}` `{band2}` `{band3}` (resistor colour code from `ohms`) |
 | Fonts | `{font-ui}` · `{font-display}` · `{font-mono}` |
 
@@ -34,7 +34,7 @@ Materials have a light and a dark set (`web/src/svgParts.ts`): flat print inks, 
 1. **Outline:** every body has a 1.5-unit `{ink}` stroke with round joins. Inner details use 0.6–1 unit.
 2. **Shadow:** draw the body's outline shape once more, filled `{shadow}`, under it and offset by (+3, +3) on boards and (+2, +2) on small parts. There is no blur.
 3. **Fills:** flat. At most one translucent layer, such as an LED lens tinted by `{color}` over `{paper}`. Use one small `{paper}` highlight stroke for shine.
-4. **Pins:** a `{pin}` circle with an `{ink}` ring, r ≈ 2.5–3.6. Header pins get a `{header}` hole dot. Pins sit on a regular pitch (16 on boards).
+4. **Pins:** a `{pin}` circle with an `{ink}` ring, r ≈ 2.5–3.6. Header pins get a `{header}` hole dot. Pins sit on the 16-unit breadboard pitch (0.1"), on whole units: a part goes into a breadboard only when every lead lands on a hole. A breadboard's holes are pins too (`{hole}` squares, with `fill="none"` pin circles).
 5. **Text:** three sizes.
    - Name and logo: `{font-display}`, bold, uppercase, letter-spaced.
    - Pin and silkscreen labels: `{font-ui}`, 6.5 units.

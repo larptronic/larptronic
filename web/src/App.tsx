@@ -1,13 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Analysis } from './Analysis';
 import { capabilities, createBackend, type SimBackend } from './backend/api';
-import type { Command, Firmware, Mech, Project, RunReport } from './backend/types';
+import type { Command, Firmware, Mech, Part, Project, RunReport, Wire } from './backend/types';
+import { seat } from './breadboard';
 import { ComponentEditor, NEW_COMPONENT } from './ComponentEditor';
 import { Icon } from './icons';
 import { Button, Checkbox, CodeEditor, FileButton, NumberInput, Select, TextInput } from './widgets';
 import { MechEditor, NEW_MECH } from './MechEditor';
 import { isBoard, isPython, modelOf, partDef, PARTS, setProjectComponents, sketchFile } from './library';
-import { layoutOf } from './parts';
+import { layoutOf, placement } from './parts';
 import type { PartDef } from './library';
 import { BenchView } from './render/BenchView';
 import { CircuitView } from './render/CircuitView';
@@ -54,6 +55,15 @@ const TEMPLATE: Record<string, string> = {
 };
 const title = (s: string) => s[0].toUpperCase() + s.slice(1);
 const DRAG_TYPE = 'application/x-larptronic-kind';
+/** A new part id: boards take their short name (uno, esp32, then uno_2…); other parts are numbered (led1…). */
+const freshId = (kind: string, taken: Set<string>) => {
+  const board = isBoard(kind);
+  const prefix = kind.startsWith('user/') ? kind.slice(5) : board ? (partDef(kind)?.aliases?.[0] ?? 'board') : modelOf(kind);
+  let n = 1;
+  let id = board ? prefix : `${prefix}1`;
+  while (taken.has(id)) id = board ? `${prefix}_${++n}` : `${prefix}${++n}`;
+  return id;
+};
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const savedNumber = (key: string, fallback: number, lo: number, hi: number) => {
   try {
@@ -61,6 +71,14 @@ const savedNumber = (key: string, fallback: number, lo: number, hi: number) => {
     return Number.isFinite(v) && v > 0 ? clamp(v, lo, hi) : fallback;
   } catch {
     return fallback;
+  }
+};
+/** Side panels stay as the user left them; open unless stored as 0. */
+const savedOpen = (side: 'left' | 'right') => {
+  try {
+    return localStorage.getItem(`larptronic.open.${side}`) !== '0';
+  } catch {
+    return true;
   }
 };
 const saveNumber = (key: string, value: number) => {
@@ -158,11 +176,21 @@ export function App() {
   const [leftWidth, setLeftWidth] = useState(() => savedNumber('larptronic.width.left', 220, 160, 460));
   const [rightWidth, setRightWidth] = useState(() => savedNumber('larptronic.width.right', 340, 280, 680));
   const [resizing, setResizing] = useState<'left' | 'right' | null>(null);
+  const [leftOpen, setLeftOpen] = useState(() => savedOpen('left'));
+  const [rightOpen, setRightOpen] = useState(() => savedOpen('right'));
+  const togglePanel = (side: 'left' | 'right') => {
+    const [open, set] = side === 'left' ? [leftOpen, setLeftOpen] : [rightOpen, setRightOpen];
+    set(!open);
+    saveNumber(`larptronic.open.${side}`, open ? 0 : 1);
+  };
   const [dragOver, setDragOver] = useState(false);
   const theme = resolveTheme(themePref.choice, customTheme, systemDark);
   const [running, setRunning] = useState(false);
   const [speed, setSpeed] = useState(1);
-  const [selected, setSelected] = useState<string | null>(null);
+  // Selected parts; the inspector shows one, the canvas tools act on all.
+  const [selection, setSelection] = useState<string[]>([]);
+  const selected = selection.length === 1 ? selection[0] : null;
+  const setSelected = (id: string | null) => setSelection(id ? [id] : []);
   const [selWire, setSelWire] = useState<string | null>(null);
   const [monitor, setMonitor] = useState('');
   const [loaded, setLoaded] = useState('');
@@ -301,6 +329,71 @@ export function App() {
       (e: Error) => setError(e.message),
     );
   const exec = (cmd: Command) => backend && apply(backend.execute(cmd));
+  const projectRef = useRef(project);
+  projectRef.current = project;
+  /** Adds (`add`) or moves, turns and mirrors `parts` in one undoable step, seating pins that land on breadboard holes. */
+  const place = (parts: Part[], add = false, wires: Wire[] = []) => {
+    if (!project || !parts.length) return;
+    const s = seat(project, parts);
+    const cmds: Command[] = [
+      ...s.parts.map((p): Command => (add ? { cmd: 'addPart', part: p } : { cmd: 'movePart', id: p.id, x: p.x, y: p.y, rot: p.rot ?? 0, flip: p.flip ?? false })),
+      ...wires.map((wire): Command => ({ cmd: 'addWire', wire })),
+      ...s.wires,
+    ];
+    return exec(cmds.length === 1 ? cmds[0] : { cmd: 'batch', cmds });
+  };
+  const placeRef = useRef(place);
+  placeRef.current = place;
+  const selParts = project?.parts.filter((p) => selection.includes(p.id)) ?? [];
+  /** Turns the selected parts a quarter clockwise about their centres, or mirrors them left–right in place. */
+  const turn = (how: 'rot' | 'flip') =>
+    place(
+      selParts.map((p) => {
+        const { w, h } = placement(p);
+        const rot = p.rot ?? 0;
+        return how === 'rot'
+          ? { ...p, rot: (rot + 90) % 360, x: Math.round(p.x + (w - h) / 2), y: Math.round(p.y + (h - w) / 2) }
+          : { ...p, flip: !p.flip, rot: (360 - rot) % 360 }; // mirroring a turned part is the opposite turn of the mirrored one
+      }),
+    );
+  // Copied parts and the wires between them (contacts are re-seated on paste).
+  const clipboard = useRef<{ parts: Part[]; wires: Wire[] } | null>(null);
+  const [canPaste, setCanPaste] = useState(false);
+  const copy = () => {
+    if (!project || !selParts.length) return;
+    const inside = (ref: string) => selection.includes(ref.split('.')[0]);
+    clipboard.current = structuredClone({ parts: selParts, wires: project.wires.filter((w) => !w.contact && inside(w.a) && inside(w.b)) });
+    setCanPaste(true);
+  };
+  const removeParts = (ids: string[]) => {
+    if (ids.length === 1) return removePart(ids[0]);
+    exec({ cmd: 'batch', cmds: ids.map((id): Command => ({ cmd: 'removePart', id })) });
+    setSelection([]);
+  };
+  const cut = () => {
+    copy();
+    if (selection.length) removeParts(selection);
+  };
+  /** Pastes a fresh copy (new ids) one breadboard step down-right; pasting again cascades. */
+  const paste = () => {
+    const c = clipboard.current;
+    if (!project || !c) return;
+    const STEP = 32;
+    const shift = (pts?: [number, number][]) => pts?.map(([x, y]): [number, number] => [x + STEP, y + STEP]);
+    const taken = new Set(project.parts.map((p) => p.id));
+    const rename = new Map<string, string>();
+    const parts = c.parts.map((p) => {
+      const id = freshId(p.kind, taken);
+      taken.add(id);
+      rename.set(p.id, id);
+      return { ...p, id, x: p.x + STEP, y: p.y + STEP };
+    });
+    const end = (ref: string) => rename.get(ref.split('.')[0]) + ref.slice(ref.indexOf('.'));
+    const stamp = Date.now().toString(36);
+    const wires = c.wires.map((w, i) => ({ ...w, id: `w${stamp}_${i}`, a: end(w.a), b: end(w.b), points: shift(w.points) }));
+    place(parts, true, wires)?.then(() => setSelection(parts.map((p) => p.id)));
+    clipboard.current = { parts: c.parts.map((p) => ({ ...p, x: p.x + STEP, y: p.y + STEP })), wires: c.wires.map((w) => ({ ...w, points: shift(w.points) })) };
+  };
   // The core lets the bench go of a removed part; say what that freed, as it is easy to miss.
   const removePart = (id: string) => {
     const m = project?.mech;
@@ -416,10 +509,10 @@ export function App() {
   useEffect(() => {
     if (!canvasRef.current || !backend) return;
     const view = new CircuitView(canvasRef.current, {
-      select: (id) => (setSelected(id), id && setSelWire(null)),
-      selectWire: (id) => (setSelWire(id), id && setSelected(null)),
+      select: (ids) => (setSelection(ids), ids.length && setSelWire(null)),
+      selectWire: (id) => (setSelWire(id), id && setSelection([])),
       updateWire: (wire) => exec({ cmd: 'updateWire', wire }),
-      moved: (id, x, y) => exec({ cmd: 'movePart', id, x, y }),
+      moved: (moves) => placeRef.current(moves.map((m) => ({ ...projectRef.current!.parts.find((p) => p.id === m.id)!, x: m.x, y: m.y }))),
       wire: (a, b) => exec({ cmd: 'addWire', wire: { id: `w${Date.now().toString(36)}`, a, b } }),
       press: (id, down) => pressRef.current(id, down),
       isRunning: () => runningRef.current,
@@ -429,8 +522,8 @@ export function App() {
   }, [backend]);
 
   useEffect(() => {
-    if (project) viewRef.current?.setProject(structuredClone(project), selected, selWire);
-  }, [project, selected, selWire]);
+    if (project) viewRef.current?.setProject(structuredClone(project), selection, selWire);
+  }, [project, selection, selWire]);
   useEffect(() => {
     if (report) viewRef.current?.setFrame(report);
   }, [report]);
@@ -455,8 +548,15 @@ export function App() {
       // Keys typed into a field (the sketch editor too) are text, not commands.
       if (!backend || (e.target as HTMLElement).closest('input, textarea, select')) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') apply(e.shiftKey ? backend.redo() : backend.undo());
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
       if ((e.key === 'Delete' || e.key === 'Backspace') && selWire) removeWire(selWire);
-      else if ((e.key === 'Delete' || e.key === 'Backspace') && selected) removePart(selected);
+      else if ((e.key === 'Delete' || e.key === 'Backspace') && selection.length) removeParts(selection);
+      else if (mod && key === 'c') copy();
+      else if (mod && key === 'x') cut();
+      else if (mod && key === 'v') paste();
+      else if (!mod && key === 'r') turn('rot');
+      else if (!mod && key === 'f') turn('flip');
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -472,19 +572,13 @@ export function App() {
   /** Adds a part: at `pos` (project coordinates) when dropped, else near the view centre. */
   const addPart = (kind: string, pos?: [number, number]) => {
     if (!project) return;
-    const board = isBoard(kind);
-    // Boards take their short name (uno, esp32, then uno_2…); other parts are numbered (led1…).
-    const prefix = kind.startsWith('user/') ? kind.slice(5) : board ? (partDef(kind)?.aliases?.[0] ?? 'board') : modelOf(kind);
-    const taken = (id: string) => project.parts.some((p) => p.id === id);
-    let n = 1;
-    let id = board ? prefix : `${prefix}1`;
-    while (taken(id)) id = board ? `${prefix}_${++n}` : `${prefix}${++n}`;
+    const id = freshId(kind, new Set(project.parts.map((p) => p.id)));
     // In the middle of the view, nudged so repeated adds do not stack exactly.
     const [cx, cy] = pos ?? viewRef.current?.viewCenter() ?? [330, 140];
     const l = layoutOf(kind);
     const k = pos ? 0 : project.parts.length % 5;
     const at = { x: Math.round(cx - (l?.w ?? 40) / 2 + k * 12), y: Math.round(cy - (l?.h ?? 40) / 2 + k * 12) };
-    exec({ cmd: 'addPart', part: { id, kind, ...at } })?.then(() => setSelected(id));
+    place([{ id, kind, ...at }], true)?.then(() => setSelected(id));
   };
   const onPartDragStart = (e: React.DragEvent, kind: string) => {
     e.dataTransfer.setData(DRAG_TYPE, kind);
@@ -751,7 +845,10 @@ export function App() {
           )}
         </div>
       </header>
-      <main style={{ gridTemplateColumns: `${leftWidth}px 7px minmax(0, 1fr) 7px ${rightWidth}px` }}>
+      <main
+        className={`${leftOpen ? '' : 'left-closed'} ${rightOpen ? '' : 'right-closed'}`}
+        style={{ gridTemplateColumns: `${leftOpen ? `${leftWidth}px 7px ` : ''}minmax(0, 1fr)${rightOpen ? ` 7px ${rightWidth}px` : ''}` }}
+      >
         <nav className="palette" aria-label="Parts">
           <TextInput type="search" placeholder="Search parts…" aria-label="Search parts" value={filter} onChange={(e) => setFilter(e.target.value)} />
           <p className="muted palette-hint">Drag a part onto the bench, or click to add it.</p>
@@ -781,7 +878,7 @@ export function App() {
           <Button className="part new" aria-label="+ New component…" onClick={() => editComponent(NEW_COMPONENT)}><Icon name="plus" />New component…</Button>
         </nav>
         <div
-          className="resizer"
+          className="resizer left"
           role="separator"
           aria-orientation="vertical"
           aria-label="Resize parts panel"
@@ -802,6 +899,30 @@ export function App() {
           <canvas ref={canvasRef} className="viewport" data-testid="circuit" />
           {bench && <canvas ref={benchCanvas} className="viewport bench" data-testid="bench" />}
           {dragOver && <div className="drop-hint" aria-hidden="true">Drop to add</div>}
+          <Button className="panel-tab left" aria-label={leftOpen ? 'Hide parts panel' : 'Show parts panel'} aria-expanded={leftOpen} title={leftOpen ? 'Hide parts panel' : 'Show parts panel'} onClick={() => togglePanel('left')}>
+            <Icon name={leftOpen ? 'chevron-left' : 'chevron-right'} />
+          </Button>
+          <Button className="panel-tab right" aria-label={rightOpen ? 'Hide inspector panel' : 'Show inspector panel'} aria-expanded={rightOpen} title={rightOpen ? 'Hide inspector panel' : 'Show inspector panel'} onClick={() => togglePanel('right')}>
+            <Icon name={rightOpen ? 'chevron-right' : 'chevron-left'} />
+          </Button>
+          {project && !bench && (
+            <div className="canvas-tools" role="toolbar" aria-label="Edit">
+              {(
+                [
+                  ['copy', 'Copy (Ctrl+C)', copy, !selection.length],
+                  ['cut', 'Cut (Ctrl+X)', cut, !selection.length],
+                  ['paste', 'Paste (Ctrl+V)', paste, !canPaste],
+                  ['trash', 'Delete selection (Del)', () => (selWire ? removeWire(selWire) : removeParts(selection)), !selection.length && !selWire],
+                  ['rotate', 'Rotate 90° (R)', () => turn('rot'), !selection.length],
+                  ['flip', 'Mirror (F)', () => turn('flip'), !selection.length],
+                ] as const
+              ).map(([icon, label, run, off]) => (
+                <Button key={icon} aria-label={label.split(' (')[0]} title={label} disabled={off} onClick={run}>
+                  <Icon name={icon} />
+                </Button>
+              ))}
+            </div>
+          )}
           {project && (
             <div className="views" role="group" aria-label="View">
               {mech && <Button className={view === 'circuit' ? 'on' : ''} onClick={() => setView('circuit')}>Circuit</Button>}
@@ -822,7 +943,7 @@ export function App() {
           )}
         </div>
         <div
-          className="resizer"
+          className="resizer right"
           role="separator"
           aria-orientation="vertical"
           aria-label="Resize inspector panel"
@@ -904,14 +1025,29 @@ export function App() {
                   </div>
                 );
               })()
+            ) : selection.length > 1 ? (
+              <>
+                <h3>{selection.length} parts selected</h3>
+                <p className="muted">{selection.join(', ')}</p>
+                <p className="muted">Drag any of them to move them together. The canvas tools copy, cut, delete, rotate or mirror them all.</p>
+              </>
             ) : !sel ? (
-              <p className="muted">Select a part or a wire to see its settings. Drag from one pin to another to wire them.</p>
+              <p className="muted">Select a part or a wire to see its settings. Drag from one pin to another to wire them. Shift+click or Shift+drag selects several parts.</p>
             ) : (
               <>
                 <div className="title-row">
                   <h3>{sel.id} <span className="muted">{partDef(sel.kind)?.name ?? sel.kind}</span></h3>
                   <Button className="danger" title="Delete (Del)" onClick={() => removePart(sel.id)}>Delete</Button>
                 </div>
+                {(() => {
+                  // Pins seated in breadboard holes, by breadboard.
+                  const holes = new Map<string, string[]>();
+                  for (const w of project!.wires.filter((x) => x.contact && x.a.startsWith(`${sel.id}.`))) {
+                    const [bb, hole] = w.b.split('.');
+                    holes.set(bb, [...(holes.get(bb) ?? []), hole]);
+                  }
+                  return holes.size > 0 && <p className="muted" data-testid="seated">{[...holes].map(([bb, h]) => `In ${bb}: ${h.join(', ')}`).join(' · ')}</p>;
+                })()}
                 {report?.radios?.[sel.id] && <p className="muted">ESP-NOW MAC {report.radios[sel.id]}</p>}
                 {accurate.includes(sel.id) && <p className="badge" data-testid="mode">Accurate mode: HEX firmware, run instruction by instruction</p>}
                 {isBoard(sel.kind) && <Button onClick={() => (setCodeBoard(sel.id), setTab('sketch'))}>Edit sketch</Button>}

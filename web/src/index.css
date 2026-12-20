@@ -247,6 +247,7 @@ main {
   background: repeating-linear-gradient(to bottom, color-mix(in srgb, var(--border) 40%, transparent) 0 5px, transparent 5px 10px);
 }
 .resizer:hover::before, .resizer:focus-visible::before { left: 2px; width: 3px; background: var(--accent); }
+main.left-closed > .palette, main.left-closed > .resizer.left, main.right-closed > aside, main.right-closed > .resizer.right { display: none; }
 
 .palette {
   display: flex;
@@ -366,6 +367,13 @@ main {
 .views { position: absolute; top: 10px; left: 10px; display: flex; gap: 5px; align-items: center; flex-wrap: wrap; z-index: 4; }
 .views .btn { padding: 3px 9px; font-size: 12px; }
 .views .btn-icon { width: 12px; height: 12px; }
+.canvas-tools { position: absolute; top: 10px; right: 10px; display: flex; gap: 4px; z-index: 4; }
+.canvas-tools .btn { padding: 4px 6px; }
+.canvas-tools .btn-icon { width: 15px; height: 15px; margin: 0; }
+.panel-tab { position: absolute; top: 0; bottom: 0; margin: auto 0; height: 38px; z-index: 4; padding: 10px 1px; }
+.panel-tab.left { left: 4px; }
+.panel-tab.right { right: 4px; }
+.panel-tab .btn-icon { margin: 0; }
 .views .on { background: var(--accent); color: var(--on-accent); font-weight: 700; }
 .views .on:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 86%, var(--text)); }
 .views span { margin-left: 4px; background: var(--surface); border: 1px solid var(--border); box-shadow: 2px 2px 0 var(--border); padding: 2px 6px; font-family: var(--font-mono); font-size: 11px; }
@@ -552,6 +560,9 @@ footer .hint { margin-left: auto; font-family: var(--font-ui); color: var(--mute
   .theme-popover { right: auto; left: 0; width: min(336px, calc(100vw - 24px)); }
   main { grid-template-columns: 1fr !important; grid-template-rows: minmax(110px, 22vh) minmax(0, 1fr) minmax(180px, 40vh); }
   .resizer { display: none; }
+  /* Stacked layout: the panels stay, there is no side to fold them to. */
+  .panel-tab { display: none; }
+  main.left-closed > .palette, main.right-closed > aside { display: flex; }
   .palette { border-bottom: 1px dashed color-mix(in srgb, var(--border) 32%, transparent); }
   aside { border-top: 1px dashed color-mix(in srgb, var(--border) 32%, transparent); }
   footer .hint { display: none; }

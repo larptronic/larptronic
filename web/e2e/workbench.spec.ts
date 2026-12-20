@@ -648,3 +648,65 @@ test('a multimeter from the palette shows its reading and switches between volts
   await page.getByLabel('Measure (live)').selectOption('1');
   await expect(screen).toHaveText('0.000 A');
 });
+
+test('parts seat in a breadboard, ride along with it, turn, mirror, copy, paste and delete as a selection', async ({ page }) => {
+  const drag = async (a: [number, number], b: [number, number], shift = false) => {
+    if (shift) await page.keyboard.down('Shift');
+    await page.mouse.move(...(await toScreen(page, ...a)));
+    await page.mouse.down();
+    await page.mouse.move(...(await toScreen(page, a[0] + 5, a[1] + 5)));
+    await page.mouse.move(...(await toScreen(page, ...b)));
+    await page.mouse.up();
+    if (shift) await page.keyboard.up('Shift');
+  };
+  await open(page, 'blink');
+  const palette = page.getByRole('navigation', { name: 'Parts' });
+  await palette.getByLabel('Search parts').fill('breadboard');
+  await palette.getByRole('button', { name: /mini/ }).click(); // breadboard1 at (190,40)
+  await expect(page.getByRole('heading', { name: /^breadboard1/ })).toBeVisible(); // added: the canvas has it
+  await drag([450, 250], [650, 390]); // now at (390,180): hole a1 at (414,204), pitch 16
+  await palette.getByLabel('Search parts').fill('resistor');
+  await palette.getByRole('button', { name: 'Resistor, axial, 1/4 W' }).click(); // resistor1 at (314,152), pins 64 apart
+  await expect(page.getByRole('heading', { name: /^resistor1/ })).toBeVisible();
+  // Dropped 3 units off: its pins are pulled into a3 and a7.
+  await drag([354, 164], [481, 206]);
+  const seated = page.getByTestId('seated');
+  await expect(seated).toHaveText('In breadboard1: a3, a7');
+  // The breadboard carries what is seated in it.
+  await drag([600, 300], [620, 320]);
+  await expect(async () => {
+    // The move lands once the worker answers; until then the resistor is still drawn where it was.
+    await page.mouse.click(...(await toScreen(page, 498, 224)));
+    await expect(seated).toHaveText('In breadboard1: a3, a7', { timeout: 500 });
+  }).toPass({ timeout: 5000 });
+  // A quarter turn about its centre leaves one lead in c5; a mirror keeps it there.
+  await page.getByRole('button', { name: 'Rotate 90°' }).click();
+  await expect(seated).toHaveText('In breadboard1: c5');
+  await page.getByRole('button', { name: 'Mirror' }).click();
+  await expect(seated).toHaveText('In breadboard1: c5');
+  // Shift+click adds the Uno; a copy pastes both with fresh ids, selected.
+  await page.keyboard.down('Shift');
+  await page.mouse.click(...(await toScreen(page, 160, 100)));
+  await page.keyboard.up('Shift');
+  await expect(page.getByRole('heading', { name: '2 parts selected' })).toBeVisible();
+  await page.getByRole('button', { name: 'Copy' }).click();
+  await page.getByRole('button', { name: 'Paste' }).click();
+  await expect(page.getByText('uno_2, resistor2')).toBeVisible();
+  await page.getByRole('button', { name: 'Delete selection' }).click();
+  await expect(page.getByRole('heading', { name: '2 parts selected' })).toHaveCount(0);
+  // Shift+drag a rectangle over empty bench and the breadboard: it and its resistor are picked.
+  await drag([380, 170], [800, 280], true);
+  await expect(page.getByText('breadboard1, resistor1')).toBeVisible();
+  await page.keyboard.press('Delete');
+  await page.keyboard.press('Control+z');
+  await expect(page.getByText('breadboard1, resistor1')).toHaveCount(0);
+  // Side panels fold away and come back.
+  await page.getByRole('button', { name: 'Hide parts panel' }).click();
+  await expect(palette).toBeHidden();
+  await page.getByRole('button', { name: 'Hide inspector panel' }).click();
+  await expect(page.getByRole('heading', { name: 'Diagnostics' })).toBeHidden();
+  await page.getByRole('button', { name: 'Show parts panel' }).click();
+  await page.getByRole('button', { name: 'Show inspector panel' }).click();
+  await expect(palette).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Diagnostics' })).toBeVisible();
+});
