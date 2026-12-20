@@ -511,7 +511,15 @@
           ]
         },
         "layout": {
+          "description": "Built-in Canvas2D layout: the fallback, and the drawing for parts without `svg`.",
           "type": "string"
+        },
+        "svg": {
+          "description": "Artwork `svg/<name>.svg` in the pack, drawn instead of `layout`: colour tokens such as\n`{ink}` follow the theme, and elements `pin-<id>` and `led…` place pins and glows.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "additionalProperties": false,

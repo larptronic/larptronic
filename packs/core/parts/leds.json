@@ -40,6 +40,7 @@
     },
     "visual": {
       "layout": "led",
+      "svg": "led.svg",
       "color": "#ff3b30"
     }
   },
@@ -81,6 +82,7 @@
     },
     "visual": {
       "layout": "led",
+      "svg": "led.svg",
       "color": "#ff9500"
     }
   },
@@ -122,6 +124,7 @@
     },
     "visual": {
       "layout": "led",
+      "svg": "led.svg",
       "color": "#ffd60a"
     }
   },
@@ -163,6 +166,7 @@
     },
     "visual": {
       "layout": "led",
+      "svg": "led.svg",
       "color": "#34c759"
     }
   },
@@ -204,6 +208,7 @@
     },
     "visual": {
       "layout": "led",
+      "svg": "led.svg",
       "color": "#3b8cff"
     }
   },
@@ -245,6 +250,7 @@
     },
     "visual": {
       "layout": "led",
+      "svg": "led.svg",
       "color": "#f2f2f7"
     }
   },
@@ -564,6 +570,7 @@
     },
     "visual": {
       "layout": "led",
+      "svg": "led.svg",
       "color": "#ff3b30"
     }
   },
@@ -605,6 +612,7 @@
     },
     "visual": {
       "layout": "led",
+      "svg": "led.svg",
       "color": "#ffd60a"
     }
   },
@@ -646,6 +654,7 @@
     },
     "visual": {
       "layout": "led",
+      "svg": "led.svg",
       "color": "#34c759"
     }
   },
@@ -687,6 +696,7 @@
     },
     "visual": {
       "layout": "led",
+      "svg": "led.svg",
       "color": "#3b8cff"
     }
   },
@@ -728,6 +738,7 @@
     },
     "visual": {
       "layout": "led",
+      "svg": "led.svg",
       "color": "#f2f2f7"
     }
   },
@@ -769,6 +780,7 @@
     },
     "visual": {
       "layout": "led",
+      "svg": "led.svg",
       "color": "#ff3b30"
     }
   },
@@ -810,6 +822,7 @@
     },
     "visual": {
       "layout": "led",
+      "svg": "led.svg",
       "color": "#ff9500"
     }
   },
@@ -851,6 +864,7 @@
     },
     "visual": {
       "layout": "led",
+      "svg": "led.svg",
       "color": "#f2f2f7"
     }
   },
@@ -892,6 +906,7 @@
     },
     "visual": {
       "layout": "led",
+      "svg": "led.svg",
       "color": "#34c759"
     }
   },
@@ -933,6 +948,7 @@
     },
     "visual": {
       "layout": "led",
+      "svg": "led.svg",
       "color": "#ffd60a"
     }
   },
@@ -974,6 +990,7 @@
     },
     "visual": {
       "layout": "led",
+      "svg": "led.svg",
       "color": "#3b8cff"
     }
   },

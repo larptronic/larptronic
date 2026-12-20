@@ -190,6 +190,16 @@ export class CircuitView {
     ctx.scale(scale, scale);
     layout.draw(ctx, part);
     const tex = new THREE.CanvasTexture(c);
+    if (layout.svg) {
+      // shortcut: rasterized once at `scale`, so it softens past ~3× zoom; re-rasterize per zoom level when that matters.
+      const img = new Image();
+      img.onload = () => {
+        ctx.drawImage(img, 0, 0, layout.w, layout.h);
+        tex.needsUpdate = true;
+        this.invalidate();
+      };
+      img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(layout.svg(part))}`;
+    }
     tex.colorSpace = THREE.SRGBColorSpace;
     const body = new THREE.Mesh(new THREE.PlaneGeometry(layout.w, layout.h), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
     body.position.set(layout.w / 2, -layout.h / 2, 0);

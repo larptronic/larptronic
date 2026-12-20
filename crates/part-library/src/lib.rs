@@ -119,7 +119,12 @@ pub enum ModelKind {
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Visual {
+    /// Built-in Canvas2D layout: the fallback, and the drawing for parts without `svg`.
     pub layout: String,
+    /// Artwork `svg/<name>.svg` in the pack, drawn instead of `layout`: colour tokens such as
+    /// `{ink}` follow the theme, and elements `pin-<id>` and `led…` place pins and glows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub svg: Option<String>,
     /// CSS color, e.g. an LED's emitted color.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
@@ -558,7 +563,23 @@ impl Pack {
             .iter()
             .map(|(n, s)| (n.as_str(), s.as_str()))
             .collect();
-        Pack::from_sources(&meta, &files)
+        let pack = Pack::from_sources(&meta, &files)?;
+        let mut errs = vec![];
+        for d in &pack.parts {
+            let Some(name) = &d.visual.svg else { continue };
+            match std::fs::read_to_string(dir.join("svg").join(name)) {
+                Ok(src) => errs.extend(
+                    d.pins
+                        .iter()
+                        .filter(|p| !src.contains(&format!("id=\"pin-{}\"", p.id)))
+                        .map(|p| {
+                            format!("{}: svg/{name} has no element id=\"pin-{}\"", d.id, p.id)
+                        }),
+                ),
+                Err(e) => errs.push(format!("{}: svg/{name}: {e}", d.id)),
+            }
+        }
+        if errs.is_empty() { Ok(pack) } else { Err(errs) }
     }
 
     /// Resolves a project `kind`: a part id or one of its aliases.
@@ -648,6 +669,13 @@ fn validate_part(pack: &str, d: &PartDef, errs: &mut Vec<String>) {
     }
     if d.name.trim().is_empty() || d.category.is_empty() || d.visual.layout.is_empty() {
         err("name, category and visual.layout are required".into());
+    }
+    if let Some(svg) = &d.visual.svg
+        && !svg.strip_suffix(".svg").is_some_and(is_slug)
+    {
+        err(format!(
+            "visual.svg `{svg}` must be `<lowercase [a-z0-9-]>.svg`"
+        ));
     }
     if let Some(a) = d.aliases.iter().find(|a| !is_slug(a)) {
         err(format!("alias `{a}` must be lowercase [a-z0-9-]"));
@@ -818,6 +846,27 @@ mod tests {
             "model":{{"kind":"builtin","id":"resistor","params":{{"ohms":220,"watts":0.25}}}},
             "visual":{{"layout":"resistor"}}}}]"#
         )
+    }
+
+    #[test]
+    fn core_pack_artwork_names_every_pin() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/core");
+        let pack = Pack::load_dir(&dir).unwrap_or_else(|e| panic!("{}", e.join("\n")));
+        assert!(pack.parts.iter().any(|d| d.visual.svg.is_some()));
+        // A pack whose artwork lacks pin 2 is refused, naming the part, file and pin.
+        let tmp = std::env::temp_dir().join(format!("lt-svg-check-{}", std::process::id()));
+        std::fs::create_dir_all(tmp.join("parts")).unwrap();
+        std::fs::create_dir_all(tmp.join("svg")).unwrap();
+        std::fs::write(tmp.join("pack.json"), META).unwrap();
+        let part = res("t/r", "").replace(
+            r#""layout":"resistor""#,
+            r#""layout":"resistor","svg":"r.svg""#,
+        );
+        std::fs::write(tmp.join("parts/r.json"), part).unwrap();
+        std::fs::write(tmp.join("svg/r.svg"), r#"<svg><circle id="pin-1"/></svg>"#).unwrap();
+        let errs = Pack::load_dir(&tmp).unwrap_err();
+        std::fs::remove_dir_all(&tmp).unwrap();
+        assert_eq!(errs, ["t/r: svg/r.svg has no element id=\"pin-2\""]);
     }
 
     #[test]
