@@ -22,12 +22,14 @@ Read `docs/PART_STYLE.md` first; it is the contract, and this skill is the proce
 Pin positions are part of saved projects: moving one moves the wires of every project that uses the part. Copy the coordinates from the old layout in `web/src/parts.ts`:
 
 - **Literal layouts** (`resistor`, `led`, …): the `pins: { ... }` object.
-- **`axial(ids, …)`**: 80×28, pins at (4, 14) and (76, 14).
-- **`module(w, h, color, names, title, step = 14)`**: pin *i* is at x = `w/2 − (n−1)·step/2 + i·step`, y = 6.
+- **`axial(ids, …)`**: 80×28, pins at (8, 14) and (72, 14).
+- **`module(w, h, color, names, title)`**: pin *i* is at x = `w/2 − (n−1)·8 + i·16`, y = 6 (16-unit pitch).
 - **`headerBoard(w, h, …, headers)`**: for each header, pin *i* is at `at + i·step`; `''` names leave a gap.
 - **Helper functions** (`unoPins`, `esp32Pins`): evaluate them by hand.
 
 Keep `w × h` as well, unless you have a reason to change the footprint; say why if you do.
+
+Parts that go into a breadboard have their leads on the 16-unit pitch (0.1"), on whole units, so that every lead lands on a hole. If an old layout is off that pitch (RGB LED, seven-segment, battery), say so and ask before moving its pins.
 
 ## 2. Draw the SVG
 

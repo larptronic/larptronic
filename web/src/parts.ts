@@ -166,13 +166,13 @@ export const LAYOUTS: Record<string, PartLayout> = {
   resistor: {
     w: 80,
     h: 24,
-    pins: { '1': [4, 12], '2': [76, 12] },
+    pins: { '1': [8, 12], '2': [72, 12] },
     draw(ctx, part) {
       ctx.strokeStyle = '#999';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(4, 12);
-      ctx.lineTo(76, 12);
+      ctx.moveTo(8, 12);
+      ctx.lineTo(72, 12);
       ctx.stroke();
       ctx.fillStyle = '#d9b38c';
       ctx.fillRect(20, 4, 40, 16);
@@ -186,16 +186,16 @@ export const LAYOUTS: Record<string, PartLayout> = {
   led: {
     w: 32,
     h: 56,
-    pins: { A: [10, 52], K: [22, 52] },
+    pins: { A: [8, 52], K: [24, 52] },
     leds: [{ key: (p) => p.id, at: [16, 18], r: 14 }],
     draw(ctx, part) {
       ctx.strokeStyle = '#aaa';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(10, 30);
-      ctx.lineTo(10, 52);
-      ctx.moveTo(22, 30);
-      ctx.lineTo(22, 52);
+      ctx.moveTo(8, 30);
+      ctx.lineTo(8, 52);
+      ctx.moveTo(24, 30);
+      ctx.lineTo(24, 52);
       ctx.stroke();
       ctx.beginPath();
       ctx.arc(16, 18, 12, 0, Math.PI * 2);
@@ -215,7 +215,7 @@ export const LAYOUTS: Record<string, PartLayout> = {
   button: {
     w: 44,
     h: 44,
-    pins: { '1': [4, 22], '2': [40, 22] },
+    pins: { '1': [6, 22], '2': [38, 22] },
     draw(ctx, part) {
       ctx.fillStyle = '#444';
       ctx.fillRect(6, 6, 32, 32);
@@ -232,7 +232,7 @@ export const LAYOUTS: Record<string, PartLayout> = {
   pot: {
     w: 52,
     h: 56,
-    pins: { '1': [8, 52], W: [26, 52], '2': [44, 52] },
+    pins: { '1': [10, 52], W: [26, 52], '2': [42, 52] },
     draw(ctx, part) {
       ctx.fillStyle = '#2b4c7e';
       ctx.fillRect(4, 4, 44, 38);
@@ -286,9 +286,9 @@ function axial(ids: [string, string], body: string, deco: (ctx: CanvasRenderingC
   return {
     w: 80,
     h: 28,
-    pins: { [ids[0]]: [4, 14], [ids[1]]: [76, 14] },
+    pins: { [ids[0]]: [8, 14], [ids[1]]: [72, 14] },
     draw(ctx, part) {
-      leads(ctx, [[4, 14, 76, 14]]);
+      leads(ctx, [[8, 14, 72, 14]]);
       ctx.fillStyle = body;
       ctx.fillRect(22, 7, 36, 14);
       deco(ctx, part);
@@ -357,7 +357,7 @@ Object.assign(LAYOUTS, {
   switch: {
     w: 52,
     h: 32,
-    pins: { '1': [6, 26], '2': [46, 26] },
+    pins: { '1': [10, 26], '2': [42, 26] },
     draw(ctx, part) {
       const on = (part.params?.on ?? 0) > 0.5;
       ctx.fillStyle = '#444';
@@ -370,7 +370,7 @@ Object.assign(LAYOUTS, {
   spdt: {
     w: 60,
     h: 32,
-    pins: { '1': [8, 26], C: [30, 26], '2': [52, 26] },
+    pins: { '1': [14, 26], C: [30, 26], '2': [46, 26] },
     draw(ctx, part) {
       const on = (part.params?.on ?? 0) > 0.5;
       ctx.fillStyle = '#444';
@@ -401,8 +401,9 @@ Object.assign(LAYOUTS, {
   },
 } satisfies Record<string, PartLayout>);
 
-/** Module board with a header (`pins` left to right at y = 6) and a screen window. */
-function module(w: number, h: number, color: string, names: string[], title: (p: Part) => string, step = 14): PartLayout {
+/** Module board with a header (`pins` left to right at y = 6, breadboard pitch) and a screen window. */
+function module(w: number, h: number, color: string, names: string[], title: (p: Part) => string): PartLayout {
+  const step = 16;
   const pins = Object.fromEntries(names.map((n, i) => [n, [w / 2 - ((names.length - 1) * step) / 2 + i * step, 6] as [number, number]]));
   return {
     w,
@@ -511,11 +512,11 @@ Object.assign(LAYOUTS, {
   },
   bmp280: module(80, 48, '#5a2d82', ['VCC', 'GND', 'SCL', 'SDA'], (p) => `${p.id} · BMP280 ${p.params?.pressure_hpa ?? partDef(p.kind)?.model.params.pressure_hpa} hPa`),
   mpu6050: module(80, 56, '#1c4f8a', ['VCC', 'GND', 'SCL', 'SDA'], (p) => `${p.id} · MPU-6050`),
-  dht: module(60, 70, '#2f7fbf', ['VCC', 'DATA', 'GND'], (p) => `${p.id} · ${partDef(p.kind)?.model.params.dht11 ? 'DHT11' : 'DHT22'}`, 16),
-  'to92-temp': module(60, 40, '#2a2a2a', ['VCC', 'VOUT', 'GND'], (p) => `${p.id} · ${p.params?.temp_c ?? partDef(p.kind)?.model.params.temp_c} °C`, 16),
+  dht: module(60, 70, '#2f7fbf', ['VCC', 'DATA', 'GND'], (p) => `${p.id} · ${partDef(p.kind)?.model.params.dht11 ? 'DHT11' : 'DHT22'}`),
+  'to92-temp': module(60, 40, '#2a2a2a', ['VCC', 'VOUT', 'GND'], (p) => `${p.id} · ${p.params?.temp_c ?? partDef(p.kind)?.model.params.temp_c} °C`),
   // 28BYJ-48 + ULN2003 board: header IN1–IN4, VCC, GND; the dial shows the shaft angle.
   stepper: {
-    ...module(110, 96, '#1f6b4a', ['IN1', 'IN2', 'IN3', 'IN4', 'VCC', 'GND'], (p) => `${p.id} · 28BYJ-48`, 17),
+    ...module(110, 96, '#1f6b4a', ['IN1', 'IN2', 'IN3', 'IN4', 'VCC', 'GND'], (p) => `${p.id} · 28BYJ-48`),
     screen: {
       at: [25, 24],
       w: 60,
@@ -576,13 +577,13 @@ Object.assign(LAYOUTS, {
     },
   },
   // MCP3008 on a breakout: one 16-pin header.
-  mcp3008: module(270, 40, '#222', ['CH0', 'CH1', 'CH2', 'CH3', 'CH4', 'CH5', 'CH6', 'CH7', 'VCC', 'VREF', 'AGND', 'CLK', 'DOUT', 'DIN', 'CS', 'GND'], (p) => `${p.id} · MCP3008`, 16),
+  mcp3008: module(270, 40, '#222', ['CH0', 'CH1', 'CH2', 'CH3', 'CH4', 'CH5', 'CH6', 'CH7', 'VCC', 'VREF', 'AGND', 'CLK', 'DOUT', 'DIN', 'CS', 'GND'], (p) => `${p.id} · MCP3008`),
   // L298N dual H-bridge module.
-  l298n: module(220, 48, '#a3262a', ['IN1', 'IN2', 'IN3', 'IN4', 'ENA', 'ENB', 'OUT1', 'OUT2', 'OUT3', 'OUT4', 'VS', 'GND'], (p) => `${p.id} · L298N`, 18),
-  hcsr04: module(90, 48, '#1d5fa8', ['VCC', 'TRIG', 'ECHO', 'GND'], (p) => `${p.id} · ${p.params?.distance_cm ?? partDef(p.kind)?.model.params.distance_cm} cm`, 18),
-  pir: module(70, 48, '#2f7a3a', ['VCC', 'OUT', 'GND'], (p) => `${p.id} · PIR${(p.params?.motion ?? 0) >= 0.5 ? ' ●' : ''}`, 18),
-  hc595: module(360, 40, '#222', ['Q1', 'Q2', 'Q3', 'Q4', 'Q5', 'Q6', 'Q7', 'GND', 'Q7S', 'SRCLR', 'SRCLK', 'RCLK', 'OE', 'SER', 'Q0', 'VCC'], (p) => `${p.id} · 74HC595`, 22),
-  relay: module(110, 48, '#1a4f8a', ['VCC', 'GND', 'IN', 'COM', 'NO', 'NC'], (p) => `${p.id} · relay 5 V`, 17),
+  l298n: module(220, 48, '#a3262a', ['IN1', 'IN2', 'IN3', 'IN4', 'ENA', 'ENB', 'OUT1', 'OUT2', 'OUT3', 'OUT4', 'VS', 'GND'], (p) => `${p.id} · L298N`),
+  hcsr04: module(90, 48, '#1d5fa8', ['VCC', 'TRIG', 'ECHO', 'GND'], (p) => `${p.id} · ${p.params?.distance_cm ?? partDef(p.kind)?.model.params.distance_cm} cm`),
+  pir: module(70, 48, '#2f7a3a', ['VCC', 'OUT', 'GND'], (p) => `${p.id} · PIR${(p.params?.motion ?? 0) >= 0.5 ? ' ●' : ''}`),
+  hc595: module(360, 40, '#222', ['Q1', 'Q2', 'Q3', 'Q4', 'Q5', 'Q6', 'Q7', 'GND', 'Q7S', 'SRCLR', 'SRCLK', 'RCLK', 'OE', 'SER', 'Q0', 'VCC'], (p) => `${p.id} · 74HC595`),
+  relay: module(110, 48, '#1a4f8a', ['VCC', 'GND', 'IN', 'COM', 'NO', 'NC'], (p) => `${p.id} · relay 5 V`),
   // 7-segment digit: one glow per segment pin (`<id>.A`…`<id>.DP`).
   seg7: {
     w: 70,
@@ -654,7 +655,7 @@ const param = (p: Part, k: string) => p.params?.[k] ?? partDef(p.kind)?.model.pa
 Object.assign(LAYOUTS, {
   // TM1637 4-digit module: the screen shows the digits the script decoded (red, colon inline).
   tm1637: {
-    ...module(110, 62, '#1d3f73', ['CLK', 'DIO', 'VCC', 'GND'], (p) => `${p.id} · TM1637`, 18),
+    ...module(110, 62, '#1d3f73', ['CLK', 'DIO', 'VCC', 'GND'], (p) => `${p.id} · TM1637`),
     screen: {
       at: [8, 22],
       w: 94,
@@ -674,13 +675,13 @@ Object.assign(LAYOUTS, {
   keypad: module(120, 48, '#333', ['R1', 'R2', 'R3', 'R4', 'C1', 'C2', 'C3', 'C4'], (p) => {
     const k = Math.round(param(p, 'key'));
     return `${p.id} · keypad${k >= 1 && k <= 16 ? ` [${KEYPAD[k - 1]}]` : ''}`;
-  }, 13),
-  joystick: module(84, 48, '#222', ['GND', 'VCC', 'VRx', 'VRy', 'SW'], (p) => `${p.id} · joystick`, 15),
-  encoder: module(84, 48, '#1d4d8a', ['CLK', 'DT', 'SW', 'VCC', 'GND'], (p) => `${p.id} · KY-040 ${param(p, 'position')}`, 15),
+  }),
+  joystick: module(84, 48, '#222', ['GND', 'VCC', 'VRx', 'VRy', 'SW'], (p) => `${p.id} · joystick`),
+  encoder: module(84, 48, '#1d4d8a', ['CLK', 'DT', 'SW', 'VCC', 'GND'], (p) => `${p.id} · KY-040 ${param(p, 'position')}`),
   soil: module(70, 48, '#7a4a1d', ['VCC', 'GND', 'DO', 'AO'], (p) => `${p.id} · soil ${param(p, 'moisture')} %`),
   tcrt5000: module(70, 48, '#1d4d8a', ['VCC', 'GND', 'DO', 'AO'], (p) => `${p.id} · line ${param(p, 'reflectance')}`),
   irobstacle: module(60, 48, '#1d4d8a', ['OUT', 'GND', 'VCC'], (p) => `${p.id} · IR ${param(p, 'range_cm')} cm`),
-  water: module(60, 48, '#a32020', ['S', '+', '-'], (p) => `${p.id} · ${param(p, 'level_mm')} mm`, 16),
+  water: module(60, 48, '#a32020', ['S', '+', '-'], (p) => `${p.id} · ${param(p, 'level_mm')} mm`),
   // Bench multimeter: the screen shows the core's reading; jacks COM, V, A along the bottom.
   multimeter: {
     w: 72,
@@ -750,4 +751,26 @@ export const layoutOf = (kind: string): PartLayout | undefined => {
   if (def?.visual.layout !== 'user') return LAYOUTS[def?.visual.layout ?? ''];
   if (!userLayouts.has(def)) userLayouts.set(def, userLayout(def));
   return userLayouts.get(def);
+};
+
+/** Affine map of a part's turn and mirror: local (px, py) → [a·px + b·py + tx, c·px + d·py + ty]. */
+export type Placement = { w: number; h: number; m: [number, number, number, number, number, number] };
+
+/** Footprint and transform of a part after `flip` (left–right) then `rot` (clockwise quarter turns), top-left kept at its x, y. */
+export function placement(part: Pick<Part, 'kind' | 'rot' | 'flip'>): Placement {
+  const l = layoutOf(part.kind)!;
+  let { w, h } = l;
+  let m: Placement['m'] = part.flip ? [-1, 0, 0, 1, w, 0] : [1, 0, 0, 1, 0, 0];
+  for (let r = part.rot ?? 0; r > 0; r -= 90) {
+    const [a, b, c, d, tx, ty] = m;
+    m = [-c, -d, a, b, h - ty, tx]; // (x, y) → (h − y, x)
+    [w, h] = [h, w];
+  }
+  return { w, h, m };
+}
+
+/** A local point of the part's artwork in project coordinates. */
+export const placePt = (part: Part, p: [number, number], pl = placement(part)): [number, number] => {
+  const [a, b, c, d, tx, ty] = pl.m;
+  return [part.x + a * p[0] + b * p[1] + tx, part.y + c * p[0] + d * p[1] + ty];
 };

@@ -50,6 +50,9 @@ pub struct PartDef {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub aliases: Vec<String>,
     pub pins: Vec<Pin>,
+    /// Groups of pins joined inside the part (a breadboard's strips and rails).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub buses: Vec<Vec<String>>,
     pub model: Model,
     pub visual: Visual,
     /// Junction-to-ambient thermal model, for parts that can overheat.
@@ -484,6 +487,12 @@ pub const BUILTINS: &[Builtin] = &[
     },
     // Bench multimeter: V–COM is the `r_in` voltmeter input, A–COM the `r_shunt` current
     // shunt (always in circuit, like a real meter's A jack); `mode` 0 shows volts, 1 amps.
+    // Solderless breadboard: no elements, only `buses` joining its holes.
+    Builtin {
+        id: "breadboard",
+        pins: None,
+        params: &[],
+    },
     Builtin {
         id: "multimeter",
         pins: Some(&["COM", "V", "A"]),
@@ -687,6 +696,12 @@ fn validate_part(pack: &str, d: &PartDef, errs: &mut Vec<String>) {
                 "pin id `{}` is empty, contains `.` or is repeated",
                 p.id
             ));
+        }
+    }
+    let mut bused = std::collections::BTreeSet::new();
+    for pin in d.buses.iter().flatten() {
+        if !ids.contains(pin) || !bused.insert(pin) {
+            err(format!("bus pin `{pin}` is not a pin or is in two buses"));
         }
     }
     if d.model.kind == ModelKind::Script {
@@ -907,6 +922,9 @@ mod tests {
         ] {
             assert!(all.contains(want), "{want} missing in:\n{all}");
         }
+        let bus = res("t/r", r#""buses":[["1","3"]],"#);
+        let errs = Pack::from_sources(META, &[("a.json", &bus)]).unwrap_err();
+        assert!(errs[0].contains("bus pin `3`"), "{errs:?}");
         let typo = res("t/r", r#""colour":"red","#);
         let errs = Pack::from_sources(META, &[("a.json", &typo)]).unwrap_err();
         assert!(errs[0].contains("unknown field `colour`"), "{errs:?}");

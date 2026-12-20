@@ -4,12 +4,15 @@ import * as THREE from 'three';
 import type { Project, RunReport, Wire } from '../backend/types';
 import type { Live } from '../parts';
 import { modelOf, partDef } from '../library';
-import { layoutOf } from '../parts';
+import { layoutOf, placement, placePt } from '../parts';
+import { busWires, carried, isBreadboard } from '../breadboard';
 import { discGeometry, distToPath, netsOf, ribbon, route, type NetKind, type Pt } from './wires';
 
 export interface ViewCallbacks {
-  select(id: string | null): void;
-  moved(id: string, x: number, y: number): void;
+  /** The selected parts (several with Shift+click or a Shift+drag rectangle). */
+  select(ids: string[]): void;
+  /** Parts dragged to new places: one undoable command. */
+  moved(moves: { id: string; x: number; y: number }[]): void;
   wire(a: string, b: string): void;
   selectWire(id: string | null): void;
   /** Endpoints, bend points or colour changed: one undoable command. */
@@ -28,7 +31,7 @@ type Hit =
   | { kind: 'mid'; i: number }
   | null;
 
-type Drag = { mode: 'part' | 'pan' | 'wire' | 'press' | 'bend' | 'end'; id?: string; ref?: string; sx: number; sy: number; ox: number; oy: number; moved: boolean; i?: number; pts?: Pt[]; end?: 'a' | 'b' };
+type Drag = { mode: 'part' | 'pan' | 'wire' | 'press' | 'bend' | 'end' | 'rect'; id?: string; group?: { id: string; x: number; y: number }[]; ref?: string; sx: number; sy: number; ox: number; oy: number; moved: boolean; i?: number; pts?: Pt[]; end?: 'a' | 'b' };
 
 const WIRE = 3.5; // ribbon width, world units
 const WIRE_HIT = 6; // screen px
@@ -61,7 +64,9 @@ export class CircuitView {
   private zoom = 1.2;
   private dirty = true;
   private drag: Drag | null = null;
-  private selected: string | null = null;
+  private selected = new Set<string>();
+  /** Shift+drag selection rectangle. */
+  private band = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffffff }));
   private ro: ResizeObserver;
   private raf = 0;
   private frame: RunReport | null = null;
@@ -72,8 +77,9 @@ export class CircuitView {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
     this.renderer.setPixelRatio(window.devicePixelRatio);
     this.readTheme();
-    this.scene.add(this.wires, this.overlay, this.rubber);
+    this.scene.add(this.wires, this.overlay, this.rubber, this.band);
     this.rubber.visible = false;
+    this.band.visible = false;
     this.ro = new ResizeObserver(() => this.invalidate());
     this.ro.observe(canvas);
     canvas.addEventListener('pointerdown', this.onDown);
@@ -121,18 +127,19 @@ export class CircuitView {
       wires: [v('--wire-2', '#0090ff'), v('--wire-3', '#30a46c'), v('--wire-4', '#f76b15'), '#8e4ec6'],
     };
     (this.rubber.material as THREE.LineBasicMaterial).color.set(this.theme.selection);
+    (this.band.material as THREE.LineBasicMaterial).color.set(this.theme.selection);
   }
 
   /** Re-reads the CSS theme tokens; parts are rebuilt so their label ink follows the palette. */
   setTheme() {
     this.readTheme();
-    if (this.project) this.setProject(this.project, this.selected, this.selWire);
+    if (this.project) this.setProject(this.project, [...this.selected], this.selWire);
     this.invalidate();
   }
 
-  setProject(p: Project, selected: string | null, selWire: string | null = null) {
+  setProject(p: Project, selected: string[], selWire: string | null = null) {
     this.project = p;
-    this.selected = selected;
+    this.selected = new Set(selected);
     this.selWire = selWire;
     for (const n of this.nodes.values()) this.scene.remove(n.group);
     this.nodes.clear();
@@ -171,17 +178,27 @@ export class CircuitView {
   }
 
   private markSelection() {
-    const n = this.selected && this.nodes.get(this.selected);
-    if (n && !n.outline.visible) {
-      n.outline.visible = true;
-      (n.outline.material as THREE.LineBasicMaterial).color.set(this.theme.selection);
+    for (const id of this.selected) {
+      const n = this.nodes.get(id);
+      if (n && !n.outline.visible) {
+        n.outline.visible = true;
+        (n.outline.material as THREE.LineBasicMaterial).color.set(this.theme.selection);
+      }
     }
   }
 
   private buildPart(part: Part0): PartNode {
     const layout = layoutOf(part.kind)!;
+    const outer = new THREE.Group();
+    // Breadboards lie under the parts seated in them.
+    outer.position.set(part.x, -part.y, isBreadboard(part) ? -1 : 0);
+    // Artwork is drawn in its own frame; the turn and mirror map it onto the bench (world y is up).
+    // shortcut: a mirrored part mirrors its labels too; redraw text upright per placement if users mind.
     const group = new THREE.Group();
-    group.position.set(part.x, -part.y, 0);
+    const [ma, mb, mc, md, tx, ty] = placement(part).m;
+    group.matrixAutoUpdate = false;
+    group.matrix.set(ma, -mb, 0, tx, -mc, md, 0, -ty, 0, 0, 1, 0, 0, 0, 0, 1);
+    outer.add(group);
     const scale = 3; // rasterize above screen resolution so zoomed-in text stays crisp
     const c = document.createElement('canvas');
     c.width = layout.w * scale;
@@ -201,11 +218,11 @@ export class CircuitView {
       img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(layout.svg(part))}`;
     }
     tex.colorSpace = THREE.SRGBColorSpace;
-    const body = new THREE.Mesh(new THREE.PlaneGeometry(layout.w, layout.h), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
+    const body = new THREE.Mesh(new THREE.PlaneGeometry(layout.w, layout.h), new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide }));
     body.position.set(layout.w / 2, -layout.h / 2, 0);
     group.add(body);
     const glows = (layout.leds ?? []).map((l) => {
-      const mat = new THREE.MeshBasicMaterial({ color: l.color ?? partDef(part.kind)?.visual.color ?? '#fff', transparent: true, opacity: 0, blending: THREE.AdditiveBlending });
+      const mat = new THREE.MeshBasicMaterial({ color: l.color ?? partDef(part.kind)?.visual.color ?? '#fff', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
       const m = new THREE.Mesh(new THREE.CircleGeometry(l.r * 1.6, 32), mat);
       m.position.set(l.at[0], -l.at[1], 0.1);
       group.add(m);
@@ -218,7 +235,7 @@ export class CircuitView {
     group.add(outline);
     let pressed: THREE.Mesh | undefined;
     if (modelOf(part.kind) === 'button') {
-      pressed = new THREE.Mesh(new THREE.CircleGeometry(10, 24), new THREE.MeshBasicMaterial({ color: this.theme.accent, transparent: true, opacity: 0.6 }));
+      pressed = new THREE.Mesh(new THREE.CircleGeometry(10, 24), new THREE.MeshBasicMaterial({ color: this.theme.accent, transparent: true, opacity: 0.6, side: THREE.DoubleSide }));
       pressed.position.set(22, -22, 0.1);
       pressed.visible = false;
       group.add(pressed);
@@ -232,12 +249,12 @@ export class CircuitView {
       const tex = new THREE.CanvasTexture(sc);
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.magFilter = THREE.NearestFilter; // OLED pixels stay square when zoomed in
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex }));
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }));
       m.position.set(at[0] + w / 2, -at[1] - h / 2, 0.05);
       group.add(m);
       screen = { tex, paint: (d) => draw(sctx, d), last: '' };
     }
-    return { group, outline, glows, pressed, screen };
+    return { group: outer, outline, glows, pressed, screen };
   }
 
   private pinWorld(ref: string): [number, number] | null {
@@ -245,8 +262,8 @@ export class CircuitView {
     const part = this.project?.parts.find((p) => p.id === id);
     const at = part && layoutOf(part.kind)?.pins[pin];
     if (!part || !at) return null;
-    const n = this.nodes.get(id)!;
-    return [n.group.position.x + at[0], n.group.position.y - at[1]];
+    const [x, y] = placePt(part, at);
+    return [x, -y];
   }
 
   /** Colour of a wire: the user's choice, else ground/supply/signal by net. */
@@ -269,9 +286,11 @@ export class CircuitView {
   private path(w: Wire, ctrl: Pt[]): Pt[] {
     const [id, pin] = w.a.split('.');
     const part = this.project?.parts.find((p) => p.id === id);
-    const l = part && layoutOf(part.kind);
-    const at = l?.pins[pin];
-    const vertical = !!at && Math.min(at[1], l!.h - at[1]) < Math.min(at[0], l!.w - at[0]);
+    const at = part && layoutOf(part.kind)?.pins[pin];
+    const l = part && placement(part);
+    const q = at && placePt(part, at, l);
+    const [px, py] = q ? [q[0] - part!.x, q[1] - part!.y] : [0, 0];
+    const vertical = !!q && Math.min(py, l!.h - py) < Math.min(px, l!.w - px);
     return route(ctrl, vertical);
   }
 
@@ -308,8 +327,9 @@ export class CircuitView {
   private rebuildWires(drag?: { id: string; pts: Pt[] }) {
     this.wires.clear();
     this.overlay.clear();
-    const wires = this.project?.wires ?? [];
-    this.nets = netsOf(wires);
+    const all = this.project?.wires ?? [];
+    const wires = all.filter((w) => !w.contact); // seated pins are shown by the part sitting in its hole
+    this.nets = netsOf([...all, ...busWires(this.project?.parts ?? [])]);
     const mesh = (g: THREE.BufferGeometry, color: string, opacity = 1) => new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity, side: THREE.DoubleSide }));
     const lit = (ref: string) => this.hoverNet !== null && this.nets.net.get(ref) === this.hoverNet;
     for (const w of wires) {
@@ -373,23 +393,30 @@ export class CircuitView {
       const mid = this.mids(ctrl).findIndex(near);
       if (mid >= 0) return { kind: 'mid', i: mid };
     }
-    for (const part of [...this.project.parts].reverse()) {
-      for (const pin of Object.keys(layoutOf(part.kind)!.pins)) {
-        const p = this.pinWorld(`${part.id}.${pin}`)!;
-        if (Math.hypot(p[0] - wx, p[1] - wy) <= PIN_HIT / Math.min(this.zoom, 1.5)) return { kind: 'pin', ref: `${part.id}.${pin}` };
-      }
-    }
-    for (const part of [...this.project.parts].reverse()) {
+    // Topmost first, breadboards under everything: a part's pin or body beats the holes beneath it.
+    const parts = [...this.project.parts].reverse();
+    for (const part of [...parts.filter((p) => !isBreadboard(p)), ...parts.filter(isBreadboard)]) {
       const l = layoutOf(part.kind)!;
-      if (wx >= part.x && wx <= part.x + l.w && -wy >= part.y && -wy <= part.y + l.h) return { kind: 'part', id: part.id };
+      const pl = placement(part);
+      for (const [pin, at] of Object.entries(l.pins)) {
+        const [px, py] = placePt(part, at, pl);
+        if (Math.hypot(px - wx, -py - wy) <= PIN_HIT / Math.min(this.zoom, 1.5)) return { kind: 'pin', ref: `${part.id}.${pin}` };
+      }
+      if (wx >= part.x && wx <= part.x + pl.w && -wy >= part.y && -wy <= part.y + pl.h) return { kind: 'part', id: part.id };
     }
     // Inside a part the part wins (buttons stay pressable where a wire crosses them);
     // wires are picked along their legs outside parts. The last drawn wins.
     for (const w of [...this.project.wires].reverse()) {
+      if (w.contact) continue;
       const c = this.poly(w);
       if (c && distToPath(c, [wx, wy]) <= tol) return { kind: 'wire', id: w.id };
     }
     return null;
+  }
+
+  private setSelection(ids: string[]) {
+    this.selected = new Set(ids);
+    this.cb.select(ids);
   }
 
   private selectWire(id: string | null) {
@@ -415,28 +442,36 @@ export class CircuitView {
     } else if (h?.kind === 'pin') {
       this.drag = { mode: 'wire', ref: h.ref, ...base };
     } else if (h?.kind === 'wire') {
-      this.selected = null;
-      this.cb.select(null);
+      this.setSelection([]);
       this.selectWire(h.id);
       // Pressing anywhere on a wire and dragging pulls a new bend out of it; a plain click only selects.
       const { pts, i } = this.withBend(this.project!.wires.find((w) => w.id === h.id)!, [wx, -wy]);
       this.drag = { mode: 'bend', i, pts, ...base, ox: wx, oy: -wy };
+    } else if (h?.kind === 'part' && ev.shiftKey) {
+      this.selectWire(null);
+      const ids = new Set(this.selected);
+      if (!ids.delete(h.id)) ids.add(h.id);
+      this.setSelection([...ids]);
     } else if (h?.kind === 'part') {
       const part = this.project!.parts.find((p) => p.id === h.id)!;
       this.selectWire(null);
-      this.selected = h.id;
-      this.cb.select(h.id);
+      if (!this.selected.has(h.id)) this.setSelection([h.id]);
       if (['button', 'switch', 'spdt'].includes(modelOf(part.kind)!) && this.cb.isRunning()) {
         this.drag = { mode: 'press', id: h.id, ...base };
         const pressed = this.nodes.get(h.id)!.pressed;
         if (pressed) pressed.visible = true;
         this.cb.press(h.id, true);
       } else {
-        this.drag = { mode: 'part', id: h.id, ...base, ox: part.x, oy: part.y };
+        // The whole selection moves together, with the parts seated in any breadboard among it.
+        const ids = carried(this.project!, [...this.selected]);
+        const group = this.project!.parts.filter((p) => ids.has(p.id)).map((p) => ({ id: p.id, x: p.x, y: p.y }));
+        this.drag = { mode: 'part', id: h.id, group, ...base, ox: part.x, oy: part.y };
       }
+    } else if (ev.shiftKey) {
+      this.selectWire(null);
+      this.drag = { mode: 'rect', ...base, ox: wx, oy: wy };
     } else {
-      this.selected = null;
-      this.cb.select(null);
+      this.setSelection([]);
       this.selectWire(null);
       this.drag = { mode: 'pan', ...base, ox: this.center.x, oy: this.center.y };
     }
@@ -475,12 +510,21 @@ export class CircuitView {
       this.center.set(d.ox - dx, d.oy - dy);
     } else if (d.mode === 'part' && d.moved) {
       // Local preview only; one command is sent on release.
-      this.nodes.get(d.id!)!.group.position.set(Math.round(d.ox + dx), -Math.round(d.oy + dy), 0);
-      const part = this.project!.parts.find((p) => p.id === d.id)!;
-      const saved = { x: part.x, y: part.y };
-      Object.assign(part, { x: Math.round(d.ox + dx), y: Math.round(d.oy + dy) });
+      const parts = this.project!.parts;
+      const saved = parts.map((p) => ({ x: p.x, y: p.y }));
+      for (const g of d.group!) {
+        const part = parts.find((p) => p.id === g.id)!;
+        Object.assign(part, { x: Math.round(g.x + dx), y: Math.round(g.y + dy) });
+        const n = this.nodes.get(g.id)!.group.position;
+        n.set(part.x, -part.y, n.z);
+      }
       this.rebuildWires();
-      Object.assign(part, saved);
+      parts.forEach((p, i) => Object.assign(p, saved[i]));
+    } else if (d.mode === 'rect') {
+      const [wx, wy] = this.toWorld(ev);
+      const pts = [[d.ox, d.oy], [wx, d.oy], [wx, wy], [d.ox, wy]].map(([x, y]) => new THREE.Vector3(x, y, 0.6));
+      this.band.geometry.setFromPoints(pts);
+      this.band.visible = true;
     } else if (d.mode === 'bend') {
       // A corner snaps level with its neighbours (so segments run straight), else to the grid.
       const ctrl = this.ctrl(this.project!.wires.find((w) => w.id === this.selWire)!, d.pts)!;
@@ -503,10 +547,23 @@ export class CircuitView {
     const d = this.drag;
     this.drag = null;
     this.rubber.visible = false;
+    this.band.visible = false;
     if (!d) return;
     const sel = this.project?.wires.find((w) => w.id === this.selWire);
     if (d.mode === 'part' && d.moved) {
-      this.cb.moved(d.id!, Math.round(d.ox + (ev.clientX - d.sx) / this.zoom), Math.round(d.oy + (ev.clientY - d.sy) / this.zoom));
+      const [dx, dy] = [(ev.clientX - d.sx) / this.zoom, (ev.clientY - d.sy) / this.zoom];
+      this.cb.moved(d.group!.map((g) => ({ id: g.id, x: Math.round(g.x + dx), y: Math.round(g.y + dy) })));
+    } else if (d.mode === 'rect') {
+      // Every part the rectangle touches joins the selection.
+      const [wx, wy] = this.toWorld(ev);
+      const [x0, x1, y0, y1] = [Math.min(d.ox, wx), Math.max(d.ox, wx), -Math.max(d.oy, wy), -Math.min(d.oy, wy)];
+      const hit = this.project!.parts.filter((p) => {
+        const l = placement(p);
+        return p.x <= x1 && p.x + l.w >= x0 && p.y <= y1 && p.y + l.h >= y0;
+      });
+      this.setSelection([...new Set([...this.selected, ...hit.map((p) => p.id)])]);
+    } else if (d.mode === 'part' && d.group!.length > 1) {
+      this.setSelection([d.id!]); // a click (no drag) on one of several selected parts picks it alone
     } else if (d.mode === 'wire') {
       const h = this.hit(...this.toWorld(ev));
       if (h?.kind === 'pin' && h.ref !== d.ref) this.cb.wire(d.ref!, h.ref);

@@ -45,6 +45,16 @@ pub struct Part {
     pub x: f64,
     #[serde(default)]
     pub y: f64,
+    /// Clockwise quarter turns on the canvas, in degrees (0, 90, 180, 270); drawing only.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub rot: u16,
+    /// Mirrored left–right before `rot` is applied; drawing only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub flip: bool,
+}
+
+fn is_zero(v: &u16) -> bool {
+    *v == 0
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -63,6 +73,9 @@ pub struct Wire {
     /// CSS colour chosen by the user; otherwise the canvas colours by net.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+    /// A pin seated in a breadboard hole: placed by the canvas from geometry, never drawn.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub contact: bool,
 }
 
 /// Voltmeter: voltage of endpoint `a` relative to `b` (ground when absent).
@@ -104,10 +117,15 @@ pub enum Command {
         key: String,
         value: Option<f64>,
     },
+    /// Moves a part; `rot` / `flip` also turn or mirror it when given.
     MovePart {
         id: String,
         x: f64,
         y: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rot: Option<u16>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        flip: Option<bool>,
     },
     /// Adds or replaces a project component.
     DefineComponent {
@@ -234,6 +252,9 @@ impl Project {
                 }
                 if part.id.is_empty() || part.id.contains('.') {
                     return Err(format!("invalid part id `{}`", part.id));
+                }
+                if part.rot % 90 != 0 || part.rot >= 360 {
+                    return Err(format!("{}: rot must be 0, 90, 180 or 270", part.id));
                 }
                 let def = self
                     .def(&part.kind)
@@ -380,14 +401,31 @@ impl Project {
                     value: old,
                 }
             }
-            Command::MovePart { id, x, y } => {
+            Command::MovePart {
+                id,
+                x,
+                y,
+                rot,
+                flip,
+            } => {
+                if rot.is_some_and(|r| r % 90 != 0 || r >= 360) {
+                    return Err("rot must be 0, 90, 180 or 270".into());
+                }
                 let p = self
                     .parts
                     .iter_mut()
                     .find(|p| p.id == id)
                     .ok_or_else(|| format!("unknown part `{id}`"))?;
-                let inv = Command::MovePart { id, x: p.x, y: p.y };
+                let inv = Command::MovePart {
+                    id,
+                    x: p.x,
+                    y: p.y,
+                    rot: rot.map(|_| p.rot),
+                    flip: flip.map(|_| p.flip),
+                };
                 (p.x, p.y) = (x, y);
+                p.rot = rot.unwrap_or(p.rot);
+                p.flip = flip.unwrap_or(p.flip);
                 inv
             }
             Command::DefineComponent { def } => {
@@ -536,6 +574,8 @@ mod tests {
             params: Default::default(),
             x: 0.0,
             y: 0.0,
+            rot: 0,
+            flip: false,
         }
     }
     fn wire(id: &str, a: &str, b: &str) -> Wire {
@@ -546,7 +586,30 @@ mod tests {
             points: vec![],
             free: false,
             color: None,
+            contact: false,
         }
+    }
+
+    #[test]
+    fn parts_turn_and_mirror_undoably() {
+        let mut d = Document::new(Project::new("t"));
+        d.execute(Command::AddPart {
+            part: part("r", "resistor"),
+        })
+        .unwrap();
+        let turn = |rot| Command::MovePart {
+            id: "r".into(),
+            x: 5.0,
+            y: 6.0,
+            rot: Some(rot),
+            flip: Some(true),
+        };
+        assert!(d.execute(turn(45)).is_err());
+        d.execute(turn(270)).unwrap();
+        let p = &d.project.parts[0];
+        assert_eq!((p.x, p.y, p.rot, p.flip), (5.0, 6.0, 270, true));
+        assert!(d.undo());
+        assert_eq!(d.project.parts[0], part("r", "resistor"));
     }
 
     #[test]

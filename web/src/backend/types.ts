@@ -8,6 +8,10 @@ export interface Part {
   params?: Record<string, number>;
   x: number;
   y: number;
+  /** Clockwise quarter turns, degrees (0, 90, 180, 270). */
+  rot?: number;
+  /** Mirrored left–right before `rot`. */
+  flip?: boolean;
 }
 
 export interface Wire {
@@ -20,6 +24,8 @@ export interface Wire {
   free?: boolean;
   /** CSS colour chosen by the user; otherwise coloured by net. */
   color?: string;
+  /** A pin seated in a breadboard hole, placed from geometry and never drawn. */
+  contact?: boolean;
 }
 
 export interface Project {
@@ -72,7 +78,7 @@ export type Command =
   | { cmd: 'addProbe'; probe: Probe }
   | { cmd: 'removeProbe'; id: string }
   | { cmd: 'setParam'; part: string; key: string; value: number | null }
-  | { cmd: 'movePart'; id: string; x: number; y: number }
+  | { cmd: 'movePart'; id: string; x: number; y: number; rot?: number; flip?: boolean }
   | { cmd: 'defineComponent'; def: PartDef }
   | { cmd: 'removeComponent'; kind: string }
   | { cmd: 'setMech'; mech: Mech | null }

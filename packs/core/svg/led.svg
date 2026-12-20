@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 56" width="32" height="56">
 <!-- 5 mm LED, larptronic part style (docs/PART_STYLE.md). Lens tint is the part's `visual.color`. -->
-<path d="M10 33 V52 M22 33 V52" stroke="{ink}" stroke-width="3" stroke-linecap="round"/>
-<path d="M10 33 V52 M22 33 V52" stroke="{lead}" stroke-width="1.6" stroke-linecap="round"/>
+<path d="M8 33 V52 M24 33 V52" stroke="{ink}" stroke-width="3" stroke-linecap="round"/>
+<path d="M8 33 V52 M24 33 V52" stroke="{lead}" stroke-width="1.6" stroke-linecap="round"/>
 <path d="M6 32 V20 a10 10 0 0 1 20 0 V32 Z" transform="translate(2 2)" fill="{shadow}"/>
 <path d="M6 32 V20 a10 10 0 0 1 20 0 V32 Z" fill="{paper}"/>
 <path d="M6 32 V20 a10 10 0 0 1 20 0 V32 Z" fill="{color}" fill-opacity=".55" stroke="{ink}" stroke-width="1.5" stroke-linejoin="round"/>
@@ -10,6 +10,6 @@
 <circle id="led" cx="16" cy="21" r="14" fill="none"/>
 <text x="2.5" y="46" fill="{text}" font-family="{font-ui}" font-size="7">+</text>
 <text x="16" y="6.5" fill="{text}" font-family="{font-display}" font-size="6.5" font-weight="700" text-anchor="middle">{id}</text>
-<circle id="pin-A" cx="10" cy="52" r="2.6" fill="{pin}" stroke="{ink}" stroke-width="1"/>
-<circle id="pin-K" cx="22" cy="52" r="2.6" fill="{pin}" stroke="{ink}" stroke-width="1"/>
+<circle id="pin-A" cx="8" cy="52" r="2.6" fill="{pin}" stroke="{ink}" stroke-width="1"/>
+<circle id="pin-K" cx="24" cy="52" r="2.6" fill="{pin}" stroke="{ink}" stroke-width="1"/>
 </svg>
