@@ -161,7 +161,8 @@
       }
     },
     "visual": {
-      "layout": "uno"
+      "layout": "uno",
+      "svg": "uno.svg"
     },
     "board": {
       "mcu": "ATmega328P",

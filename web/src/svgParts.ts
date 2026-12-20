@@ -1,0 +1,75 @@
+// Part artwork from the pack (`visual.svg`, packs/core/svg): geometry is read from the SVG,
+// colours are `{token}` placeholders filled from the active theme. Rules: docs/PART_STYLE.md.
+import type { Part } from './backend/types';
+import { partDef, type PartDef } from './library';
+import type { PartLayout } from './parts';
+
+const SOURCES = Object.fromEntries(
+  Object.entries(import.meta.glob<string>('../../packs/core/svg/*.svg', { query: '?raw', import: 'default', eager: true })).map(([path, src]) => [path.slice(path.lastIndexOf('/') + 1), src]),
+);
+
+/** Material colours: flat print inks that sit on the paper theme; darker, quieter on dark themes. */
+const MATERIALS = {
+  light: { pcb: '#3a87a6', silk: '#fbf7ea', ic: '#26262e', header: '#26262e', metal: '#c9c3b2', pin: '#d6b45a', lead: '#8f8a7d', resistor: '#e2c48e', gold: '#c9a227', red: '#c8453c', 'led-off': '#e8e0c8' },
+  dark: { pcb: '#2a6a85', silk: '#e9e3d2', ic: '#0d0f16', header: '#0d0f16', metal: '#8d887b', pin: '#c3a24e', lead: '#77736a', resistor: '#b99a64', gold: '#b8962a', red: '#b3443b', 'led-off': '#3a3d48' },
+};
+/** Theme tokens: CSS custom property each one reads. */
+const THEME_TOKENS: Record<string, string> = { ink: '--border', text: '--text', muted: '--muted', paper: '--surface', canvas: '--canvas', accent: '--accent', 'accent-alt': '--accent-alt', 'font-ui': '--font-ui', 'font-display': '--font-display', 'font-mono': '--font-mono' };
+const BANDS = ['#26262e', '#7a4a1d', '#c8453c', '#e07b22', '#e8c330', '#3b8f4a', '#2f63b5', '#7c4bb0', '#8a8a8a', '#f2f2f2'];
+
+/** Colour bands of a resistance: two digits and a multiplier (gold ×0.1, silver ×0.01). */
+export function bands(ohms: number): [string, string, string] {
+  const e = Math.floor(Math.log10(Math.max(ohms, 0.1)) + 1e-9) - 1;
+  const digits = Math.round(ohms / 10 ** e);
+  const [d1, d2] = digits >= 100 ? [1, 0] : [Math.floor(digits / 10), digits % 10]; // rounding up to the next decade
+  const m = digits >= 100 ? e + 1 : e;
+  return [BANDS[d1], BANDS[d2], m >= 0 ? BANDS[Math.min(m, 9)] : m === -1 ? '#c9a227' : '#a8a8a8'];
+}
+
+const escape = (s: string) => s.replace(/[<>&"]/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** The part's artwork with every `{token}` filled for the current theme; unknown tokens stay visible as magenta. */
+export function paint(src: string, part: Part): string {
+  const css = getComputedStyle(document.documentElement);
+  const mode = document.documentElement.dataset.mode === 'dark' ? 'dark' : 'light';
+  const def = partDef(part.kind);
+  const ohms = part.params?.ohms ?? def?.model.params.ohms ?? 0;
+  const [band1, band2, band3] = bands(ohms);
+  const ink = css.getPropertyValue('--border').trim();
+  const values: Record<string, string> = {
+    ...MATERIALS[mode],
+    shadow: mode === 'dark' ? '#05060a' : ink,
+    color: def?.visual.color ?? '#ff3b30',
+    band1,
+    band2,
+    band3,
+    id: escape(part.id),
+  };
+  return src.replace(/\{([a-z0-9-]+)\}/g, (_, k: string) => {
+    if (k in values) return values[k];
+    const v = THEME_TOKENS[k] && css.getPropertyValue(THEME_TOKENS[k]).trim();
+    return v ? escape(v) : '#ff00ff';
+  });
+}
+
+const cache = new WeakMap<PartDef, PartLayout | null>();
+
+/** A layout read from the part's SVG: size from its viewBox, pins from `pin-<id>`, glows from `led` / `led-<suffix>`. */
+export function svgLayout(def: PartDef): PartLayout | null {
+  if (cache.has(def)) return cache.get(def)!;
+  const src = def.visual.svg && SOURCES[def.visual.svg];
+  let layout: PartLayout | null = null;
+  if (src) {
+    const doc = new DOMParser().parseFromString(src.replace(/\{[a-z0-9-]+\}/g, 'none'), 'image/svg+xml');
+    const [, , w, h] = (doc.documentElement.getAttribute('viewBox') ?? '0 0 0 0').split(/\s+/).map(Number);
+    const at = (el: Element): [number, number] => [+(el.getAttribute('cx') ?? 0), +(el.getAttribute('cy') ?? 0)];
+    const pins = Object.fromEntries([...doc.querySelectorAll('[id^="pin-"]')].map((el) => [el.id.slice(4), at(el)]));
+    const leds = [...doc.querySelectorAll('[id="led"], [id^="led-"]')].map((el) => {
+      const suffix = el.id.slice(4);
+      return { key: (p: Part) => (suffix ? `${p.id}.${suffix}` : p.id), at: at(el), r: +(el.getAttribute('r') ?? 6) };
+    });
+    layout = { w, h, pins, leds, draw() {}, svg: (part) => paint(src, part) };
+  }
+  cache.set(def, layout);
+  return layout;
+}

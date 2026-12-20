@@ -2,6 +2,7 @@
 // shortcut: drawn with Canvas2D into one texture per part; SVG artwork + atlas come with the asset pipeline.
 import type { Actuator, Display, Part } from './backend/types';
 import { partDef } from './library';
+import { svgLayout } from './svgParts';
 
 export type Live = Display | Actuator;
 
@@ -18,6 +19,8 @@ export interface PartLayout {
   /** Glow spots driven by `RunReport.leds_ma` keys, relative to the part origin; color defaults to `visual.color`. */
   leds?: { key: (p: Part) => string; at: [number, number]; r: number; color?: string }[];
   draw(ctx: CanvasRenderingContext2D, part: Part): void;
+  /** Artwork as SVG text for this part (theme tokens already filled), rasterized in place of `draw`. */
+  svg?: (part: Part) => string;
   /** Live screen at `at` (w×h world units), drawn into its own `px`-sized canvas from `RunReport.displays[part.id]` or `.actuators[part.id]`. */
   screen?: { at: [number, number]; w: number; h: number; px: [number, number]; draw(ctx: CanvasRenderingContext2D, d: Live | undefined): void };
 }
@@ -742,6 +745,8 @@ function userLayout(def: NonNullable<ReturnType<typeof partDef>>): PartLayout {
 
 export const layoutOf = (kind: string): PartLayout | undefined => {
   const def = partDef(kind);
+  const art = def && svgLayout(def);
+  if (art) return art;
   if (def?.visual.layout !== 'user') return LAYOUTS[def?.visual.layout ?? ''];
   if (!userLayouts.has(def)) userLayouts.set(def, userLayout(def));
   return userLayouts.get(def);

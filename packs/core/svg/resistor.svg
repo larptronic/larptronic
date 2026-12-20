@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 24" width="80" height="24">
+<!-- Axial resistor, larptronic part style (docs/PART_STYLE.md). Bands follow `ohms`. -->
+<path d="M4 12 H76" stroke="{ink}" stroke-width="3" stroke-linecap="round"/>
+<path d="M4 12 H76" stroke="{lead}" stroke-width="1.6" stroke-linecap="round"/>
+<path d="M22 5 h36 a5 5 0 0 1 5 5 v4 a5 5 0 0 1 -5 5 h-36 a5 5 0 0 1 -5 -5 v-4 a5 5 0 0 1 5 -5 z" transform="translate(2 2)" fill="{shadow}"/>
+<path d="M22 5 h36 a5 5 0 0 1 5 5 v4 a5 5 0 0 1 -5 5 h-36 a5 5 0 0 1 -5 -5 v-4 a5 5 0 0 1 5 -5 z" fill="{resistor}" stroke="{ink}" stroke-width="1.5"/>
+<rect x="25" y="5.5" width="4" height="13" fill="{band1}"/>
+<rect x="32" y="5.5" width="4" height="13" fill="{band2}"/>
+<rect x="39" y="5.5" width="4" height="13" fill="{band3}"/>
+<rect x="52" y="5.5" width="4" height="13" fill="{gold}"/>
+<circle id="pin-1" cx="4" cy="12" r="3" fill="{pin}" stroke="{ink}" stroke-width="1"/>
+<circle id="pin-2" cx="76" cy="12" r="3" fill="{pin}" stroke="{ink}" stroke-width="1"/>
+</svg>
