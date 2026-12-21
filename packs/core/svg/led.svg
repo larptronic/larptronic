@@ -2,7 +2,6 @@
 <!-- 5 mm LED, larptronic part style (docs/PART_STYLE.md). Lens tint is the part's `visual.color`. -->
 <path d="M8 33 V52 M24 33 V52" stroke="{ink}" stroke-width="3" stroke-linecap="round"/>
 <path d="M8 33 V52 M24 33 V52" stroke="{lead}" stroke-width="1.6" stroke-linecap="round"/>
-<path d="M6 32 V20 a10 10 0 0 1 20 0 V32 Z" transform="translate(2 2)" fill="{shadow}"/>
 <path d="M6 32 V20 a10 10 0 0 1 20 0 V32 Z" fill="{paper}"/>
 <path d="M6 32 V20 a10 10 0 0 1 20 0 V32 Z" fill="{color}" fill-opacity=".55" stroke="{ink}" stroke-width="1.5" stroke-linejoin="round"/>
 <path d="M4.5 30 H25 V34 H4.5 Z" fill="{color}" fill-opacity=".7" stroke="{ink}" stroke-width="1.2"/>

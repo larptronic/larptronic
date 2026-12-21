@@ -35,10 +35,8 @@ export function paint(src: string, part: Part): string {
   const def = partDef(part.kind);
   const ohms = part.params?.ohms ?? def?.model.params.ohms ?? 0;
   const [band1, band2, band3] = bands(ohms);
-  const ink = css.getPropertyValue('--border').trim();
   const values: Record<string, string> = {
     ...MATERIALS[mode],
-    shadow: mode === 'dark' ? '#05060a' : ink,
     color: def?.visual.color ?? '#ff3b30',
     band1,
     band2,

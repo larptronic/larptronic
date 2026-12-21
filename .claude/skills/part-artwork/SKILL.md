@@ -7,6 +7,8 @@ description: Redraw a circuit part (or a family of look-alike parts) as pack SVG
 
 Read `docs/PART_STYLE.md` first; it is the contract, and this skill is the procedure. The finished examples are `packs/core/svg/uno.svg`, `resistor.svg` and `led.svg`, so open the one closest to your part.
 
+The breadboard SVGs (`breadboard-*.svg`) and their parts are generated: change `scripts/gen-breadboards.py` and rerun it from the repository root, never edit the output by hand.
+
 ## 0. Scope the job
 
 - Work one Canvas2D layout at a time. One layout usually serves several parts (all LEDs use `led`). Find them all:
@@ -16,6 +18,7 @@ Read `docs/PART_STYLE.md` first; it is the contract, and this skill is the proce
 - **Do not migrate yet** a layout that has a `screen` (live display: OLED, LCD, TM1637, MAX7219, multimeter…). The SVG loader does not read screens; say so and stop.
 - The same applies to a layout whose `draw` prints live parameters (e.g. `KY-040 ${position}`), unless you also add the token (see step 3). Otherwise the value moves to the inspector only, which is a visible change: state it.
 - Never trace vendor artwork, logos or another simulator's assets. Draw from the generic part's public shape (datasheet outline, dimensions).
+- Parts can be turned and mirrored on the canvas (`rot`, `flip`): the whole texture is transformed, text included. Draw the part upright in its own frame; do not bake in a direction-dependent effect such as a drop shadow or a light source.
 
 ## 1. Keep the pins exactly where they are
 
@@ -35,13 +38,12 @@ Parts that go into a breadboard have their leads on the 16-unit pitch (0.1"), on
 
 Create `packs/core/svg/<slug>.svg` with `viewBox="0 0 W H" width="W" height="H"`, following the rules in `PART_STYLE.md`:
 
-1. **Shadow:** the body's outline shape filled `{shadow}`, under the body, with `transform="translate(3 3)"` on boards and `(2 2)` on small parts. Leave room for it inside the viewBox.
-2. **Body:** flat material fill, `stroke="{ink}" stroke-width="1.5"`, round joins.
-3. **Details** that make the part recognizable, with thin `{ink}` strokes (0.6–1).
-4. **Pins:** `<circle id="pin-<pin id>" cx cy r="2.5–3.6" fill="{pin}" stroke="{ink}" stroke-width="1"/>`, one per pin, ids exactly as in the part JSON.
-5. **Labels:** pins and silkscreen use `{font-ui}` 6.5; the name or logo uses `{font-display}` bold, uppercase; markings use `{font-mono}`. Use `{silk}` on a PCB and `{text}` on the bench.
-6. **Identity:** `{id}` shown once, on a `{paper}` sticker (boards) or above the body (small parts).
-7. **Glow anchors:** `<circle id="led" …>` or `id="led-<suffix>"`, `fill="none"`, last.
+1. **Body:** flat material fill, `stroke="{ink}" stroke-width="1.5"`, round joins. No drop shadow: it would cover what the part sits on (a breadboard) and would not follow a turn or mirror.
+2. **Details** that make the part recognizable, with thin `{ink}` strokes (0.6–1).
+3. **Pins:** `<circle id="pin-<pin id>" cx cy r="2.5–3.6" fill="{pin}" stroke="{ink}" stroke-width="1"/>`, one per pin, ids exactly as in the part JSON.
+4. **Labels:** pins and silkscreen use `{font-ui}` 6.5; the name or logo uses `{font-display}` bold, uppercase; markings use `{font-mono}`. Use `{silk}` on a PCB and `{text}` on the bench.
+5. **Identity:** `{id}` shown once, on a `{paper}` sticker (boards) or above the body (small parts).
+6. **Glow anchors:** `<circle id="led" …>` or `id="led-<suffix>"`, `fill="none"`, last.
 
 Only use tokens from the table in `PART_STYLE.md`; no hex colours. For a new token:
 
@@ -92,15 +94,21 @@ for (const scheme of ['light', 'dark'] as const)
     await page.getByRole('navigation', { name: 'Parts' }).getByRole('button', { name: /<part name>/ }).first().click();
     await page.waitForTimeout(800);
     await page.getByTestId('circuit').screenshot({ path: `<scratchpad>/part-${scheme}.png` });
+    // The added part is selected: check it turned and mirrored too.
+    await page.getByRole('button', { name: 'Rotate 90°' }).click();
+    await page.getByRole('button', { name: 'Mirror' }).click();
+    await page.waitForTimeout(500);
+    await page.getByTestId('circuit').screenshot({ path: `<scratchpad>/part-${scheme}-turned.png` });
   });
 ```
 
 Check that:
 - No magenta shows anywhere (an unknown token).
 - Pin dots sit at the ends of existing wires.
-- The shadow and outline are not clipped by the viewBox.
+- The outline is not clipped by the viewBox, and nothing is drawn outside the body (no shadow).
 - Text is readable and does not collide.
-- An LED glow lands on the drawn lens.
+- An LED glow lands on the drawn lens, also once turned and mirrored.
+- For a breadboard part: dropped on a breadboard, every lead lands on a hole (the inspector lists the seated holes).
 - The part still reads as itself next to the reference parts.
 
 ## 5. Record it
