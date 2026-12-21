@@ -45,6 +45,7 @@ export function ComponentEditor({ def, save, remove, close }: { def: PartDef; sa
       name: text('name').trim() || text('slug').trim(),
       pins: pins.map((id) => def.pins.find((p) => p.id === id) ?? { id, electrical: { kind: kindOf(id) } }),
       model: { ...def.model, params, source: text('source') },
+      visual: { ...def.visual, art: text('art').trim() || undefined },
     });
   };
   return (
@@ -64,6 +65,17 @@ export function ComponentEditor({ def, save, remove, close }: { def: PartDef; sa
       <label className="field">
         Params
         <TextArea name="params" rows={2} defaultValue={Object.entries(def.model.params).map(([k, v]) => `${k} = ${v}`).join('\n')} aria-label="Component params" />
+      </label>
+      <label className="field">
+        Artwork
+        <TextArea
+          name="art"
+          rows={2}
+          defaultValue={def.visual.art}
+          placeholder={'<svg viewBox="0 0 W H"> … <circle id="pin-IN" cx cy r="3"/> …</svg>'}
+          title="Optional SVG drawn instead of the generic box: size from the viewBox, one id=&quot;pin-<pin>&quot; per pin, {token} colours (docs/PART_STYLE.md)"
+          aria-label="Component artwork"
+        />
       </label>
       <CodeEditor language="rhai" name="source" defaultValue={def.model.source} aria-label="Component source" />
       <div className="row">

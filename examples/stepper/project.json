@@ -12,7 +12,8 @@
       "id": "motor",
       "kind": "core/stepper-28byj48-uln2003",
       "x": 380,
-      "y": -150
+      "y": -150,
+      "rot": 180
     },
     {
       "id": "pot",

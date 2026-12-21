@@ -18,6 +18,7 @@ Parts on the circuit canvas are stylized but recognizable drawings of the real t
   - These circles are anchors only: give them `fill="none"`, and draw the visible LED body separately.
   - The glow takes the part's `visual.color`; `data-glow="#rrggbb"` on the anchor overrides it (an RGB LED's dies, a board's L LED). This light colour is the one hex value allowed in artwork.
 - **Live screen:** `<rect id="screen" x y width height>` is the window the app paints a display into (OLED pixels, LCD text, a servo horn). The contents come from the Canvas2D layout of the same name, so keep the rect where that layout's `screen` is (its pixel aspect ratio). The rect's own fill shows until the first paint.
+- **Labels** are `<text>` elements with `x`/`y` attributes (no `<tspan>` placement): on a mirrored or upside-down part the app flips or turns each one back about its centre, so text always reads.
 - **Colours and text** are `{token}` placeholders, filled when the part is drawn and again when the theme changes. A token the app does not know shows as magenta.
 
 ## Tokens
@@ -47,4 +48,4 @@ Materials have a light and a dark set (`web/src/svgParts.ts`): flat print inks, 
 
 ## Rendering
 
-The app reads geometry from the SVG once, fills the tokens and rasterizes it into the part's texture: at 3×, and at 6× once the view is zoomed in far enough (capped at 4096 px per texture). LED glows and live screens are drawn over the texture. `web/e2e/part-art.spec.ts` fails when an SVG and its Canvas2D fallback disagree on size, pins, glows or screen.
+The app reads geometry from the SVG once, fills the tokens and rasterizes it into the part's texture: at 3×, and at 6× once the view is zoomed in far enough (capped at 4096 px per texture). LED glows and live screens are drawn over the texture. A project component may carry its artwork inline, in `visual.art` (the component editor's Artwork field), under the same rules; the core checks that it names every pin. `web/e2e/part-art.spec.ts` fails when an SVG and its Canvas2D fallback disagree on size, pins, glows or screen.

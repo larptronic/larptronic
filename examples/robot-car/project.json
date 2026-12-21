@@ -17,13 +17,13 @@
     {
       "id": "ml",
       "kind": "core/dc-gear-motor-tt",
-      "x": 640,
+      "x": 700,
       "y": -140
     },
     {
       "id": "mr",
       "kind": "core/dc-gear-motor-tt",
-      "x": 640,
+      "x": 700,
       "y": 60
     },
     {
@@ -35,7 +35,7 @@
     {
       "id": "enc",
       "kind": "core/rotary-encoder-ky040",
-      "x": 640,
+      "x": 700,
       "y": 240
     },
     {

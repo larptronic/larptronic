@@ -205,7 +205,7 @@ export class CircuitView {
     // Breadboards lie under the parts seated in them.
     outer.position.set(part.x, -part.y, isBreadboard(part) ? -1 : 0);
     // Artwork is drawn in its own frame; the turn and mirror map it onto the bench (world y is up).
-    // shortcut: a mirrored part mirrors its labels too; redraw text upright per placement if users mind.
+    // SVG labels and live screens are drawn counter-turned (`uprightText`), so they read after this transform.
     const group = new THREE.Group();
     const [ma, mb, mc, md, tx, ty] = placement(part).m;
     group.matrixAutoUpdate = false;
@@ -263,6 +263,10 @@ export class CircuitView {
       tex.magFilter = THREE.NearestFilter; // OLED pixels stay square when zoomed in
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide }));
       m.position.set(at[0] + w / 2, -at[1] - h / 2, 0.05);
+      const upsideDown = ((((part.rot ?? 0) % 360) + 360) % 360) === 180;
+      if (part.flip && upsideDown) m.scale.y = -1;
+      else if (part.flip) m.scale.x = -1;
+      else if (upsideDown) m.rotation.z = Math.PI;
       group.add(m);
       screen = { tex, paint: (d) => draw(sctx, d), last: '' };
     }
