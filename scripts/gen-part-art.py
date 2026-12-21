@@ -567,3 +567,17 @@ svg("multimeter", 72, 100, "Bench multimeter", [
     '<g fill="{silk}" font-family="{font-ui}" font-size="6.5" text-anchor="middle"><text x="16" y="81">COM</text><text x="36" y="81">VΩ</text><text x="56" y="81">A</text></g>',
     pin("COM", 16, 90, 3.6), pin("V", 36, 90, 3.6), pin("A", 56, 90, 3.6),
 ])
+
+
+# ---- Bench power supply: front panel with the set voltage and current limit, binding posts - and + two steps apart ----
+
+svg("psu", 96, 72, "Bench power supply", [
+    rect(0.75, 0.75, 94.5, 70.5, "{metal}", 1.5, 4), rect(4, 4, 88, 40, "{ic}", 1.2, 2),
+    rect(8, 8, 50, 14, "{header}", 0.8, 1), text(55, 18.5, "{p-v} V", "{red}", "mono", 8, "end"),
+    rect(8, 26, 50, 14, "{header}", 0.8, 1), text(55, 36.5, "{p-i_lim} A", "{gold}", "mono", 8, "end"),
+    *(f'<circle cx="75" cy="{y}" r="6.5" fill="{{metal}}" {INK} stroke-width="1.2"/><path d="M75 {y} V{y - 5}" stroke="{{ink}}" stroke-width="1.5" stroke-linecap="round"/>' for y in (15, 33)),
+    text(48, 51.5, "{id}", "{ic}", "display", 5.5),
+    f'<circle cx="32" cy="60" r="6" fill="{{ic}}" {INK} stroke-width="1.2"/><circle cx="64" cy="60" r="6" fill="{{red}}" {INK} stroke-width="1.2"/>',
+    text(20, 63, "−", "{ic}", "ui", 7.5), text(76, 63, "+", "{ic}", "ui", 7.5),
+    pin("-", 32, 60), pin("+", 64, 60),
+])
