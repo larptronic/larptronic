@@ -10,8 +10,8 @@ const SOURCES = Object.fromEntries(
 
 /** Material colours: flat print inks that sit on the paper theme; darker, quieter on dark themes. */
 const MATERIALS = {
-  light: { pcb: '#3a87a6', silk: '#fbf7ea', ic: '#26262e', header: '#26262e', metal: '#c9c3b2', pin: '#d6b45a', lead: '#8f8a7d', resistor: '#e2c48e', gold: '#c9a227', red: '#c8453c', 'led-off': '#e8e0c8', breadboard: '#f3efe3', hole: '#4a4740', blue: '#2f63b5', 'pcb-green': '#3f8a4f', 'pcb-purple': '#6b4c9a' },
-  dark: { pcb: '#2a6a85', silk: '#e9e3d2', ic: '#0d0f16', header: '#0d0f16', metal: '#8d887b', pin: '#c3a24e', lead: '#77736a', resistor: '#b99a64', gold: '#b8962a', red: '#b3443b', 'led-off': '#3a3d48', breadboard: '#4a4c55', hole: '#14161d', blue: '#4a7bc8', 'pcb-green': '#2f6a3c', 'pcb-purple': '#4f3a75' },
+  light: { pcb: '#3a87a6', silk: '#fbf7ea', ic: '#26262e', header: '#26262e', metal: '#c9c3b2', pin: '#d6b45a', lead: '#8f8a7d', resistor: '#e2c48e', gold: '#c9a227', red: '#c8453c', 'led-off': '#e8e0c8', breadboard: '#f3efe3', hole: '#4a4740', blue: '#2f63b5', 'pcb-green': '#3f8a4f', 'pcb-purple': '#6b4c9a', yellow: '#e0b21b' },
+  dark: { pcb: '#2a6a85', silk: '#e9e3d2', ic: '#0d0f16', header: '#0d0f16', metal: '#8d887b', pin: '#c3a24e', lead: '#77736a', resistor: '#b99a64', gold: '#b8962a', red: '#b3443b', 'led-off': '#3a3d48', breadboard: '#4a4c55', hole: '#14161d', blue: '#4a7bc8', 'pcb-green': '#2f6a3c', 'pcb-purple': '#4f3a75', yellow: '#a8861a' },
 };
 /** Theme tokens: CSS custom property each one reads. */
 const THEME_TOKENS: Record<string, string> = { ink: '--border', text: '--text', muted: '--muted', paper: '--surface', canvas: '--canvas', accent: '--accent', 'accent-alt': '--accent-alt', 'font-ui': '--font-ui', 'font-display': '--font-display', 'font-mono': '--font-mono' };
@@ -50,8 +50,10 @@ export function paint(src: string, part: Part): string {
     knob: String(270 * (params.pos ?? 0.5) - 135),
     ...Object.fromEntries(Object.entries(params).map(([k, v]) => [`p-${k}`, String(v)])),
   };
-  return src.replace(/\{([a-z0-9_-]+)\}/g, (_, k: string) => {
+  return src.replace(/\{([a-z0-9_=-]+)\}/g, (_, k: string) => {
     if (k in values) return values[k];
+    const eq = /^p-([a-z0-9_]+)=(\d+)$/.exec(k); // `1` when the param rounds to the number, for `opacity`
+    if (eq) return Math.round(params[eq[1]] ?? 0) === +eq[2] ? '1' : '0';
     const v = THEME_TOKENS[k] && css.getPropertyValue(THEME_TOKENS[k]).trim();
     return v ? escape(v) : '#ff00ff';
   });
@@ -59,13 +61,13 @@ export function paint(src: string, part: Part): string {
 
 const cache = new WeakMap<PartDef, PartLayout | null>();
 
-/** A layout read from the part's SVG: size from its viewBox, pins from `pin-<id>`, glows from `led` / `led-<suffix>`. */
+/** A layout read from the part's SVG: size from its viewBox, pins from `pin-<id>`, glows from `led` / `led-<suffix>`, the live screen's window from `screen`. */
 export function svgLayout(def: PartDef): PartLayout | null {
   if (cache.has(def)) return cache.get(def)!;
   const src = def.visual.svg && SOURCES[def.visual.svg];
   let layout: PartLayout | null = null;
   if (src) {
-    const doc = new DOMParser().parseFromString(src.replace(/\{[a-z0-9_-]+\}/g, 'none'), 'image/svg+xml');
+    const doc = new DOMParser().parseFromString(src.replace(/\{[a-z0-9_=-]+\}/g, 'none'), 'image/svg+xml');
     const [, , w, h] = (doc.documentElement.getAttribute('viewBox') ?? '0 0 0 0').split(/\s+/).map(Number);
     const at = (el: Element): [number, number] => [+(el.getAttribute('cx') ?? 0), +(el.getAttribute('cy') ?? 0)];
     const pins = Object.fromEntries([...doc.querySelectorAll('[id^="pin-"]')].map((el) => [el.id.slice(4), at(el)]));
@@ -73,7 +75,11 @@ export function svgLayout(def: PartDef): PartLayout | null {
       const suffix = el.id.slice(4);
       return { key: (p: Part) => (suffix ? `${p.id}.${suffix}` : p.id), at: at(el), r: +(el.getAttribute('r') ?? 6), color: el.getAttribute('data-glow') ?? undefined };
     });
-    layout = { w, h, pins, leds, draw() {}, svg: (part) => paint(src, part) };
+    const sc = doc.getElementById('screen');
+    const num = (a: string) => +(sc?.getAttribute(a) ?? 0);
+    // The screen's contents come from the Canvas2D layout of the same name (layoutOf joins them).
+    const screen = sc ? { at: [num('x'), num('y')] as [number, number], w: num('width'), h: num('height'), px: [1, 1] as [number, number], draw() {} } : undefined;
+    layout = { w, h, pins, leds, screen, draw() {}, svg: (part) => paint(src, part) };
   }
   cache.set(def, layout);
   return layout;

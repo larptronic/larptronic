@@ -364,9 +364,9 @@ Object.assign(LAYOUTS, {
     },
   },
   battery: {
-    w: 72,
+    w: 76,
     h: 36,
-    pins: { '+': [66, 30], '-': [6, 30] },
+    pins: { '+': [70, 30], '-': [6, 30] },
     draw(ctx, part) {
       ctx.fillStyle = '#2a2a2a';
       ctx.fillRect(10, 6, 52, 18);
@@ -595,7 +595,6 @@ Object.assign(LAYOUTS, {
   ),
 } satisfies Record<string, PartLayout>);
 
-const KEYPAD = '123A456B789C*0#D';
 /** A part's param, else its definition's default. */
 const param = (p: Part, k: string) => p.params?.[k] ?? partDef(p.kind)?.model.params[k] ?? 0;
 
@@ -619,10 +618,8 @@ Object.assign(LAYOUTS, {
     },
   },
   ds3231: module(80, 48, '#1d4d8a', ['VCC', 'GND', 'SCL', 'SDA'], (p) => `${p.id} · DS3231`),
-  keypad: module(120, 48, '#333', ['R1', 'R2', 'R3', 'R4', 'C1', 'C2', 'C3', 'C4'], (p) => {
-    const k = Math.round(param(p, 'key'));
-    return `${p.id} · keypad${k >= 1 && k <= 16 ? ` [${KEYPAD[k - 1]}]` : ''}`;
-  }),
+  // 4×4 membrane keypad: the ribbon's 8 pins along the bottom, R1 at the left.
+  keypad: pinBox(120, 160, Object.fromEntries(['R1', 'R2', 'R3', 'R4', 'C1', 'C2', 'C3', 'C4'].map((n, i) => [n, [4 + i * 16, 154]]))),
   joystick: module(84, 48, '#222', ['GND', 'VCC', 'VRx', 'VRy', 'SW'], (p) => `${p.id} · joystick`),
   encoder: module(84, 48, '#1d4d8a', ['CLK', 'DT', 'SW', 'VCC', 'GND'], (p) => `${p.id} · KY-040 ${param(p, 'position')}`),
   soil: module(70, 48, '#7a4a1d', ['VCC', 'GND', 'DO', 'AO'], (p) => `${p.id} · soil ${param(p, 'moisture')} %`),
@@ -694,7 +691,11 @@ function userLayout(def: NonNullable<ReturnType<typeof partDef>>): PartLayout {
 export const layoutOf = (kind: string): PartLayout | undefined => {
   const def = partDef(kind);
   const art = def && svgLayout(def);
-  if (art) return art;
+  if (art) {
+    const live = art.screen && LAYOUTS[def.visual.layout ?? '']?.screen;
+    if (live) Object.assign(art.screen!, { px: live.px, draw: live.draw });
+    return art;
+  }
   if (def?.visual.layout !== 'user') return LAYOUTS[def?.visual.layout ?? ''];
   if (!userLayouts.has(def)) userLayouts.set(def, userLayout(def));
   return userLayouts.get(def);

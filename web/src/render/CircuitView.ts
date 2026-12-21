@@ -249,7 +249,7 @@ export class CircuitView {
       const tex = new THREE.CanvasTexture(sc);
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.magFilter = THREE.NearestFilter; // OLED pixels stay square when zoomed in
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }));
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide }));
       m.position.set(at[0] + w / 2, -at[1] - h / 2, 0.05);
       group.add(m);
       screen = { tex, paint: (d) => draw(sctx, d), last: '' };
