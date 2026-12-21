@@ -37,7 +37,8 @@
       }
     },
     "visual": {
-      "layout": "diode"
+      "layout": "diode",
+      "svg": "diode.svg"
     },
     "thermal": {
       "rth_ja": 350,
@@ -85,7 +86,8 @@
       }
     },
     "visual": {
-      "layout": "diode"
+      "layout": "diode",
+      "svg": "diode.svg"
     },
     "thermal": {
       "rth_ja": 50,
@@ -133,7 +135,8 @@
       }
     },
     "visual": {
-      "layout": "diode"
+      "layout": "diode",
+      "svg": "diode.svg"
     },
     "thermal": {
       "rth_ja": 50,
@@ -179,7 +182,8 @@
       }
     },
     "visual": {
-      "layout": "zener"
+      "layout": "zener",
+      "svg": "zener.svg"
     },
     "thermal": {
       "rth_ja": 300,
@@ -225,7 +229,8 @@
       }
     },
     "visual": {
-      "layout": "zener"
+      "layout": "zener",
+      "svg": "zener.svg"
     },
     "thermal": {
       "rth_ja": 300,
@@ -271,7 +276,8 @@
       }
     },
     "visual": {
-      "layout": "zener"
+      "layout": "zener",
+      "svg": "zener.svg"
     },
     "thermal": {
       "rth_ja": 100,
@@ -319,7 +325,8 @@
       }
     },
     "visual": {
-      "layout": "diode"
+      "layout": "diode",
+      "svg": "diode.svg"
     },
     "thermal": {
       "rth_ja": 50,
@@ -365,7 +372,8 @@
       }
     },
     "visual": {
-      "layout": "zener"
+      "layout": "zener",
+      "svg": "zener.svg"
     },
     "thermal": {
       "rth_ja": 100,
@@ -413,7 +421,8 @@
       }
     },
     "visual": {
-      "layout": "diode"
+      "layout": "diode",
+      "svg": "diode.svg"
     },
     "thermal": {
       "rth_ja": 50,
@@ -459,7 +468,8 @@
       }
     },
     "visual": {
-      "layout": "zener"
+      "layout": "zener",
+      "svg": "zener.svg"
     },
     "thermal": {
       "rth_ja": 300,
@@ -507,7 +517,8 @@
       }
     },
     "visual": {
-      "layout": "diode"
+      "layout": "diode",
+      "svg": "diode.svg"
     },
     "thermal": {
       "rth_ja": 50,
@@ -555,7 +566,8 @@
       }
     },
     "visual": {
-      "layout": "diode"
+      "layout": "diode",
+      "svg": "diode.svg"
     },
     "thermal": {
       "rth_ja": 50,
@@ -601,7 +613,8 @@
       }
     },
     "visual": {
-      "layout": "zener"
+      "layout": "zener",
+      "svg": "zener.svg"
     },
     "thermal": {
       "rth_ja": 100,
@@ -647,7 +660,8 @@
       }
     },
     "visual": {
-      "layout": "zener"
+      "layout": "zener",
+      "svg": "zener.svg"
     },
     "thermal": {
       "rth_ja": 300,
@@ -693,7 +707,8 @@
       }
     },
     "visual": {
-      "layout": "zener"
+      "layout": "zener",
+      "svg": "zener.svg"
     },
     "thermal": {
       "rth_ja": 100,
@@ -741,7 +756,8 @@
       }
     },
     "visual": {
-      "layout": "diode"
+      "layout": "diode",
+      "svg": "diode.svg"
     },
     "thermal": {
       "rth_ja": 50,
@@ -789,7 +805,8 @@
       }
     },
     "visual": {
-      "layout": "diode"
+      "layout": "diode",
+      "svg": "diode.svg"
     },
     "thermal": {
       "rth_ja": 50,
@@ -837,7 +854,8 @@
       }
     },
     "visual": {
-      "layout": "diode"
+      "layout": "diode",
+      "svg": "diode.svg"
     },
     "thermal": {
       "rth_ja": 320,
@@ -885,7 +903,8 @@
       }
     },
     "visual": {
-      "layout": "diode"
+      "layout": "diode",
+      "svg": "diode.svg"
     },
     "thermal": {
       "rth_ja": 350,
@@ -931,7 +950,8 @@
       }
     },
     "visual": {
-      "layout": "zener"
+      "layout": "zener",
+      "svg": "zener.svg"
     },
     "thermal": {
       "rth_ja": 300,
@@ -977,7 +997,8 @@
       }
     },
     "visual": {
-      "layout": "zener"
+      "layout": "zener",
+      "svg": "zener.svg"
     },
     "thermal": {
       "rth_ja": 300,
@@ -1023,7 +1044,8 @@
       }
     },
     "visual": {
-      "layout": "zener"
+      "layout": "zener",
+      "svg": "zener.svg"
     },
     "thermal": {
       "rth_ja": 300,

@@ -31,7 +31,8 @@
       "params": {}
     },
     "visual": {
-      "layout": "button"
+      "layout": "button",
+      "svg": "button.svg"
     }
   },
   {
@@ -76,7 +77,8 @@
       }
     },
     "visual": {
-      "layout": "pot"
+      "layout": "pot",
+      "svg": "pot.svg"
     }
   },
   {
@@ -118,7 +120,8 @@
       }
     },
     "visual": {
-      "layout": "pot"
+      "layout": "pot",
+      "svg": "pot.svg"
     }
   },
   {
@@ -160,7 +163,8 @@
       }
     },
     "visual": {
-      "layout": "pot"
+      "layout": "pot",
+      "svg": "pot.svg"
     }
   },
   {
@@ -192,7 +196,8 @@
       "params": {}
     },
     "visual": {
-      "layout": "button"
+      "layout": "button",
+      "svg": "button.svg"
     }
   },
   {
@@ -276,7 +281,8 @@
       "joystick"
     ],
     "visual": {
-      "layout": "joystick"
+      "layout": "joystick",
+      "svg": "joystick.svg"
     },
     "pins": [
       {
@@ -334,7 +340,8 @@
       "encoder"
     ],
     "visual": {
-      "layout": "encoder"
+      "layout": "encoder",
+      "svg": "encoder.svg"
     },
     "pins": [
       {
@@ -424,7 +431,8 @@
       }
     },
     "visual": {
-      "layout": "pot"
+      "layout": "pot",
+      "svg": "pot.svg"
     }
   },
   {
@@ -466,7 +474,8 @@
       }
     },
     "visual": {
-      "layout": "pot"
+      "layout": "pot",
+      "svg": "pot.svg"
     }
   },
   {
@@ -508,7 +517,8 @@
       }
     },
     "visual": {
-      "layout": "pot"
+      "layout": "pot",
+      "svg": "pot.svg"
     }
   },
   {
@@ -550,7 +560,8 @@
       }
     },
     "visual": {
-      "layout": "pot"
+      "layout": "pot",
+      "svg": "pot.svg"
     }
   }
 ]

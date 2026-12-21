@@ -16,7 +16,7 @@
 <text x="220" y="136" fill="{silk}" font-family="{font-mono}" font-size="8" text-anchor="middle" letter-spacing=".5">ATMEGA328P</text>
 <rect x="112" y="123" width="28" height="11" rx="5.5" fill="{metal}" stroke="{ink}" stroke-width="1"/>
 <rect x="60" y="57" width="8" height="6" rx="1" fill="{led-off}" stroke="{ink}" stroke-width=".8"/>
-<circle id="led-L" cx="64" cy="60" r="7" fill="none"/>
+<circle id="led-L" cx="64" cy="60" r="7" fill="none" data-glow="#ffb02e"/>
 <g fill="{silk}" font-family="{font-ui}" font-size="6.5" text-anchor="middle"><text x="70" y="30">D13</text><text x="86" y="30">D12</text><text x="102" y="30">D11</text><text x="118" y="30">D10</text><text x="134" y="30">D9</text><text x="150" y="30">D8</text><text x="166" y="30">D7</text><text x="182" y="30">D6</text><text x="198" y="30">D5</text><text x="214" y="30">D4</text><text x="230" y="30">D3</text><text x="246" y="30">D2</text><text x="262" y="30">D1</text><text x="278" y="30">D0</text><text x="70" y="174">3V3</text><text x="86" y="174">5V</text><text x="102" y="174">GND</text><text x="134" y="174">A0</text><text x="150" y="174">A1</text><text x="166" y="174">A2</text><text x="182" y="174">A3</text><text x="198" y="174">A4</text><text x="214" y="174">A5</text><text x="64" y="73">L</text></g>
 <g fill="{silk}" font-family="{font-display}" font-size="7" letter-spacing="1.2" text-anchor="middle"><text x="174" y="44">DIGITAL (PWM ~)</text><text x="86" y="164">POWER</text><text x="174" y="164">ANALOG IN</text></g>
 <text x="68" y="104" fill="{silk}" font-family="{font-display}" font-size="34" font-weight="700" letter-spacing="1">UNO</text>

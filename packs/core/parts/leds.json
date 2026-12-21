@@ -334,6 +334,7 @@
     },
     "visual": {
       "layout": "seg7",
+      "svg": "seg7.svg",
       "color": "#ff3b30"
     },
     "mpn": [
@@ -420,6 +421,7 @@
     },
     "visual": {
       "layout": "seg7",
+      "svg": "seg7.svg",
       "color": "#ff3b30"
     },
     "mpn": [
@@ -476,7 +478,8 @@
       }
     },
     "visual": {
-      "layout": "rgb"
+      "layout": "rgb",
+      "svg": "rgb.svg"
     }
   },
   {
@@ -529,7 +532,8 @@
       }
     },
     "visual": {
-      "layout": "rgb"
+      "layout": "rgb",
+      "svg": "rgb.svg"
     }
   },
   {
@@ -1074,6 +1078,7 @@
     },
     "visual": {
       "layout": "seg7",
+      "svg": "seg7.svg",
       "color": "#34c759"
     },
     "mpn": [
@@ -1160,6 +1165,7 @@
     },
     "visual": {
       "layout": "seg7",
+      "svg": "seg7.svg",
       "color": "#34c759"
     },
     "mpn": [

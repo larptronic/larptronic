@@ -9,7 +9,8 @@
       "output"
     ],
     "visual": {
-      "layout": "hc595"
+      "layout": "hc595",
+      "svg": "hc595.svg"
     },
     "pins": [
       {

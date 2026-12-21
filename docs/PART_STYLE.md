@@ -15,6 +15,7 @@ Parts on the circuit canvas are stylized but recognizable drawings of the real t
   - Changing a pin's position moves the wires of saved projects, so keep existing positions when redrawing a part.
 - **Glows:** `<circle id="led" r>` glows with the part's own LED current (key = part id). `<circle id="led-<suffix>">` glows with `<part id>.<suffix>`, for example `led-L` for a board's L LED.
   - These circles are anchors only: give them `fill="none"`, and draw the visible LED body separately.
+  - The glow takes the part's `visual.color`; `data-glow="#rrggbb"` on the anchor overrides it (an RGB LED's dies, a board's L LED). This light colour is the one hex value allowed in artwork.
 - **Colours and text** are `{token}` placeholders, filled when the part is drawn and again when the theme changes. A token the app does not know shows as magenta.
 
 ## Tokens
@@ -22,8 +23,8 @@ Parts on the circuit canvas are stylized but recognizable drawings of the real t
 | Group | Tokens |
 |---|---|
 | Theme | `{ink}` outlines (theme border) · `{text}` labels on the bench · `{muted}` · `{paper}` stickers, highlights · `{canvas}` holes that show the bench · `{accent}` · `{accent-alt}` |
-| Materials | `{pcb}` · `{silk}` (silkscreen) · `{ic}` · `{header}` · `{metal}` · `{pin}` (gold contacts) · `{lead}` (wire legs) · `{resistor}` · `{gold}` · `{red}` · `{blue}` · `{led-off}` · `{breadboard}` (plastic) · `{hole}` |
-| Part | `{id}` (part id, escaped) · `{color}` (`visual.color`, e.g. an LED's) · `{band1}` `{band2}` `{band3}` (resistor colour code from `ohms`) |
+| Materials | `{pcb}` · `{pcb-green}` · `{pcb-purple}` · `{silk}` (silkscreen) · `{ic}` · `{header}` · `{metal}` · `{pin}` (gold contacts) · `{lead}` (wire legs) · `{resistor}` · `{gold}` · `{red}` · `{blue}` · `{led-off}` · `{breadboard}` (plastic) · `{hole}` |
+| Part | `{id}` (part id, escaped) · `{color}` (`visual.color`, e.g. an LED's) · `{band1}` `{band2}` `{band3}` (resistor colour code from `ohms`) · `{mpn}` (first part number) · `{p-<param>}` (a param's live value, e.g. `{p-temp_c}`) · `{on}` / `{off}` (`1`/`0` from param `on`, for `opacity`) · `{knob}` (pot angle in degrees from `pos`, for `rotate()`) |
 | Fonts | `{font-ui}` · `{font-display}` · `{font-mono}` |
 
 Materials have a light and a dark set (`web/src/svgParts.ts`): flat print inks, darker and quieter on dark themes. Never write a hex colour in artwork; add a material instead.
