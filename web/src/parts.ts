@@ -618,6 +618,8 @@ Object.assign(LAYOUTS, {
     },
   },
   ds3231: module(80, 48, '#1d4d8a', ['VCC', 'GND', 'SCL', 'SDA'], (p) => `${p.id} · DS3231`),
+  // Bench power supply: binding posts − and + on the front panel.
+  psu: pinBox(96, 72, { '-': [32, 60], '+': [64, 60] }),
   // 4×4 membrane keypad: the ribbon's 8 pins along the bottom, R1 at the left.
   keypad: pinBox(120, 160, Object.fromEntries(['R1', 'R2', 'R3', 'R4', 'C1', 'C2', 'C3', 'C4'].map((n, i) => [n, [4 + i * 16, 154]]))),
   joystick: module(84, 48, '#222', ['GND', 'VCC', 'VRx', 'VRy', 'SW'], (p) => `${p.id} · joystick`),

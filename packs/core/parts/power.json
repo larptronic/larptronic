@@ -639,7 +639,8 @@
       }
     },
     "visual": {
-      "layout": "battery"
+      "layout": "psu",
+      "svg": "psu.svg"
     }
   }
 ]
