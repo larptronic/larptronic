@@ -5,7 +5,7 @@
 <path d="M12 33 V40 L8 45 V52 M24 33 V52" fill="none" stroke="{lead}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M6 32 V20 a10 10 0 0 1 20 0 V32 Z" fill="{paper}"/>
 <path d="M6 32 V20 a10 10 0 0 1 20 0 V32 Z" fill="{color}" fill-opacity=".55" stroke="{ink}" stroke-width="1.5" stroke-linejoin="round"/>
-<path d="M4.5 30 H25 V34 H4.5 Z" fill="{color}" fill-opacity=".7" stroke="{ink}" stroke-width="1.2"/>
+<path d="M4 30 H28 V34 H4 Z" fill="{color}" fill-opacity=".7" stroke="{ink}" stroke-width="1.2"/>
 <path d="M10 14 a7 7 0 0 1 5 -4" fill="none" stroke="{paper}" stroke-width="1.8" stroke-linecap="round" stroke-opacity=".8"/>
 <circle id="led" cx="16" cy="21" r="14" fill="none"/>
 <text x="2" y="46" fill="{text}" font-family="{font-ui}" font-size="7">+</text>
