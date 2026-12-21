@@ -360,6 +360,12 @@ pub const BUILTINS: &[Builtin] = &[
         pins: Some(&["+", "-"]),
         params: &["v", "r_int", "i_max", "capacity_mah", "chem", "soc"],
     },
+    // Bench supply, CV/CC: live set-points `v` (V) and `i_lim` (A), capped at `v_max`/`i_max`.
+    Builtin {
+        id: "psu",
+        pins: Some(&["+", "-"]),
+        params: &["v", "i_lim", "r_out", "v_max", "i_max"],
+    },
     Builtin {
         id: "ldr",
         pins: Some(&["1", "2"]),
