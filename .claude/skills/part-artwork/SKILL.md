@@ -32,7 +32,9 @@ Pin positions are part of saved projects: moving one moves the wires of every pr
 
 Keep `w × h` as well, unless you have a reason to change the footprint; say why if you do.
 
-Parts that go into a breadboard have their leads on the 16-unit pitch (0.1"), on whole units, so that every lead lands on a hole. If an old layout is off that pitch (RGB LED, seven-segment, battery), say so and ask before moving its pins.
+Check the layout against the real part's pinout (order, pitch, number of legs). If it is wrong, fixing it is the reason to move pins: say which, and that saved wires follow. Extra legs that are joined inside the part are extra pins listed in the part's `buses`.
+
+Parts that go into a breadboard have their leads on the 16-unit pitch (0.1"), on whole units, so that every lead lands on a hole. If an old layout is off that pitch (the battery is), say so and ask before moving its pins.
 
 ## 2. Draw the SVG
 

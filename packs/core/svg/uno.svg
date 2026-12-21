@@ -1,11 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200" width="320" height="200">
 <!-- UNO-compatible board, larptronic part style (docs/PART_STYLE.md). Clean-room artwork. -->
-<path d="M1.5 1.5 H303 L315 13.5 V183.5 L303 195.5 H1.5 Z" fill="{pcb}" stroke="{ink}" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M12 1.5 H303 L315 13.5 V183.5 L303 195.5 H12 Z" fill="{pcb}" stroke="{ink}" stroke-width="1.5" stroke-linejoin="round"/>
 <g fill="{canvas}" stroke="{ink}" stroke-width="1"><circle cx="48" cy="12" r="4"/><circle cx="302" cy="40" r="4"/><circle cx="302" cy="160" r="4"/><circle cx="24" cy="186" r="4"/></g>
 <rect x="0.75" y="34" width="36" height="40" fill="{metal}" stroke="{ink}" stroke-width="1.5"/>
-<rect x="6" y="42" width="24" height="24" fill="{canvas}" stroke="{ink}" stroke-width="1"/>
 <rect x="0.75" y="132" width="42" height="34" rx="2" fill="{ic}" stroke="{ink}" stroke-width="1.5"/>
-<circle cx="18" cy="149" r="7" fill="{header}" stroke="{metal}" stroke-width="1.5"/>
 <rect x="44" y="88" width="14" height="14" fill="{metal}" stroke="{ink}" stroke-width="1"/><circle cx="51" cy="95" r="4.2" fill="{red}" stroke="{ink}" stroke-width=".8"/>
 <rect x="61" y="3" width="226" height="18" rx="1.5" fill="{header}" stroke="{ink}" stroke-width="1"/>
 <rect x="61" y="179" width="50" height="18" rx="1.5" fill="{header}" stroke="{ink}" stroke-width="1"/>

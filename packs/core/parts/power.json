@@ -83,7 +83,7 @@
     },
     "visual": {
       "layout": "battery",
-      "svg": "battery.svg"
+      "svg": "battery-pack.svg"
     }
   },
   {
@@ -125,7 +125,7 @@
     },
     "visual": {
       "layout": "battery",
-      "svg": "battery.svg"
+      "svg": "battery-pack.svg"
     }
   },
   {
@@ -167,7 +167,7 @@
     },
     "visual": {
       "layout": "battery",
-      "svg": "battery.svg"
+      "svg": "battery-9v.svg"
     },
     "mpn": [
       "6LR61"
@@ -212,7 +212,7 @@
     },
     "visual": {
       "layout": "battery",
-      "svg": "battery.svg"
+      "svg": "battery-coin.svg"
     },
     "mpn": [
       "CR2032"
@@ -299,7 +299,7 @@
     },
     "visual": {
       "layout": "battery",
-      "svg": "battery.svg"
+      "svg": "battery-lipo.svg"
     }
   },
   {
@@ -341,7 +341,7 @@
     },
     "visual": {
       "layout": "battery",
-      "svg": "battery.svg"
+      "svg": "battery-pack.svg"
     }
   },
   {
@@ -383,7 +383,7 @@
     },
     "visual": {
       "layout": "battery",
-      "svg": "battery.svg"
+      "svg": "battery-lipo.svg"
     }
   },
   {
@@ -425,7 +425,7 @@
     },
     "visual": {
       "layout": "battery",
-      "svg": "battery.svg"
+      "svg": "battery-coin.svg"
     }
   },
   {
@@ -467,7 +467,7 @@
     },
     "visual": {
       "layout": "battery",
-      "svg": "battery.svg"
+      "svg": "battery-pack.svg"
     }
   },
   {
@@ -554,7 +554,7 @@
     },
     "visual": {
       "layout": "battery",
-      "svg": "battery.svg"
+      "svg": "battery-lipo.svg"
     }
   },
   {

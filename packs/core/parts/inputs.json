@@ -23,8 +23,21 @@
         "electrical": {
           "kind": "passive"
         }
+      },
+      {
+        "id": "1b",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "2b",
+        "electrical": {
+          "kind": "passive"
+        }
       }
     ],
+    "buses": [["1", "1b"], ["2", "2b"]],
     "model": {
       "kind": "builtin",
       "id": "button",
@@ -78,7 +91,7 @@
     },
     "visual": {
       "layout": "pot",
-      "svg": "pot.svg"
+      "svg": "pot-rotary.svg"
     }
   },
   {
@@ -188,8 +201,21 @@
         "electrical": {
           "kind": "passive"
         }
+      },
+      {
+        "id": "1b",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "2b",
+        "electrical": {
+          "kind": "passive"
+        }
       }
     ],
+    "buses": [["1", "1b"], ["2", "2b"]],
     "model": {
       "kind": "builtin",
       "id": "button",
@@ -197,7 +223,7 @@
     },
     "visual": {
       "layout": "button",
-      "svg": "button.svg"
+      "svg": "button-12mm.svg"
     }
   },
   {
@@ -518,7 +544,7 @@
     },
     "visual": {
       "layout": "pot",
-      "svg": "pot.svg"
+      "svg": "pot-rotary.svg"
     }
   },
   {
@@ -561,7 +587,7 @@
     },
     "visual": {
       "layout": "pot",
-      "svg": "pot.svg"
+      "svg": "pot-rotary.svg"
     }
   }
 ]

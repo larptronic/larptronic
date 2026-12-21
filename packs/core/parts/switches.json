@@ -117,7 +117,7 @@
     },
     "visual": {
       "layout": "spdt",
-      "svg": "spdt.svg"
+      "svg": "microswitch.svg"
     }
   }
 ]

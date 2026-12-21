@@ -497,7 +497,7 @@
     ],
     "visual": {
       "layout": "dht",
-      "svg": "dht.svg"
+      "svg": "dht22.svg"
     },
     "pins": [
       {
@@ -552,7 +552,7 @@
     ],
     "visual": {
       "layout": "dht",
-      "svg": "dht.svg"
+      "svg": "dht11.svg"
     },
     "pins": [
       {

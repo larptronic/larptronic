@@ -318,8 +318,15 @@
         "electrical": {
           "kind": "passive"
         }
+      },
+      {
+        "id": "COM2",
+        "electrical": {
+          "kind": "passive"
+        }
       }
     ],
+    "buses": [["COM", "COM2"]],
     "model": {
       "kind": "builtin",
       "id": "seg7",
@@ -405,8 +412,15 @@
         "electrical": {
           "kind": "passive"
         }
+      },
+      {
+        "id": "COM2",
+        "electrical": {
+          "kind": "passive"
+        }
       }
     ],
+    "buses": [["COM", "COM2"]],
     "model": {
       "kind": "builtin",
       "id": "seg7",
@@ -1062,8 +1076,15 @@
         "electrical": {
           "kind": "passive"
         }
+      },
+      {
+        "id": "COM2",
+        "electrical": {
+          "kind": "passive"
+        }
       }
     ],
+    "buses": [["COM", "COM2"]],
     "model": {
       "kind": "builtin",
       "id": "seg7",
@@ -1149,8 +1170,15 @@
         "electrical": {
           "kind": "passive"
         }
+      },
+      {
+        "id": "COM2",
+        "electrical": {
+          "kind": "passive"
+        }
       }
     ],
+    "buses": [["COM", "COM2"]],
     "model": {
       "kind": "builtin",
       "id": "seg7",

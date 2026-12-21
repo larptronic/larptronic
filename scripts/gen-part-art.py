@@ -101,22 +101,59 @@ module("bmp280", 80, 48, "{pcb-purple}", ["VCC", "GND", "SCL", "SDA"], "BMP280 p
        value=(76, 30, "{p-pressure_hpa} hPa", "end"))
 module("mpu6050", 80, 56, "{pcb}", ["VCC", "GND", "SCL", "SDA"], "MPU-6050 IMU breakout",
        rect(54, 30, 16, 16, "{ic}", 1.2, 1) + '<circle cx="57" cy="33" r="1" fill="{silk}"/>'
-       + '<path d="M50 50 H58 M50 50 V42" stroke="{silk}" stroke-width=".8"/>' + text(60, 52, "X", size=5) + text(50, 40, "Y", size=5)
        + smd(36, 33, 2), stick=(4, 41, 46), label="MPU-6050")
-module("dht", 60, 70, "{pcb}", ["VCC", "DATA", "GND"], "DHT11 / DHT22 module",
-       rect(8, 22, 44, 28, "{blue}", 1.5, 2) + "".join(f'<rect x="{12 + (i % 2) * 18}" y="{26 + (i // 2) * 6}" width="{16}" height="3" rx="1.5" fill="{{ink}}" opacity=".55"/>' for i in range(8)),
+for dname, case in (("dht11", "{blue}"), ("dht22", "{led-off}")):
+  module(dname, 60, 70, "{pcb}", ["VCC", "DATA", "GND"], f"{dname.upper()} module",
+       rect(8, 22, 44, 28, case, 1.5, 2) + "".join(f'<rect x="{12 + (i % 2) * 18}" y="{26 + (i // 2) * 6}" width="{16}" height="3" rx="1.5" fill="{{ink}}" opacity=".55"/>' for i in range(8)),
        stick=(4, 55, 30), value=(56, 63, "{mpn}", "end"))
-module("mcp3008", 270, 40, "{pcb}", ["CH0", "CH1", "CH2", "CH3", "CH4", "CH5", "CH6", "CH7", "VCC", "VREF", "AGND", "CLK", "DOUT", "DIN", "CS", "GND"],
-       "MCP3008 ADC breakout", chip(96, 25, 110, 11, 8, "MCP3008", 6.5) + '<path d="M96 28 a2.5 2.5 0 0 1 0 5" fill="{pcb}" stroke="{ink}" stroke-width=".8"/>',
-       stick=(6, 25, 44))
-module("hc595", 360, 40, "{pcb}", ["Q1", "Q2", "Q3", "Q4", "Q5", "Q6", "Q7", "GND", "Q7S", "SRCLR", "SRCLK", "RCLK", "OE", "SER", "Q0", "VCC"],
-       "74HC595 shift register breakout", chip(130, 25, 110, 11, 8, "74HC595", 6.5) + '<path d="M130 28 a2.5 2.5 0 0 1 0 5" fill="{pcb}" stroke="{ink}" stroke-width=".8"/>',
-       stick=(8, 25, 44))
-module("l298n", 220, 48, "{red}", ["IN1", "IN2", "IN3", "IN4", "ENA", "ENB", "OUT1", "OUT2", "OUT3", "OUT4", "VS", "GND"],
-       "L298N dual H-bridge module",
-       rect(84, 23, 44, 22, "{metal}", 1.2, 1) + "".join(f'<path d="M{88 + i * 6} 25 V43" stroke="{{ink}}" stroke-width=".8"/>' for i in range(7))
-       + "".join(rect(140 + i * 18, 26, 16, 16, "{blue}", 1.2, 1) + f'<circle cx="{148 + i * 18}" cy="34" r="4" fill="{{metal}}" {INK} stroke-width=".8"/><path d="M{145.5 + i * 18} 34 H{150.5 + i * 18}" stroke="{{ink}}" stroke-width=".8"/>' for i in range(4)),
-       label="L298N")
+def dip16(name, top, bottom, label, title):
+    """DIP-16 seen from above, notch left: pins 1-8 along the bottom (left to right), 9-16 along the top (right to left)."""
+    xs = [14 + i * 16 for i in range(8)]
+    size = 5 if max(len(n) for n in top + bottom) <= 3 else 4.2
+    svg(name, 140, 60, title, [
+        leads([(x, 6, x, 12) for x in xs] + [(x, 48, x, 54) for x in xs]),
+        rect(4, 11, 132, 38, "{ic}", 1.5, 2),
+        '<path d="M4 24 a6 6 0 0 1 0 12" fill="{canvas}" stroke="{ink}" stroke-width="1"/>',
+        text(70, 32, label, font="mono", size=8),
+        text(70, 40.5, "{id}", font="display", size=5.5),
+        f'<g fill="{{silk}}" font-family="{{font-ui}}" font-size="{size}" text-anchor="middle">'
+        + "".join(f'<text x="{x}" y="18">{n}</text>' for n, x in zip(top, xs))
+        + "".join(f'<text x="{x}" y="46.5">{n}</text>' for n, x in zip(bottom, xs)) + "</g>",
+        *(pin(n, x, 6) for n, x in zip(top, xs)), *(pin(n, x, 54) for n, x in zip(bottom, xs)),
+    ])
+
+
+dip16("mcp3008", ["VCC", "VREF", "AGND", "CLK", "DOUT", "DIN", "CS", "GND"], ["CH0", "CH1", "CH2", "CH3", "CH4", "CH5", "CH6", "CH7"],
+      "MCP3008", "MCP3008 ADC, DIP-16")
+dip16("hc595", ["VCC", "Q0", "SER", "OE", "RCLK", "SRCLK", "SRCLR", "Q7S"], ["Q1", "Q2", "Q3", "Q4", "Q5", "Q6", "Q7", "GND"],
+      "74HC595", "74HC595 shift register, DIP-16")
+
+
+def screw(x, y, pid=None):
+    """Screw terminal: the screw head, with the wire pin on it."""
+    s = f'<circle cx="{x}" cy="{y}" r="6.5" fill="{{metal}}" {INK} stroke-width="1"/><path d="M{x - 4} {y + 4} L{x + 4} {y - 4}" stroke="{{ink}}" stroke-width="1"/>'
+    return s + (pin(pid, x, y, 3) if pid else "")
+
+
+# L298N module: motor terminals on the sides, power terminal and logic header at the front.
+L298_HDR = ["ENA", "IN1", "IN2", "IN3", "IN4", "ENB"]
+svg("l298n", 220, 152, "L298N dual H-bridge module", [
+    rect(0.75, 0.75, 218.5, 150.5, "{red}", 1.5, 3, ' stroke-linejoin="round"'),
+    rect(70, 6, 80, 58, "{metal}", 1.5, 1.5), *(f'<path d="M{76 + i * 8} 9 V61" stroke="{{ink}}" stroke-width=".9"/>' for i in range(9)),
+    chip(86, 66, 48, 8, 8, sides="b"),
+    *(f'<circle cx="{x}" cy="104" r="10" fill="{{ic}}" {INK} stroke-width="1.5"/><path d="M{x - 6} 99 a8 8 0 0 1 5 -3" stroke="{{metal}}" stroke-width="1.2" fill="none"/>' for x in (52, 168)),
+    text(110, 96, "L298N", font="display", size=9),
+    sticker(80, 102, 60, 12, 7),
+    rect(1.5, 38, 26, 68, "{blue}", 1.2, 1.5), screw(14, 56, "OUT1"), screw(14, 88, "OUT2"),
+    rect(192.5, 38, 26, 68, "{blue}", 1.2, 1.5), screw(206, 56, "OUT3"), screw(206, 88, "OUT4"),
+    rect(20, 122, 96, 28, "{blue}", 1.2, 1.5), screw(36, 136, "VS"), screw(68, 136, "GND"), screw(100, 136),
+    rect(116, 132, 96, 16, "{header}", 1, 1.5), *(pin(n, 124 + i * 16, 140, 2.8, True) for i, n in enumerate(L298_HDR)),
+    '<g fill="{silk}" font-family="{font-ui}" font-size="5" text-anchor="middle">'
+    + "".join(f'<text x="{124 + i * 16}" y="128">{n}</text>' for i, n in enumerate(L298_HDR))
+    + '<text x="36" y="118">12V</text><text x="68" y="118">GND</text><text x="100" y="118">5V</text>'
+    + '<text x="38" y="58" text-anchor="start">OUT1</text><text x="38" y="90" text-anchor="start">OUT2</text>'
+    + '<text x="182" y="58" text-anchor="end">OUT3</text><text x="182" y="90" text-anchor="end">OUT4</text></g>',
+])
 
 
 def transducer(cx, cy, r):
@@ -129,15 +166,23 @@ module("hcsr04", 90, 48, "{blue}", ["VCC", "TRIG", "ECHO", "GND"], "HC-SR04 ultr
        transducer(17, 34, 12) + transducer(73, 34, 12) + rect(37, 43, 16, 3, "{metal}", 0.6, 1),
        stick=(30, 23, 30), value=(45, 41, "{p-distance_cm} cm", "middle"))
 module("pir", 70, 48, "{pcb-green}", ["VCC", "OUT", "GND"], "HC-SR501 PIR module",
-       '<circle cx="52" cy="32" r="13" fill="{led-off}" stroke="{ink}" stroke-width="1.5"/>'
-       '<path d="M42 26 H62 M40 32 H64 M42 38 H62 M46 21 V43 M52 19 V45 M58 21 V43" stroke="{ink}" stroke-width=".5" opacity=".5"/>'
-       '<path d="M45 25 a9 9 0 0 1 6 -3" fill="none" stroke="{paper}" stroke-width="1.6" stroke-linecap="round"/>'
+       '<circle cx="54" cy="35" r="11" fill="{led-off}" stroke="{ink}" stroke-width="1.5"/>'
+       '<path d="M46 30 H62 M43 35 H65 M46 40 H62 M49 26 V44 M54 24 V46 M59 26 V44" stroke="{ink}" stroke-width=".5" opacity=".5"/>'
+       '<path d="M47 30 a8 8 0 0 1 5 -3" fill="none" stroke="{paper}" stroke-width="1.6" stroke-linecap="round"/>'
        + trimmer(24, 22) + '<circle cx="34" cy="38" r="2.6" fill="{red}" fill-opacity="{p-motion}" stroke="{ink}" stroke-width=".8"/>',
        stick=(4, 33, 26), label="PIR")
-module("relay", 110, 48, "{pcb}", ["VCC", "GND", "IN", "COM", "NO", "NC"], "5 V relay module",
-       rect(40, 22, 34, 23, "{blue}", 1.5, 1.5) + text(57, 32, "5 V", font="mono", size=6.5) + text(57, 41, "RELAY", font="display", size=5)
-       + rect(78, 24, 28, 18, "{blue}", 1.2, 1) + "".join(f'<circle cx="{83 + i * 9}" cy="33" r="3.2" fill="{{metal}}" {INK} stroke-width=".8"/><path d="M{81 + i * 9} 33 H{85 + i * 9}" stroke="{{ink}}" stroke-width=".8"/>' for i in range(3)),
-       stick=(4, 33, 32), label="RELAY")
+# Relay module: header VCC GND IN, terminal block NO COM NC at the far end.
+svg("relay", 120, 56, "5 V relay module", [
+    rect(0.75, 0.75, 118.5, 54.5, "{pcb}", 1.5, 3, ' stroke-linejoin="round"'),
+    rect(7, 1.5, 48, 9, "{header}", 1, 1.5),
+    chip(10, 27, 14, 8, 2),
+    rect(52, 8, 32, 40, "{blue}", 1.5, 1.5), text(68, 24, "5 V", font="mono", size=6.5), text(68, 33, "RELAY", font="display", size=5),
+    sticker(4, 41, 40, 11, 6.5),
+    rect(98, 2, 20, 52, "{blue}", 1.2, 1.5), screw(108, 12, "NO"), screw(108, 28, "COM"), screw(108, 44, "NC"),
+    '<g fill="{silk}" font-family="{font-ui}" font-size="5.5" text-anchor="end"><text x="96" y="14">NO</text><text x="96" y="30">COM</text><text x="96" y="46">NC</text></g>',
+    *(pin(n, x, 6, 2.8, True) for n, x in (("VCC", 15), ("GND", 31), ("IN", 47))),
+    '<g fill="{silk}" font-family="{font-ui}" font-size="5.5" text-anchor="middle"><text x="15" y="19">VCC</text><text x="31" y="19">GND</text><text x="47" y="19">IN</text></g>',
+])
 module("ds3231", 80, 48, "{pcb}", ["VCC", "GND", "SCL", "SDA"], "DS3231 RTC module",
        f'<circle cx="62" cy="34" r="11" fill="{{metal}}" {INK} stroke-width="1.5"/><circle cx="62" cy="34" r="8" fill="none" stroke="{{ink}}" stroke-width=".6"/>'
        + text(62, 36.5, "+", fill="{ink}", font="display", size=7) + chip(42, 38, 8, 6, 2),
@@ -151,7 +196,7 @@ module("encoder", 84, 48, "{pcb}", ["CLK", "DT", "SW", "VCC", "GND"], "KY-040 ro
        '<path d="M60 28 H66 V40 H60 Z" fill="{metal}" stroke="{ink}" stroke-width=".8"/>',
        label="KY-040", value=(47, 41, "{p-position}", "end"), stick=(4, 33, 30))
 module("soil", 70, 48, "{pcb}", ["VCC", "GND", "DO", "AO"], "Soil moisture sensor module",
-       trimmer(54, 22), label="SOIL", value=(66, 44, "{p-moisture} %", "end"), stick=(4, 33, 28))
+       trimmer(54, 22) + chip(32, 25, 14, 6, 4), label="SOIL", value=(66, 44, "{p-moisture} %", "end"), stick=(4, 33, 28))
 module("tcrt5000", 70, 48, "{pcb}", ["VCC", "GND", "DO", "AO"], "TCRT5000 line sensor module",
        rect(48, 33, 18, 12, "{ic}", 1.2, 1) + f'<circle cx="52.5" cy="39" r="3.2" fill="{{blue}}" {INK} stroke-width=".8"/><circle cx="61.5" cy="39" r="3.2" fill="{{header}}" stroke="{{metal}}" stroke-width=".8"/>'
        , label="TCRT5000", value=(66, 30, "{p-reflectance}", "end"), stick=(4, 33, 40))
@@ -205,6 +250,10 @@ axial("diode", "AK", "Axial diode", [rect(23, 8, 34, 12, "{ic}", 1.5, 3), '<rect
                                      text(36, 16.3, "{mpn}", font="mono", size=5.5)])
 axial("zener", "AK", "Axial Zener diode", [rect(23, 8, 34, 12, "{gold}", 1.5, 5), '<rect x="49" y="8.75" width="4" height="10.5" fill="{ic}"/>',
                                           text(36, 16.3, "{p-vz} V", "{ic}", "mono", 6)])
+axial("diode-glass", "AK", "Glass signal diode (DO-35)", [rect(23, 8, 34, 12, "{gold}", 1.5, 5), '<rect x="49" y="8.75" width="4" height="10.5" fill="{ic}"/>',
+                                                         text(36, 16.3, "{mpn}", "{ic}", "mono", 5.5)])
+axial("zener-power", "AK", "1 W Zener diode (DO-41)", [rect(23, 8, 34, 12, "{ic}", 1.5, 3), '<rect x="49" y="8.75" width="4" height="10.5" fill="{metal}"/>',
+                                                       text(36, 16.3, "{p-vz} V", font="mono", size=6)])
 axial("ldr", "12", "Light-dependent resistor", [
     f'<circle cx="40" cy="14" r="10" fill="{{led-off}}" {INK} stroke-width="1.5"/>',
     '<path d="M33 9 H47 V12 H33 V15 H47 V18 H33" fill="none" stroke="{red}" stroke-width="1.4" stroke-linejoin="round"/>',
@@ -215,16 +264,26 @@ axial("ntc", "12", "NTC thermistor", [f'<ellipse cx="40" cy="14" rx="15" ry="8" 
 
 # ---- Small parts ----
 
-svg("button", 44, 44, "6 mm tactile push button", [
-    leads([(6, 22, 9, 22), (35, 22, 38, 22)]),
-    rect(8, 8, 28, 28, "{ic}", 1.5, 2),
-    rect(10.5, 10.5, 23, 23, "{metal}", 1, 1),
-    "".join(f'<circle cx="{x}" cy="{y}" r="1.4" fill="{{ic}}"/>' for x in (13.5, 30.5) for y in (13.5, 30.5)),
-    f'<circle cx="22" cy="22" r="8" fill="{{header}}" {INK} stroke-width="1.5"/>',
-    '<path d="M17.5 19 a5 5 0 0 1 3 -2.5" fill="none" stroke="{paper}" stroke-width="1.4" stroke-linecap="round"/>',
-    text(22, 6, "{id}", "{text}", "display", 6.5),
-    pin("1", 6, 22), pin("2", 38, 22),
-])
+
+def tact(name, title, big):
+    """Tactile button seen from above: four legs at the corners. Legs facing each other across the body
+    (1/1b, 2/2b) are joined inside; pressing joins the left pair to the right pair."""
+    legs = "".join(rect(x, y, 5, 5, "{metal}", 1) for x in (3.5, 35.5) for y in (19.5, 51.5))
+    if big:
+        body = [rect(2, 16, 40, 44, "{ic}", 1.5, 2), rect(5, 19, 34, 38, "{metal}", 1, 1),
+                f'<circle cx="22" cy="38" r="13" fill="{{red}}" {INK} stroke-width="1.5"/>',
+                '<path d="M14 32 a9 9 0 0 1 6 -5" fill="none" stroke="{paper}" stroke-width="1.8" stroke-linecap="round"/>']
+    else:
+        body = [rect(8, 24, 28, 28, "{ic}", 1.5, 2), rect(10.5, 26.5, 23, 23, "{metal}", 1, 1),
+                "".join(f'<circle cx="{x}" cy="{y}" r="1.4" fill="{{ic}}"/>' for x in (13.5, 30.5) for y in (29.5, 46.5)),
+                f'<circle cx="22" cy="38" r="8" fill="{{header}}" {INK} stroke-width="1.5"/>',
+                '<path d="M17.5 35 a5 5 0 0 1 3 -2.5" fill="none" stroke="{paper}" stroke-width="1.4" stroke-linecap="round"/>']
+    svg(name, 44, 60, title, [legs, *body, text(22, 10, "{id}", "{text}", "display", 6.5),
+                              pin("1", 6, 22), pin("2", 38, 22), pin("1b", 6, 54), pin("2b", 38, 54)])
+
+
+tact("button", "6 mm tactile push button", False)
+tact("button-12mm", "12 mm tactile push button", True)
 
 svg("pot", 52, 56, "Trimmer potentiometer", [
     leads([(10, 42, 10, 52), (26, 42, 26, 52), (42, 42, 42, 52)]),
@@ -235,14 +294,24 @@ svg("pot", 52, 56, "Trimmer potentiometer", [
     pin("1", 10, 52), pin("W", 26, 52), pin("2", 42, 52),
 ])
 
-svg("switch", 52, 32, "SPST slide switch", [
+svg("pot-rotary", 52, 56, "Rotary panel potentiometer", [
+    leads([(10, 40, 10, 52), (26, 42, 26, 52), (42, 40, 42, 52)]),
+    rect(8, 36, 36, 7, "{metal}", 1, 1),
+    f'<circle cx="26" cy="26" r="15" fill="{{metal}}" {INK} stroke-width="1.5"/>',
+    f'<circle cx="26" cy="26" r="9" fill="{{gold}}" {INK} stroke-width="1.2"/>',
+    '<g transform="rotate({knob} 26 26)"><path d="M21 21 H31 V19 H21 Z" fill="{ink}"/><path d="M26 26 V18" stroke="{ink}" stroke-width="1.6" stroke-linecap="round"/></g>',
+    text(26, 8, "{id}", "{text}", "display", 6.5),
+    pin("1", 10, 52), pin("W", 26, 52), pin("2", 42, 52),
+])
+
+svg("switch", 52, 32, "SPST toggle switch", [
     leads([(10, 22, 10, 26), (42, 22, 42, 26)]),
-    rect(4, 10, 44, 12, "{ic}", 1.5, 1.5),
-    rect(10, 14, 32, 4, "{hole}", 0.6, 1),
-    rect(11, 11.5, 14, 9, "{metal}", 1, 1, ' opacity="{off}"'),
-    rect(27, 11.5, 14, 9, "{metal}", 1, 1, ' opacity="{on}"'),
+    '<path d="M26 13 L35 3" stroke="{ink}" stroke-width="4.4" stroke-linecap="round" opacity="{on}"/><path d="M26 13 L35 3" stroke="{metal}" stroke-width="2.4" stroke-linecap="round" opacity="{on}"/>',
+    '<path d="M26 13 L17 3" stroke="{ink}" stroke-width="4.4" stroke-linecap="round" opacity="{off}"/><path d="M26 13 L17 3" stroke="{metal}" stroke-width="2.4" stroke-linecap="round" opacity="{off}"/>',
+    rect(19, 9, 14, 5, "{metal}", 1, 1),
+    rect(6, 13, 40, 10, "{ic}", 1.5, 1.5),
+    text(26, 20.5, "{id}", font="display", size=5.5),
     text(46, 8, "ON", "{text}", "ui", 5.5, "end"),
-    text(2, 7, "{id}", "{text}", "display", 6.5, "start"),
     pin("1", 10, 26), pin("2", 42, 26),
 ])
 
@@ -257,53 +326,88 @@ svg("spdt", 60, 32, "SPDT slide switch", [
     pin("1", 14, 26), pin("C", 30, 26), pin("2", 46, 26),
 ])
 
-svg("battery", 72, 36, "Battery", [
+svg("microswitch", 60, 32, "Lever microswitch", [
+    leads([(14, 22, 14, 26), (30, 22, 30, 26), (46, 22, 46, 26)]),
+    '<path d="M50 11 L14 4" stroke="{ink}" stroke-width="3" stroke-linecap="round"/><path d="M50 11 L14 4" stroke="{metal}" stroke-width="1.4" stroke-linecap="round"/>',
+    f'<circle cx="12" cy="4" r="3" fill="{{metal}}" {INK} stroke-width="1"/>',
+    rect(4, 10, 52, 12, "{ic}", 1.5, 1.5), rect(24, 7, 6, 3.5, "{red}", 0.8, 0.5),
+    text(30, 19, "{id}", font="display", size=5.5),
+    '<g fill="{text}" font-family="{font-ui}" font-size="5.5"><text x="34" y="30.5">C</text><text x="2" y="30.5">NC</text><text x="50" y="30.5">NO</text></g>',
+    pin("1", 14, 26), pin("C", 30, 26), pin("2", 46, 26),
+])
+
+
+# ---- Batteries: + at (66, 30), - at (6, 30) ----
+
+
+def battery(name, title, parts):
+    svg(name, 72, 36, title, [*parts, text(10, 5.5, "{id}", "{text}", "display", 6, "start"),
+                              text(58, 35, "+", "{text}", "ui", 6.5), text(14, 35, "−", "{text}", "ui", 6.5),
+                              pin("+", 66, 30), pin("-", 6, 30)])
+
+
+def wires():
+    return ('<path d="M6 30 V22 Q6 18 12 18" fill="none" stroke="{ink}" stroke-width="3" stroke-linecap="round"/><path d="M6 30 V22 Q6 18 12 18" fill="none" stroke="{ic}" stroke-width="1.6" stroke-linecap="round"/>'
+            '<path d="M66 30 V22 Q66 18 60 18" fill="none" stroke="{ink}" stroke-width="3" stroke-linecap="round"/><path d="M66 30 V22 Q66 18 60 18" fill="none" stroke="{red}" stroke-width="1.6" stroke-linecap="round"/>')
+
+
+battery("battery", "Cylindrical cell", [
     leads([(6, 30, 6, 16), (6, 16, 10, 16), (66, 30, 66, 19)]),
-    rect(10, 7, 52, 18, "{ic}", 1.5, 3),
-    '<rect x="48" y="7.75" width="8" height="16.5" fill="{gold}"/>',
-    rect(62, 12, 4, 8, "{metal}", 1, 1),
-    text(30, 19, "{p-v} V", font="mono", size=7),
-    text(56, 34, "+", "{text}", "ui", 7),
-    text(14, 34, "−", "{text}", "ui", 7),
-    text(10, 5.5, "{id}", "{text}", "display", 6, "start"),
-    pin("+", 66, 30), pin("-", 6, 30),
-])
+    rect(10, 7, 52, 18, "{ic}", 1.5, 3), '<rect x="48" y="7.75" width="8" height="16.5" fill="{gold}"/>',
+    rect(62, 12, 4, 8, "{metal}", 1, 1), text(30, 19, "{p-v} V", font="mono", size=7)])
+battery("battery-pack", "Battery holder", [
+    wires(), rect(12, 6, 48, 24, "{ic}", 1.5, 2),
+    *(rect(15, y, 42, 8, "{metal}", 0.8, 3) for y in (8.5, 19.5)),
+    text(36, 15, "{p-v} V", fill="{ink}", font="mono", size=6)])
+battery("battery-9v", "9 V battery", [
+    wires(), rect(12, 6, 42, 24, "{ic}", 1.5, 2), '<rect x="38" y="6.75" width="8" height="22.5" fill="{gold}"/>',
+    rect(54, 8, 4, 20, "{metal}", 1, 1),
+    f'<circle cx="60" cy="12" r="3" fill="{{metal}}" {INK} stroke-width="1"/><path d="M57 24 l1.5 -2.6 h3 l1.5 2.6 l-1.5 2.6 h-3 Z" fill="{{metal}}" {INK} stroke-width="1"/>',
+    text(25, 21, "{p-v} V", font="mono", size=6.5)])
+battery("battery-coin", "Coin cell", [
+    wires(), rect(10, 16, 16, 4, "{metal}", 1), rect(46, 16, 16, 4, "{metal}", 1), f'<circle cx="36" cy="18" r="14" fill="{{metal}}" {INK} stroke-width="1.5"/>',
+    '<circle cx="36" cy="18" r="11" fill="none" stroke="{ink}" stroke-width=".6"/>',
+    text(36, 16, "+", fill="{ink}", font="display", size=7), text(36, 25, "{p-v} V", fill="{ink}", font="mono", size=5.5)])
+battery("battery-lipo", "LiPo pack", [
+    wires(), rect(14, 6, 46, 24, "{metal}", 1.5, 2), rect(14, 12, 46, 12, "{blue}", 0, 0, ""),
+    rect(14, 6, 46, 24, "none", 1.5, 2), text(37, 21, "{p-v} V", font="mono", size=6.5)])
 
-svg("rgb", 44, 56, "5 mm RGB LED", [
-    leads([(x, 34, x, 52) for x in (7, 27, 37)] + [(17, 34, 17, 52)]),
-    '<path d="M9 33 V20 a13 13 0 0 1 26 0 V33 Z" fill="{paper}"/>',
-    '<path d="M9 33 V20 a13 13 0 0 1 26 0 V33 Z" fill="{led-off}" fill-opacity=".55" stroke="{ink}" stroke-width="1.5" stroke-linejoin="round"/>',
-    rect(7.5, 31, 29, 4, "{led-off}", 1.2),
-    '<path d="M13 13 a8 8 0 0 1 5 -5" fill="none" stroke="{paper}" stroke-width="1.8" stroke-linecap="round" stroke-opacity=".8"/>',
-    '<g fill="{text}" font-family="{font-ui}" font-size="6" text-anchor="middle" stroke="{canvas}" stroke-width="2" paint-order="stroke">'
-    + "".join(f'<text x="{x}" y="45">{n}</text>' for n, x in (("R", 7), ("C", 17), ("G", 27), ("B", 37))) + "</g>",
+svg("rgb", 64, 56, "5 mm RGB LED", [
+    leads([(26, 34, 8, 44), (8, 44, 8, 52), (30, 34, 24, 44), (24, 44, 24, 52), (34, 34, 40, 44), (40, 44, 40, 52), (38, 34, 56, 44), (56, 44, 56, 52)]),
+    '<path d="M19 33 V20 a13 13 0 0 1 26 0 V33 Z" fill="{paper}"/>',
+    '<path d="M19 33 V20 a13 13 0 0 1 26 0 V33 Z" fill="{led-off}" fill-opacity=".55" stroke="{ink}" stroke-width="1.5" stroke-linejoin="round"/>',
+    rect(17.5, 31, 29, 4, "{led-off}", 1.2),
+    '<path d="M23 13 a8 8 0 0 1 5 -5" fill="none" stroke="{paper}" stroke-width="1.8" stroke-linecap="round" stroke-opacity=".8"/>',
+    '<g fill="{text}" font-family="{font-ui}" font-size="6" text-anchor="start">'
+    + "".join(f'<text x="{x + 3.5}" y="51">{n}</text>' for n, x in (("R", 8), ("C", 24), ("G", 40), ("B", 56))) + "</g>",
     text(0, 6.5, "{id}", "{text}", "display", 6.5, "start"),
-    pin("R", 7, 52), pin("COM", 17, 52), pin("G", 27, 52), pin("B", 37, 52),
-    *(f'<circle id="led-{c}" cx="{x}" cy="18" r="9" fill="none" data-glow="{g}"/>' for c, x, g in (("R", 14, "#ff3b30"), ("G", 22, "#34c759"), ("B", 30, "#0a84ff"))),
+    pin("R", 8, 52), pin("COM", 24, 52), pin("G", 40, 52), pin("B", 56, 52),
+    *(f'<circle id="led-{c}" cx="{x}" cy="20" r="8" fill="none" data-glow="{g}"/>' for c, x, g in (("R", 25, "#ff3b30"), ("G", 32, "#34c759"), ("B", 39, "#0a84ff"))),
 ])
 
-SEG = {"A": (35, 22), "B": (50, 36), "C": (50, 64), "D": (35, 78), "E": (20, 64), "F": (20, 36), "G": (35, 50), "DP": (60, 80)}
+# 0.56" digit: two rows of five pins 0.6" apart; COM appears in both rows (joined inside).
+SEG = {"A": (40, 24), "B": (56, 39), "C": (56, 69), "D": (40, 84), "E": (24, 69), "F": (24, 39), "G": (40, 54), "DP": (66, 86)}
 
 
 def segment(s, x, y):
     if s == "DP":
         return f'<circle cx="{x}" cy="{y}" r="3" fill="{{led-off}}" {INK} stroke-width=".6"/>'
-    if y in (22, 50, 78):
+    if s in "ADG":
         return f'<path d="M{x - 12} {y} l3 -3 h18 l3 3 l-3 3 h-18 Z" fill="{{led-off}}" {INK} stroke-width=".6"/>'
     return f'<path d="M{x} {y - 12} l3 3 v18 l-3 3 l-3 -3 v-18 Z" fill="{{led-off}}" {INK} stroke-width=".6"/>'
 
 
-TOP7, BOT7 = ["G", "F", "COM", "A", "B"], ["E", "D", "C", "DP"]
-svg("seg7", 70, 100, "7-segment digit", [
-    leads([(11 + i * 12, 6, 11 + i * 12, 12) for i in range(5)] + [(11 + i * 12, 88, 11 + i * 12, 94) for i in range(4)]),
-    rect(3, 11, 64, 78, "{ic}", 1.5, 2),
+TOP7, BOT7 = ["G", "F", "COM", "A", "B"], ["E", "D", "COM2", "C", "DP"]
+svg("seg7", 80, 108, "7-segment digit", [
+    leads([(8 + i * 16, 6, 8 + i * 16, 12) for i in range(5)] + [(8 + i * 16, 96, 8 + i * 16, 102) for i in range(5)]),
+    rect(2, 11, 76, 86, "{ic}", 1.5, 2),
     *(segment(s, x, y) for s, (x, y) in SEG.items()),
-    text(35, 38.5, "{id}", font="display", size=5.5),
+    text(40, 49, "{id}", font="display", size=5.5),
     f'<g fill="{{silk}}" font-family="{{font-ui}}" font-size="5.5" text-anchor="middle">'
-    + "".join(f'<text x="{11 + i * 12}" y="18">{n}</text>' for i, n in enumerate(TOP7))
-    + "".join(f'<text x="{11 + i * 12}" y="87">{n}</text>' for i, n in enumerate(BOT7)) + "</g>",
-    *(pin(n, 11 + i * 12, 6, 2.6) for i, n in enumerate(TOP7)),
-    *(pin(n, 11 + i * 12, 94, 2.6) for i, n in enumerate(BOT7)),
+    + "".join(f'<text x="{8 + i * 16}" y="18">{n}</text>' for i, n in enumerate(TOP7))
+    + "".join(f'<text x="{8 + i * 16}" y="94">{n[:3]}</text>' for i, n in enumerate(BOT7)) + "</g>",
+    *(pin(n, 8 + i * 16, 6, 2.6) for i, n in enumerate(TOP7)),
+    *(pin(n, 8 + i * 16, 102, 2.6) for i, n in enumerate(BOT7)),
     *(f'<circle id="led-{s}" cx="{x}" cy="{y}" r="{3 if s == "DP" else 6}" fill="none"/>' for s, (x, y) in SEG.items()),
 ])
 
@@ -312,17 +416,22 @@ svg("seg7", 70, 100, "7-segment digit", [
 
 
 def headers(rows, r=3.4):
-    """rows: (names, at, step, label offset); '' leaves a gap. Header strips, pins and silk labels."""
+    """rows: (names, at, step, label offset); '' leaves a gap, '~NAME' is a header pin the model does not use.
+    Header strips, pins and silk labels."""
     o, labels = [], []
     for names, (ax, ay), (dx, dy), (lx, ly) in rows:
         n = len(names) - 1
         x0, x1, y0, y1 = min(ax, ax + n * dx), max(ax, ax + n * dx), min(ay, ay + n * dy), max(ay, ay + n * dy)
         o.append(rect(x0 - 8, y0 - 8, x1 - x0 + 16, y1 - y0 + 16, "{header}", 1, 1.5))
         for i, p in enumerate(names):
-            if p:
-                x, y = ax + i * dx, ay + i * dy
+            if not p:
+                continue
+            x, y = ax + i * dx, ay + i * dy
+            if p.startswith("~"):
+                o.append(f'<circle cx="{x}" cy="{y}" r="{r}" fill="{{pin}}" {INK} stroke-width="1"/><circle cx="{x}" cy="{y}" r="1.1" fill="{{header}}"/>')
+            else:
                 o.append(pin(p, x, y, r, True))
-                labels.append(f'<text x="{x + lx}" y="{y + ly}">{p}</text>')
+            labels.append(f'<text x="{x + lx}" y="{y + ly}">{p.lstrip("~")}</text>')
     return o + ['<g fill="{silk}" font-family="{font-ui}" font-size="6.5" text-anchor="middle">' + "".join(labels) + "</g>"]
 
 
@@ -338,16 +447,22 @@ def qfp(cx, cy, s, label, size=7):
             + rect(cx - s / 2, cy - s / 2, s, s, "{ic}", 1.2, 1) + "</g>" + text(cx, cy + size * 0.36, label, font="mono", size=size))
 
 
-def led_l(x, y):
-    return rect(x - 4, y - 3, 8, 6, "{led-off}", 0.8, 1) + text(x, y + 13, "L") + f'<circle id="led-L" cx="{x}" cy="{y}" r="7" fill="none" data-glow="#ffb02e"/>'
+def led_l(x, y, glow="#ffb02e"):
+    return rect(x - 4, y - 3, 8, 6, "{led-off}", 0.8, 1) + text(x, y + 13, "L") + f'<circle id="led-L" cx="{x}" cy="{y}" r="7" fill="none" data-glow="{glow}"/>'
 
 
-NANO_TOP = ["D1", "D0", "", "GND", *rng("D", 2, 12)]
-NANO_BOT = ["D13", "3V3", "", *rng("A", 0, 7), "5V"]
+def usb(x, y, w, h):
+    """USB socket shell, sticking out past the board edge."""
+    return rect(x, y, w, h, "{metal}", 1.5, 1) + f'<path d="M{x + 3} {y + 4} V{y + h - 4}" stroke="{{ink}}" stroke-width=".8" opacity=".5"/>'
+
+
+# Nano, USB to the left: D12…D1 along the top, D13…VIN along the bottom.
+NANO_TOP = [*rng("D", 12, 2), "GND", "~RST", "D0", "D1"]
+NANO_BOT = ["D13", "3V3", "~REF", *rng("A", 0, 7), "5V", "~RST", "~GND", "~VIN"]
 svg("nano", 280, 120, "Nano-compatible board", [
-    rect(0.75, 0.75, 278.5, 118.5, "{pcb}", 1.5, 4, ' stroke-linejoin="round"'),
-    "".join(f'<circle cx="{x}" cy="{y}" r="3.5" fill="{{canvas}}" {INK} stroke-width="1"/>' for x in (8, 272) for y in (8, 112)),
-    rect(0.75, 46, 20, 28, "{metal}", 1.5, 1), rect(4, 52, 13, 16, "{canvas}", 1),
+    rect(12, 0.75, 267.25, 118.5, "{pcb}", 1.5, 4, ' stroke-linejoin="round"'),
+    "".join(f'<circle cx="{x}" cy="{y}" r="3.5" fill="{{canvas}}" {INK} stroke-width="1"/>' for x in (272,) for y in (8, 112)),
+    usb(0.75, 46, 26, 28),
     qfp(110, 62, 30, "328P", 6),
     rect(150, 52, 8, 14, "{metal}", 1, 1), rect(162, 54, 14, 10, "{metal}", 1, 1.5),
     text(212, 70, "NANO", font="display", size=18),
@@ -359,34 +474,35 @@ svg("nano", 280, 120, "Nano-compatible board", [
 MEGA_TOP = [*rng("D", 13, 0), "", *rng("D", 14, 21)]
 MEGA_BOT = ["3V3", "5V", "GND", "", *rng("A", 0, 15)]
 svg("mega", 560, 300, "Mega 2560-compatible board", [
-    body("M1.5 1.5 H543 L558.5 17 V283 L543 298.5 H1.5 Z", "{pcb}"),
+    body("M12 1.5 H543 L558.5 17 V283 L543 298.5 H12 Z", "{pcb}"),
     "".join(f'<circle cx="{x}" cy="{y}" r="4" fill="{{canvas}}" {INK} stroke-width="1"/>' for x, y in ((48, 30), (460, 30), (460, 270), (24, 286), (540, 150))),
-    rect(0.75, 96, 36, 40, "{metal}", 1.5), rect(6, 104, 24, 24, "{canvas}", 1),
-    rect(0.75, 220, 42, 34, "{ic}", 1.5, 2), f'<circle cx="18" cy="237" r="7" fill="{{header}}" stroke="{{metal}}" stroke-width="1.5"/>',
-    rect(44, 150, 14, 14, "{metal}", 1), f'<circle cx="51" cy="157" r="4.2" fill="{{red}}" {INK} stroke-width=".8"/>',
+    usb(0.75, 96, 40, 40),
+    rect(0.75, 220, 46, 34, "{ic}", 1.5, 2),
+    rect(52, 150, 14, 14, "{metal}", 1), f'<circle cx="59" cy="157" r="4.2" fill="{{red}}" {INK} stroke-width=".8"/>',
     qfp(300, 160, 64, "ATMEGA2560", 7),
-    text(100, 112, "MEGA", font="display", size=34),
-    text(102, 124, "2560 · COMPATIBLE", font="display", size=7),
+    text(100, 112, "MEGA", font="display", size=34, anchor="start"),
+    text(102, 124, "2560 · COMPATIBLE", font="display", size=7, anchor="start"),
     sticker(100, 200, 120, 20, 11),
     led_l(40, 60),
     *headers([(MEGA_TOP, (70, 12), (16, 0), (0, 18)), (MEGA_BOT, (70, 288), (16, 0), (0, -12)),
               (rng("D", 22, 52)[::2], (490, 30), (0, 16), (-17, 2.5)), (rng("D", 23, 53)[::2], (506, 30), (0, 16), (17, 2.5))]),
 ])
 
-ESP_TOP = ["", "VP", "VN", "D34", "D35", "D32", "D33", "D25", "D26", "D27", "D14", "D12", "D13", "GND", "VIN"]
-ESP_BOT = ["D23", "D22", "TX0", "RX0", "D21", "D19", "D18", "D5", "TX2", "RX2", "D4", "D2", "D15", "", "3V3"]
-svg("esp32", 320, 140, "ESP32 DevKit-style board", [
-    rect(0.75, 0.75, 318.5, 138.5, "{ic}", 1.5, 4, ' stroke-linejoin="round"'),
-    rect(24, 36, 44, 68, "{pcb}", 1.2, 1),
-    '<path d="M30 44 H60 V52 H30 V60 H60 V68 H30 V76 H60" fill="none" stroke="{gold}" stroke-width="1.6"/>',
-    rect(68, 36, 126, 68, "{metal}", 1.5, 1.5),
-    text(131, 70, "ESP32", "{ic}", "display", 15),
-    text(131, 82, "WROOM", "{ic}", "mono", 7),
-    sticker(204, 62, 64, 14, 8),
-    rect(300, 56, 19.25, 28, "{metal}", 1.5, 1), rect(304, 62, 11, 16, "{canvas}", 1),
-    rect(208, 86, 10, 8, "{metal}", 1, 1), rect(250, 86, 10, 8, "{metal}", 1, 1),
-    text(213, 102, "EN", size=5.5), text(255, 102, "BOOT", size=5.5),
-    rect(286, 67, 8, 6, "{led-off}", 0.8, 1), text(290, 88, "D2"),
-    '<circle id="led-L" cx="290" cy="70" r="6" fill="none" data-glow="#3b8cff"/>',
-    *headers([(ESP_TOP, (34, 12), (18, 0), (0, 18)), (ESP_BOT, (34, 128), (18, 0), (0, -12))]),
+# ESP32 DevKit (30 pins), antenna to the left, USB to the right, top view: rows 0.9" apart on the breadboard pitch.
+ESP_TOP = ["D23", "D22", "TX0", "RX0", "D21", "D19", "D18", "D5", "TX2", "RX2", "D4", "D2", "D15", "~GND", "3V3"]
+ESP_BOT = ["~EN", "VP", "VN", "D34", "D35", "D32", "D33", "D25", "D26", "D27", "D14", "D12", "D13", "GND", "VIN"]
+svg("esp32", 300, 168, "ESP32 DevKit-style board", [
+    rect(0.75, 0.75, 283.25, 166.5, "{ic}", 1.5, 4, ' stroke-linejoin="round"'),
+    rect(6, 38, 38, 92, "{pcb}", 1.2, 1),
+    '<path d="M12 46 H36 V56 H12 V66 H36 V76 H12 V86 H36 V96 H12 V106 H36 V116 H12" fill="none" stroke="{gold}" stroke-width="1.6"/>',
+    rect(44, 36, 120, 96, "{metal}", 1.5, 1.5),
+    text(104, 82, "ESP32", "{ic}", "display", 16),
+    text(104, 94, "WROOM", "{ic}", "mono", 7),
+    sticker(176, 70, 64, 14, 8),
+    usb(266, 70, 33.25, 28),
+    rect(184, 104, 10, 8, "{metal}", 1, 1), rect(222, 104, 10, 8, "{metal}", 1, 1),
+    text(189, 122, "EN", size=5.5), text(227, 122, "BOOT", size=5.5),
+    rect(246, 47, 8, 6, "{led-off}", 0.8, 1), text(250, 62, "D2"),
+    '<circle id="led-L" cx="250" cy="50" r="6" fill="none" data-glow="#3b8cff"/>',
+    *headers([(ESP_TOP, (40, 12), (16, 0), (0, 18)), (ESP_BOT, (40, 156), (16, 0), (0, -12))]),
 ])

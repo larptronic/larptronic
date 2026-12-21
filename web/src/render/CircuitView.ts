@@ -236,7 +236,7 @@ export class CircuitView {
     let pressed: THREE.Mesh | undefined;
     if (modelOf(part.kind) === 'button') {
       pressed = new THREE.Mesh(new THREE.CircleGeometry(10, 24), new THREE.MeshBasicMaterial({ color: this.theme.accent, transparent: true, opacity: 0.6, side: THREE.DoubleSide }));
-      pressed.position.set(22, -22, 0.1);
+      pressed.position.set(22, -38, 0.1); // the cap of the button artwork
       pressed.visible = false;
       group.add(pressed);
     }

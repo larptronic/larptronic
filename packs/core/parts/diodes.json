@@ -38,7 +38,7 @@
     },
     "visual": {
       "layout": "diode",
-      "svg": "diode.svg"
+      "svg": "diode-glass.svg"
     },
     "thermal": {
       "rth_ja": 350,
@@ -277,7 +277,7 @@
     },
     "visual": {
       "layout": "zener",
-      "svg": "zener.svg"
+      "svg": "zener-power.svg"
     },
     "thermal": {
       "rth_ja": 100,
@@ -373,7 +373,7 @@
     },
     "visual": {
       "layout": "zener",
-      "svg": "zener.svg"
+      "svg": "zener-power.svg"
     },
     "thermal": {
       "rth_ja": 100,
@@ -614,7 +614,7 @@
     },
     "visual": {
       "layout": "zener",
-      "svg": "zener.svg"
+      "svg": "zener-power.svg"
     },
     "thermal": {
       "rth_ja": 100,
@@ -708,7 +708,7 @@
     },
     "visual": {
       "layout": "zener",
-      "svg": "zener.svg"
+      "svg": "zener-power.svg"
     },
     "thermal": {
       "rth_ja": 100,
@@ -855,7 +855,7 @@
     },
     "visual": {
       "layout": "diode",
-      "svg": "diode.svg"
+      "svg": "diode-glass.svg"
     },
     "thermal": {
       "rth_ja": 320,
@@ -904,7 +904,7 @@
     },
     "visual": {
       "layout": "diode",
-      "svg": "diode.svg"
+      "svg": "diode-glass.svg"
     },
     "thermal": {
       "rth_ja": 350,

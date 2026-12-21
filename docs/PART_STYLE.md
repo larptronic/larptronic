@@ -12,7 +12,8 @@ Parts on the circuit canvas are stylized but recognizable drawings of the real t
 
 - `viewBox="0 0 W H"`: one unit is one canvas unit, and `W × H` is the part's footprint and hit area. Keep the whole drawing inside it.
 - **Pins:** one `<circle id="pin-<pin id>" cx cy>` per pin. Its centre is where wires attach and where clicks start a wire.
-  - Changing a pin's position moves the wires of saved projects, so keep existing positions when redrawing a part.
+  - Changing a pin's position moves the wires of saved projects, so keep existing positions when redrawing a part, unless they are wrong against the real part (order, pitch, missing legs).
+  - A leg the model does not name (a button's second pair, a second COM) is a pin joined to a model pin by the part's `buses`. A header pin with no use in the model is drawn without an id.
 - **Glows:** `<circle id="led" r>` glows with the part's own LED current (key = part id). `<circle id="led-<suffix>">` glows with `<part id>.<suffix>`, for example `led-L` for a board's L LED.
   - These circles are anchors only: give them `fill="none"`, and draw the visible LED body separately.
   - The glow takes the part's `visual.color`; `data-glow="#rrggbb"` on the anchor overrides it (an RGB LED's dies, a board's L LED). This light colour is the one hex value allowed in artwork.
