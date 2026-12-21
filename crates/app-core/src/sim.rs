@@ -3621,6 +3621,18 @@ impl Simulator {
                     };
                     push(&mut c, el, idx, Role::Body);
                 }
+                "psu" => {
+                    let el = Element::Supply {
+                        pos: node(id, "+"),
+                        neg: node(id, "-"),
+                        v: self.param(idx, "v").clamp(0.0, self.param(idx, "v_max")),
+                        r: self.param(idx, "r_out").max(1e-4),
+                        i_max: self
+                            .param(idx, "i_lim")
+                            .clamp(0.0, self.param(idx, "i_max")),
+                    };
+                    push(&mut c, el, idx, Role::Body);
+                }
                 "ldr" | "ntc" => {
                     let r = if parts::model(&part.kind) == "ldr" {
                         // Power law R = r10·(lux/10)^−γ, capped at the dark resistance.
@@ -3846,6 +3858,16 @@ impl Simulator {
                             format!("dissipates {p:.3} W, rated {max:.3} W"),
                         );
                     }
+                }
+                (Role::Body, &Element::Supply { i_max, .. })
+                    if i_max > 0.0 && i >= i_max * 0.999 =>
+                {
+                    self.diag(
+                        "PSU_CURRENT_LIMIT",
+                        Severity::Info,
+                        &id,
+                        format!("constant-current mode: output limited to {i_max:.3} A"),
+                    );
                 }
                 (Role::Body, &Element::Source { pos, neg, .. }) if model == "battery" => {
                     let cut =
@@ -4359,7 +4381,7 @@ fn is_floating(c: &Circuit, node: Node) -> bool {
             Element::Resistor { a, b, .. }
             | Element::Motor { a, b, .. }
             | Element::Load { a, b, .. } => (a, b),
-            Element::Source { pos, neg, .. } => (pos, neg),
+            Element::Source { pos, neg, .. } | Element::Supply { pos, neg, .. } => (pos, neg),
             Element::Diode { .. } | Element::Bjt { .. } | Element::Mosfet { .. } => continue,
         };
         let (ra, rb) = (find(&mut parent, a), find(&mut parent, b));
@@ -4454,6 +4476,62 @@ mod tests {
             .into_iter()
             .map(|d| d.code)
             .collect()
+    }
+
+    #[test]
+    fn bench_psu_regulates_voltage_then_limits_current_live() {
+        // 5 V / 1 A default into 10 Ω: CV, 0.5 A.
+        let mut sim = bench(
+            &[("ps", "core/psu-bench-30v10a"), ("r", "resistor")],
+            &[("ps.+", "r.1"), ("r.2", "ps.-")],
+        );
+        sim.inject(
+            "r",
+            Action::Set {
+                key: "ohms".into(),
+                value: 10.0,
+            },
+        )
+        .unwrap();
+        sim.inject(
+            "r",
+            Action::Set {
+                key: "watts".into(),
+                value: 1e3,
+            },
+        )
+        .unwrap();
+        assert!((volts(&mut sim, "ps.+") - volts(&mut sim, "ps.-") - 5.0).abs() < 1e-3);
+        assert!(!codes(&mut sim).contains(&"PSU_CURRENT_LIMIT".to_string()));
+        // 24 V would push 2.4 A: limited to 1 A, so 10 V across the load.
+        sim.inject(
+            "ps",
+            Action::Set {
+                key: "v".into(),
+                value: 24.0,
+            },
+        )
+        .unwrap();
+        assert!((volts(&mut sim, "ps.+") - volts(&mut sim, "ps.-") - 10.0).abs() < 1e-3);
+        assert!(codes(&mut sim).contains(&"PSU_CURRENT_LIMIT".to_string()));
+        // Set-points above the rating are capped: 99 V → 30 V, 50 A → 10 A, so CV at 3 A.
+        sim.inject(
+            "ps",
+            Action::Set {
+                key: "v".into(),
+                value: 99.0,
+            },
+        )
+        .unwrap();
+        sim.inject(
+            "ps",
+            Action::Set {
+                key: "i_lim".into(),
+                value: 50.0,
+            },
+        )
+        .unwrap();
+        assert!((volts(&mut sim, "ps.+") - volts(&mut sim, "ps.-") - 30.0).abs() < 1e-2);
     }
 
     #[test]

@@ -601,5 +601,45 @@
     "mpn": [
       "CR123A"
     ]
+  },
+  {
+    "schema": 1,
+    "id": "core/psu-bench-30v10a",
+    "name": "Bench power supply 0–30 V, 0–10 A",
+    "version": "1.0.0",
+    "category": [
+      "power",
+      "supply"
+    ],
+    "pins": [
+      {
+        "id": "+",
+        "name": "positive",
+        "electrical": {
+          "kind": "power"
+        }
+      },
+      {
+        "id": "-",
+        "name": "negative",
+        "electrical": {
+          "kind": "power"
+        }
+      }
+    ],
+    "model": {
+      "kind": "builtin",
+      "id": "psu",
+      "params": {
+        "v": 5.0,
+        "i_lim": 1.0,
+        "r_out": 0.001,
+        "v_max": 30.0,
+        "i_max": 10.0
+      }
+    },
+    "visual": {
+      "layout": "battery"
+    }
   }
 ]
