@@ -47,4 +47,4 @@ Materials have a light and a dark set (`web/src/svgParts.ts`): flat print inks, 
 
 ## Rendering
 
-The app reads geometry from the SVG once, fills the tokens and rasterizes it at 3× into the part's texture. LED glows and live screens are drawn over the texture. The texture softens past about 3× zoom; re-rasterizing per zoom level is left for later.
+The app reads geometry from the SVG once, fills the tokens and rasterizes it into the part's texture: at 3×, and at 6× once the view is zoomed in far enough (capped at 4096 px per texture). LED glows and live screens are drawn over the texture. `web/e2e/part-art.spec.ts` fails when an SVG and its Canvas2D fallback disagree on size, pins, glows or screen.

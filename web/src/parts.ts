@@ -619,7 +619,28 @@ Object.assign(LAYOUTS, {
   },
   ds3231: module(80, 48, '#1d4d8a', ['VCC', 'GND', 'SCL', 'SDA'], (p) => `${p.id} · DS3231`),
   // Bench power supply: binding posts − and + on the front panel.
-  psu: pinBox(96, 72, { '-': [32, 60], '+': [64, 60] }),
+  psu: {
+    ...pinBox(96, 72, { '-': [32, 60], '+': [64, 60] }),
+    // Output voltage and current while running; until then the artwork's set-points show through.
+    screen: {
+      at: [8, 8],
+      w: 50,
+      h: 32,
+      px: [200, 128],
+      draw(ctx, d) {
+        ctx.clearRect(0, 0, 200, 128);
+        if (d?.kind !== 'text') return;
+        ctx.font = '32px monospace';
+        ctx.textAlign = 'right';
+        d.rows.forEach((row, i) => {
+          ctx.fillStyle = '#10141a';
+          ctx.fillRect(0, i * 72, 200, 56);
+          ctx.fillStyle = i ? '#e0b21b' : '#e5483e';
+          ctx.fillText(row, 188, i * 72 + 40);
+        });
+      },
+    },
+  },
   // 4×4 membrane keypad: the ribbon's 8 pins along the bottom, R1 at the left.
   keypad: pinBox(120, 160, Object.fromEntries(['R1', 'R2', 'R3', 'R4', 'C1', 'C2', 'C3', 'C4'].map((n, i) => [n, [4 + i * 16, 154]]))),
   joystick: module(84, 48, '#222', ['GND', 'VCC', 'VRx', 'VRy', 'SW'], (p) => `${p.id} · joystick`),
