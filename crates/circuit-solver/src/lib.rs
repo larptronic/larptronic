@@ -29,7 +29,8 @@ pub enum Element {
         r: f64,
     },
     /// Bench supply, CV/CC: `v` behind `r` (pos relative to neg), its output current out of
-    /// `pos` capped at `i_max` (A); past the cap it is a constant-current source.
+    /// `pos` capped at `i_max` (A); past the cap it is a constant-current source. It only
+    /// sources: pushed above `v` from outside, it draws nothing.
     Supply {
         pos: Node,
         neg: Node,
@@ -95,6 +96,8 @@ fn supply(vt: f64, v: f64, r: f64, i_max: f64) -> (f64, f64) {
     let cv = (v - vt) / r;
     if cv > i_max {
         (i_max, 0.0)
+    } else if cv < 0.0 {
+        (0.0, 0.0)
     } else {
         (cv, -1.0 / r)
     }
@@ -172,7 +175,20 @@ impl Circuit {
                         [d[0] + (vgs - d[0]).clamp(-1.0, 1.0), p * (v[dn] - v[s])]
                     }
                     Element::Motor { a, b, .. } | Element::Load { a, b, .. } => [v[a] - v[b], 0.0],
-                    Element::Supply { pos, neg, .. } => [v[pos] - v[neg], 0.0],
+                    // Crossing the off/on knee at `v` stops on it, else CC ↔ off can oscillate.
+                    Element::Supply {
+                        pos, neg, v: vs, ..
+                    } => {
+                        let vt = v[pos] - v[neg];
+                        [
+                            if (vt - vs) * (d[0] - vs) < 0.0 {
+                                vs
+                            } else {
+                                vt
+                            },
+                            0.0,
+                        ]
+                    }
                     _ => continue,
                 };
                 junction_moved |=
@@ -645,6 +661,28 @@ mod tests {
             s.v
         );
         assert!((s.v[p] - 2.0).abs() < 1e-3, "{:?}", s.v);
+
+        // A 12 V battery across a 5 V supply: the supply does not sink, the node stays at 12 V.
+        let mut c = Circuit::default();
+        let p = c.add_node();
+        let sup = Element::Supply {
+            pos: p,
+            neg: 0,
+            v: 5.0,
+            r: 1e-3,
+            i_max: 1.0,
+        };
+        c.elements.push(sup.clone());
+        c.elements.push(Element::Source {
+            pos: p,
+            neg: 0,
+            v: 12.0,
+            r: 0.1,
+        });
+        let s = c.solve();
+        assert!(s.converged && (s.v[p] - 12.0).abs() < 1e-6, "{:?}", s.v);
+        assert_eq!(s.current(&sup), 0.0);
+        assert_kcl(&c, &s);
     }
 
     #[test]
