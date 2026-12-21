@@ -44,7 +44,8 @@
       }
     },
     "visual": {
-      "layout": "to92-ebc"
+      "layout": "to92-ebc",
+      "svg": "to92-ebc.svg"
     },
     "thermal": {
       "rth_ja": 200,
@@ -99,7 +100,8 @@
       }
     },
     "visual": {
-      "layout": "to92-ebc"
+      "layout": "to92-ebc",
+      "svg": "to92-ebc.svg"
     },
     "thermal": {
       "rth_ja": 200,
@@ -154,7 +156,8 @@
       }
     },
     "visual": {
-      "layout": "to92-cbe"
+      "layout": "to92-cbe",
+      "svg": "to92-cbe.svg"
     },
     "thermal": {
       "rth_ja": 250,
@@ -209,7 +212,8 @@
       }
     },
     "visual": {
-      "layout": "to92-ebc"
+      "layout": "to92-ebc",
+      "svg": "to92-ebc.svg"
     },
     "thermal": {
       "rth_ja": 200,
@@ -264,7 +268,8 @@
       }
     },
     "visual": {
-      "layout": "to92-cbe"
+      "layout": "to92-cbe",
+      "svg": "to92-cbe.svg"
     },
     "thermal": {
       "rth_ja": 250,
@@ -319,7 +324,8 @@
       }
     },
     "visual": {
-      "layout": "to92-sgd"
+      "layout": "to92-sgd",
+      "svg": "to92-sgd.svg"
     },
     "thermal": {
       "rth_ja": 312.5,
@@ -374,7 +380,8 @@
       }
     },
     "visual": {
-      "layout": "to220-gds"
+      "layout": "to220-gds",
+      "svg": "to220-gds.svg"
     },
     "thermal": {
       "rth_ja": 62,
@@ -429,7 +436,8 @@
       }
     },
     "visual": {
-      "layout": "to220-gds"
+      "layout": "to220-gds",
+      "svg": "to220-gds.svg"
     },
     "thermal": {
       "rth_ja": 62,
@@ -484,7 +492,8 @@
       }
     },
     "visual": {
-      "layout": "to220-gds"
+      "layout": "to220-gds",
+      "svg": "to220-gds.svg"
     },
     "thermal": {
       "rth_ja": 62,
@@ -539,7 +548,8 @@
       }
     },
     "visual": {
-      "layout": "to92-ebc"
+      "layout": "to92-ebc",
+      "svg": "to92-ebc.svg"
     },
     "thermal": {
       "rth_ja": 200,
@@ -594,7 +604,8 @@
       }
     },
     "visual": {
-      "layout": "to92-cbe"
+      "layout": "to92-cbe",
+      "svg": "to92-cbe.svg"
     },
     "thermal": {
       "rth_ja": 250,
@@ -649,7 +660,8 @@
       }
     },
     "visual": {
-      "layout": "to220-gds"
+      "layout": "to220-gds",
+      "svg": "to220-gds.svg"
     },
     "thermal": {
       "rth_ja": 62,
@@ -704,7 +716,8 @@
       }
     },
     "visual": {
-      "layout": "to92-cbe"
+      "layout": "to92-cbe",
+      "svg": "to92-cbe.svg"
     },
     "thermal": {
       "rth_ja": 250,
@@ -759,7 +772,8 @@
       }
     },
     "visual": {
-      "layout": "to220-gds"
+      "layout": "to220-gds",
+      "svg": "to220-gds.svg"
     },
     "thermal": {
       "rth_ja": 62,
@@ -814,7 +828,8 @@
       }
     },
     "visual": {
-      "layout": "to92-cbe"
+      "layout": "to92-cbe",
+      "svg": "to92-cbe.svg"
     },
     "thermal": {
       "rth_ja": 250,
@@ -869,7 +884,8 @@
       }
     },
     "visual": {
-      "layout": "to92-cbe"
+      "layout": "to92-cbe",
+      "svg": "to92-cbe.svg"
     },
     "thermal": {
       "rth_ja": 250,
@@ -924,7 +940,8 @@
       }
     },
     "visual": {
-      "layout": "to92-ebc"
+      "layout": "to92-ebc",
+      "svg": "to92-ebc.svg"
     },
     "thermal": {
       "rth_ja": 200,
@@ -979,7 +996,8 @@
       }
     },
     "visual": {
-      "layout": "to92-ebc"
+      "layout": "to92-ebc",
+      "svg": "to92-ebc.svg"
     },
     "thermal": {
       "rth_ja": 200,
@@ -1034,7 +1052,8 @@
       }
     },
     "visual": {
-      "layout": "to92-ebc"
+      "layout": "to92-ebc",
+      "svg": "to92-ebc.svg"
     },
     "thermal": {
       "rth_ja": 200,
@@ -1089,7 +1108,8 @@
       }
     },
     "visual": {
-      "layout": "to92-sgd"
+      "layout": "to92-sgd",
+      "svg": "to92-sgd.svg"
     },
     "thermal": {
       "rth_ja": 312.5,
@@ -1144,7 +1164,8 @@
       }
     },
     "visual": {
-      "layout": "to220-bce"
+      "layout": "to220-bce",
+      "svg": "to220-bce.svg"
     },
     "thermal": {
       "rth_ja": 62.5,
@@ -1199,7 +1220,8 @@
       }
     },
     "visual": {
-      "layout": "to220-bce"
+      "layout": "to220-bce",
+      "svg": "to220-bce.svg"
     },
     "thermal": {
       "rth_ja": 62.5,
@@ -1254,7 +1276,8 @@
       }
     },
     "visual": {
-      "layout": "to220-bce"
+      "layout": "to220-bce",
+      "svg": "to220-bce.svg"
     },
     "thermal": {
       "rth_ja": 62.5,
@@ -1309,7 +1332,8 @@
       }
     },
     "visual": {
-      "layout": "to92-cbe"
+      "layout": "to92-cbe",
+      "svg": "to92-cbe.svg"
     },
     "thermal": {
       "rth_ja": 100,
@@ -1364,7 +1388,8 @@
       }
     },
     "visual": {
-      "layout": "to92-ebc"
+      "layout": "to92-ebc",
+      "svg": "to92-ebc.svg"
     },
     "thermal": {
       "rth_ja": 200,
@@ -1419,7 +1444,8 @@
       }
     },
     "visual": {
-      "layout": "to220-gds"
+      "layout": "to220-gds",
+      "svg": "to220-gds.svg"
     },
     "thermal": {
       "rth_ja": 62,
@@ -1474,7 +1500,8 @@
       }
     },
     "visual": {
-      "layout": "to220-gds"
+      "layout": "to220-gds",
+      "svg": "to220-gds.svg"
     },
     "thermal": {
       "rth_ja": 62,
@@ -1529,7 +1556,8 @@
       }
     },
     "visual": {
-      "layout": "to220-gds"
+      "layout": "to220-gds",
+      "svg": "to220-gds.svg"
     },
     "thermal": {
       "rth_ja": 62,

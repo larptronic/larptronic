@@ -34,7 +34,8 @@
       }
     },
     "visual": {
-      "layout": "ldr"
+      "layout": "ldr",
+      "svg": "ldr.svg"
     },
     "mpn": [
       "GL5528"
@@ -74,7 +75,8 @@
       }
     },
     "visual": {
-      "layout": "ntc"
+      "layout": "ntc",
+      "svg": "ntc.svg"
     }
   },
   {
@@ -125,7 +127,8 @@
       }
     },
     "visual": {
-      "layout": "lm75"
+      "layout": "lm75",
+      "svg": "lm75.svg"
     },
     "mpn": [
       "LM75A"
@@ -142,7 +145,8 @@
       "adc"
     ],
     "visual": {
-      "layout": "mcp3008"
+      "layout": "mcp3008",
+      "svg": "mcp3008.svg"
     },
     "pins": [
       {
@@ -268,7 +272,8 @@
       "distance"
     ],
     "visual": {
-      "layout": "hcsr04"
+      "layout": "hcsr04",
+      "svg": "hcsr04.svg"
     },
     "pins": [
       {
@@ -323,7 +328,8 @@
       "motion"
     ],
     "visual": {
-      "layout": "pir"
+      "layout": "pir",
+      "svg": "pir.svg"
     },
     "pins": [
       {
@@ -410,7 +416,8 @@
       }
     },
     "visual": {
-      "layout": "bmp280"
+      "layout": "bmp280",
+      "svg": "bmp280.svg"
     },
     "mpn": [
       "BMP280"
@@ -470,7 +477,8 @@
       }
     },
     "visual": {
-      "layout": "mpu6050"
+      "layout": "mpu6050",
+      "svg": "mpu6050.svg"
     },
     "mpn": [
       "MPU-6050"
@@ -488,7 +496,8 @@
       "humidity"
     ],
     "visual": {
-      "layout": "dht"
+      "layout": "dht",
+      "svg": "dht22.svg"
     },
     "pins": [
       {
@@ -542,7 +551,8 @@
       "humidity"
     ],
     "visual": {
-      "layout": "dht"
+      "layout": "dht",
+      "svg": "dht11.svg"
     },
     "pins": [
       {
@@ -594,7 +604,8 @@
       "temperature"
     ],
     "visual": {
-      "layout": "to92-temp"
+      "layout": "to92-temp",
+      "svg": "to92-temp.svg"
     },
     "pins": [
       {
@@ -644,7 +655,8 @@
       "temperature"
     ],
     "visual": {
-      "layout": "to92-temp"
+      "layout": "to92-temp",
+      "svg": "to92-temp.svg"
     },
     "pins": [
       {
@@ -717,7 +729,8 @@
       }
     },
     "visual": {
-      "layout": "ntc"
+      "layout": "ntc",
+      "svg": "ntc.svg"
     }
   },
   {
@@ -755,7 +768,8 @@
       }
     },
     "visual": {
-      "layout": "ldr"
+      "layout": "ldr",
+      "svg": "ldr.svg"
     }
   },
   {
@@ -807,7 +821,8 @@
       }
     },
     "visual": {
-      "layout": "ds3231"
+      "layout": "ds3231",
+      "svg": "ds3231.svg"
     },
     "mpn": [
       "DS3231"
@@ -824,7 +839,8 @@
       "moisture"
     ],
     "visual": {
-      "layout": "soil"
+      "layout": "soil",
+      "svg": "soil.svg"
     },
     "pins": [
       {
@@ -876,7 +892,8 @@
       "line"
     ],
     "visual": {
-      "layout": "tcrt5000"
+      "layout": "tcrt5000",
+      "svg": "tcrt5000.svg"
     },
     "pins": [
       {
@@ -931,7 +948,8 @@
       "distance"
     ],
     "visual": {
-      "layout": "irobstacle"
+      "layout": "irobstacle",
+      "svg": "irobstacle.svg"
     },
     "pins": [
       {
@@ -981,7 +999,8 @@
       "water"
     ],
     "visual": {
-      "layout": "water"
+      "layout": "water",
+      "svg": "water.svg"
     },
     "pins": [
       {
@@ -1050,7 +1069,8 @@
       }
     },
     "visual": {
-      "layout": "ldr"
+      "layout": "ldr",
+      "svg": "ldr.svg"
     },
     "mpn": [
       "GL5539"
@@ -1090,7 +1110,8 @@
       }
     },
     "visual": {
-      "layout": "ntc"
+      "layout": "ntc",
+      "svg": "ntc.svg"
     }
   },
   {
@@ -1127,7 +1148,8 @@
       }
     },
     "visual": {
-      "layout": "ntc"
+      "layout": "ntc",
+      "svg": "ntc.svg"
     }
   },
   {

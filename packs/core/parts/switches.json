@@ -30,7 +30,8 @@
       }
     },
     "visual": {
-      "layout": "switch"
+      "layout": "switch",
+      "svg": "switch.svg"
     }
   },
   {
@@ -71,7 +72,8 @@
       }
     },
     "visual": {
-      "layout": "spdt"
+      "layout": "spdt",
+      "svg": "spdt.svg"
     }
   },
   {
@@ -114,7 +116,8 @@
       }
     },
     "visual": {
-      "layout": "spdt"
+      "layout": "spdt",
+      "svg": "microswitch.svg"
     }
   }
 ]

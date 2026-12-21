@@ -733,7 +733,15 @@ fn validate_part(pack: &str, d: &PartDef, errs: &mut Vec<String>) {
     };
     if let Some(pins) = b.pins {
         let mut want: Vec<_> = pins.to_vec();
-        let mut have: Vec<_> = d.pins.iter().map(|p| p.id.as_str()).collect();
+        // A pin the model does not name may stand only where a bus joins it (a button's second pair of legs).
+        let bused: std::collections::BTreeSet<_> =
+            d.buses.iter().flatten().map(String::as_str).collect();
+        let mut have: Vec<_> = d
+            .pins
+            .iter()
+            .map(|p| p.id.as_str())
+            .filter(|p| pins.contains(p) || !bused.contains(p))
+            .collect();
         want.sort();
         have.sort();
         if want != have {
@@ -925,6 +933,14 @@ mod tests {
         let bus = res("t/r", r#""buses":[["1","3"]],"#);
         let errs = Pack::from_sources(META, &[("a.json", &bus)]).unwrap_err();
         assert!(errs[0].contains("bus pin `3`"), "{errs:?}");
+        let leg = r#"{"id":"1b","electrical":{"kind":"passive"}}],"#;
+        let extra = res("t/r", "").replacen("}],", &format!("}},{leg}"), 1);
+        assert!(
+            Pack::from_sources(META, &[("a.json", &extra)]).unwrap_err()[0].contains("needs pins")
+        );
+        let joined =
+            res("t/r", r#""buses":[["1","1b"]],"#).replacen("}],", &format!("}},{leg}"), 1);
+        assert!(Pack::from_sources(META, &[("a.json", &joined)]).is_ok());
         let typo = res("t/r", r#""colour":"red","#);
         let errs = Pack::from_sources(META, &[("a.json", &typo)]).unwrap_err();
         assert!(errs[0].contains("unknown field `colour`"), "{errs:?}");

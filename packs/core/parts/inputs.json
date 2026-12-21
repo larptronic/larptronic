@@ -23,15 +23,29 @@
         "electrical": {
           "kind": "passive"
         }
+      },
+      {
+        "id": "1b",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "2b",
+        "electrical": {
+          "kind": "passive"
+        }
       }
     ],
+    "buses": [["1", "1b"], ["2", "2b"]],
     "model": {
       "kind": "builtin",
       "id": "button",
       "params": {}
     },
     "visual": {
-      "layout": "button"
+      "layout": "button",
+      "svg": "button.svg"
     }
   },
   {
@@ -76,7 +90,8 @@
       }
     },
     "visual": {
-      "layout": "pot"
+      "layout": "pot",
+      "svg": "pot-rotary.svg"
     }
   },
   {
@@ -118,7 +133,8 @@
       }
     },
     "visual": {
-      "layout": "pot"
+      "layout": "pot",
+      "svg": "pot.svg"
     }
   },
   {
@@ -160,7 +176,8 @@
       }
     },
     "visual": {
-      "layout": "pot"
+      "layout": "pot",
+      "svg": "pot.svg"
     }
   },
   {
@@ -184,15 +201,29 @@
         "electrical": {
           "kind": "passive"
         }
+      },
+      {
+        "id": "1b",
+        "electrical": {
+          "kind": "passive"
+        }
+      },
+      {
+        "id": "2b",
+        "electrical": {
+          "kind": "passive"
+        }
       }
     ],
+    "buses": [["1", "1b"], ["2", "2b"]],
     "model": {
       "kind": "builtin",
       "id": "button",
       "params": {}
     },
     "visual": {
-      "layout": "button"
+      "layout": "button",
+      "svg": "button-12mm.svg"
     }
   },
   {
@@ -276,7 +307,8 @@
       "joystick"
     ],
     "visual": {
-      "layout": "joystick"
+      "layout": "joystick",
+      "svg": "joystick.svg"
     },
     "pins": [
       {
@@ -334,7 +366,8 @@
       "encoder"
     ],
     "visual": {
-      "layout": "encoder"
+      "layout": "encoder",
+      "svg": "encoder.svg"
     },
     "pins": [
       {
@@ -424,7 +457,8 @@
       }
     },
     "visual": {
-      "layout": "pot"
+      "layout": "pot",
+      "svg": "pot.svg"
     }
   },
   {
@@ -466,7 +500,8 @@
       }
     },
     "visual": {
-      "layout": "pot"
+      "layout": "pot",
+      "svg": "pot.svg"
     }
   },
   {
@@ -508,7 +543,8 @@
       }
     },
     "visual": {
-      "layout": "pot"
+      "layout": "pot",
+      "svg": "pot-rotary.svg"
     }
   },
   {
@@ -550,7 +586,8 @@
       }
     },
     "visual": {
-      "layout": "pot"
+      "layout": "pot",
+      "svg": "pot-rotary.svg"
     }
   }
 ]

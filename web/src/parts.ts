@@ -35,14 +35,14 @@ function unoPins() {
   return pins;
 }
 
-// 30-pin ESP32 DevKit header order (EN and the second GND are not modelled).
-const ESP32_TOP = ['', 'VP', 'VN', 'D34', 'D35', 'D32', 'D33', 'D25', 'D26', 'D27', 'D14', 'D12', 'D13', 'GND', 'VIN'];
-const ESP32_BOTTOM = ['D23', 'D22', 'TX0', 'RX0', 'D21', 'D19', 'D18', 'D5', 'TX2', 'RX2', 'D4', 'D2', 'D15', '', '3V3'];
+// 30-pin ESP32 DevKit, top view with the antenna to the left (EN and the second GND are not modelled).
+const ESP32_TOP = ['D23', 'D22', 'TX0', 'RX0', 'D21', 'D19', 'D18', 'D5', 'TX2', 'RX2', 'D4', 'D2', 'D15', '', '3V3'];
+const ESP32_BOTTOM = ['', 'VP', 'VN', 'D34', 'D35', 'D32', 'D33', 'D25', 'D26', 'D27', 'D14', 'D12', 'D13', 'GND', 'VIN'];
 
 function esp32Pins() {
   const pins: Record<string, [number, number]> = {};
-  ESP32_TOP.forEach((p, i) => p && (pins[p] = [34 + i * 18, 12]));
-  ESP32_BOTTOM.forEach((p, i) => p && (pins[p] = [34 + i * 18, 128]));
+  ESP32_TOP.forEach((p, i) => p && (pins[p] = [40 + i * 16, 12]));
+  ESP32_BOTTOM.forEach((p, i) => p && (pins[p] = [40 + i * 16, 156]));
   return pins;
 }
 
@@ -97,6 +97,27 @@ function headerBoard(w: number, h: number, color: string, title: string, led: [n
   };
 }
 
+/** Plain box with its pins: the fallback of parts whose artwork is an SVG in the pack. */
+function pinBox(w: number, h: number, pins: Record<string, [number, number]>, leds?: PartLayout['leds']): PartLayout {
+  return {
+    w,
+    h,
+    pins,
+    leds,
+    draw(ctx, part) {
+      ctx.fillStyle = '#333';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#e8f1f5';
+      ctx.font = '7px sans-serif';
+      ctx.fillText(part.id, 4, h / 2);
+      pinDots(ctx, pins);
+    },
+  };
+}
+
+/** DIP-16 seen from above, notch left: `top` pins 16…9 left to right, `bottom` pins 1…8. */
+const dip16 = (top: string[], bottom: string[]) => pinBox(140, 60, Object.fromEntries([...top.map((n, i) => [n, [14 + i * 16, 6]]), ...bottom.map((n, i) => [n, [14 + i * 16, 54]])]));
+
 const range = (prefix: string, from: number, to: number) => Array.from({ length: Math.abs(to - from) + 1 }, (_, i) => `${prefix}${from + (to > from ? i : -i)}`);
 
 export const LAYOUTS: Record<string, PartLayout> = {
@@ -124,9 +145,9 @@ export const LAYOUTS: Record<string, PartLayout> = {
       pinDots(ctx, unoPins());
     },
   },
-  // Nano header order (RESET, AREF, VIN and the second GND are not modelled).
+  // Nano, USB to the left (RESET, AREF, VIN and the second GND are not modelled).
   nano: headerBoard(280, 120, '#1f5f8b', 'Nano-compatible', [250, 50], [
-    { names: ['D1', 'D0', '', 'GND', ...range('D', 2, 12)], at: [28, 12], step: [16, 0], label: [0, 18] },
+    { names: [...range('D', 12, 2), 'GND', '', 'D0', 'D1'], at: [28, 12], step: [16, 0], label: [0, 18] },
     { names: ['D13', '3V3', '', ...range('A', 0, 7), '5V'], at: [28, 108], step: [16, 0], label: [0, -12] },
   ]),
   // Mega 2560: UNO-style headers plus D14–D21 and A8–A15, and the D22–D53 double header at the end.
@@ -136,33 +157,7 @@ export const LAYOUTS: Record<string, PartLayout> = {
     { names: range('D', 22, 52).filter((_, i) => i % 2 === 0), at: [490, 30], step: [0, 16], label: [-16, 3] },
     { names: range('D', 23, 53).filter((_, i) => i % 2 === 0), at: [506, 30], step: [0, 16], label: [16, 3] },
   ]),
-  esp32: {
-    w: 320,
-    h: 140,
-    pins: esp32Pins(),
-    leds: [{ key: (p) => `${p.id}.L`, at: [290, 70], r: 6, color: '#3b8cff' }],
-    draw(ctx, part) {
-      ctx.fillStyle = '#20262e';
-      ctx.fillRect(0, 0, 320, 140);
-      ctx.fillStyle = '#2b333d';
-      ctx.fillRect(20, 0, 280, 24);
-      ctx.fillRect(20, 116, 280, 24);
-      ctx.fillStyle = '#9aa4ae';
-      ctx.fillRect(60, 40, 150, 60); // module shield
-      ctx.fillStyle = '#e8f1f5';
-      ctx.font = '7px sans-serif';
-      ctx.textAlign = 'center';
-      for (const [name, [x, y]] of Object.entries(esp32Pins())) ctx.fillText(name, x, y < 70 ? y + 18 : y - 12);
-      ctx.fillStyle = '#20262e';
-      ctx.font = 'bold 13px sans-serif';
-      ctx.fillText('ESP32', 135, 68);
-      ctx.font = '9px sans-serif';
-      ctx.fillText(part.id, 135, 84);
-      ctx.fillStyle = '#e8f1f5';
-      ctx.fillText('D2', 290, 88);
-      pinDots(ctx, esp32Pins());
-    },
-  },
+  esp32: pinBox(300, 168, esp32Pins(), [{ key: (p) => `${p.id}.L`, at: [250, 50], r: 6, color: '#3b8cff' }]),
   resistor: {
     w: 80,
     h: 24,
@@ -212,23 +207,8 @@ export const LAYOUTS: Record<string, PartLayout> = {
       pinDots(ctx, this.pins);
     },
   },
-  button: {
-    w: 44,
-    h: 44,
-    pins: { '1': [6, 22], '2': [38, 22] },
-    draw(ctx, part) {
-      ctx.fillStyle = '#444';
-      ctx.fillRect(6, 6, 32, 32);
-      ctx.fillStyle = '#222';
-      ctx.beginPath();
-      ctx.arc(22, 22, 10, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = canvasInk;
-      ctx.font = '7px sans-serif';
-      ctx.fillText(part.id, 6, 5);
-      pinDots(ctx, this.pins);
-    },
-  },
+  // Legs facing each other across the body (1/1b, 2/2b) are joined inside the part.
+  button: pinBox(44, 60, { '1': [6, 22], '2': [38, 22], '1b': [6, 54], '2b': [38, 54] }),
   pot: {
     w: 52,
     h: 56,
@@ -424,7 +404,7 @@ function module(w: number, h: number, color: string, names: string[], title: (p:
 
 const OLED_ON = '#8fd8ff';
 /** Segment centres of the `seg7` layout. */
-const SEG7: Record<string, [number, number]> = { A: [35, 22], B: [50, 36], C: [50, 64], D: [35, 78], E: [20, 64], F: [20, 36], G: [35, 50], DP: [60, 80] };
+const SEG7: Record<string, [number, number]> = { A: [40, 24], B: [56, 39], C: [56, 69], D: [40, 84], E: [24, 69], F: [24, 39], G: [40, 54], DP: [66, 86] };
 const LCD = { lit: '#9ccc3c', dark: '#3d4f1c', ink: '#1d2a0c', inkDark: '#93a86a' };
 
 Object.assign(LAYOUTS, {
@@ -577,75 +557,42 @@ Object.assign(LAYOUTS, {
     },
   },
   // MCP3008 on a breakout: one 16-pin header.
-  mcp3008: module(270, 40, '#222', ['CH0', 'CH1', 'CH2', 'CH3', 'CH4', 'CH5', 'CH6', 'CH7', 'VCC', 'VREF', 'AGND', 'CLK', 'DOUT', 'DIN', 'CS', 'GND'], (p) => `${p.id} · MCP3008`),
+  mcp3008: dip16(['VCC', 'VREF', 'AGND', 'CLK', 'DOUT', 'DIN', 'CS', 'GND'], ['CH0', 'CH1', 'CH2', 'CH3', 'CH4', 'CH5', 'CH6', 'CH7']),
   // L298N dual H-bridge module.
-  l298n: module(220, 48, '#a3262a', ['IN1', 'IN2', 'IN3', 'IN4', 'ENA', 'ENB', 'OUT1', 'OUT2', 'OUT3', 'OUT4', 'VS', 'GND'], (p) => `${p.id} · L298N`),
+  l298n: pinBox(220, 152, {
+    ...Object.fromEntries(['ENA', 'IN1', 'IN2', 'IN3', 'IN4', 'ENB'].map((n, i) => [n, [124 + i * 16, 140]])),
+    OUT1: [14, 56],
+    OUT2: [14, 88],
+    OUT3: [206, 56],
+    OUT4: [206, 88],
+    VS: [36, 136],
+    GND: [68, 136],
+  }),
   hcsr04: module(90, 48, '#1d5fa8', ['VCC', 'TRIG', 'ECHO', 'GND'], (p) => `${p.id} · ${p.params?.distance_cm ?? partDef(p.kind)?.model.params.distance_cm} cm`),
   pir: module(70, 48, '#2f7a3a', ['VCC', 'OUT', 'GND'], (p) => `${p.id} · PIR${(p.params?.motion ?? 0) >= 0.5 ? ' ●' : ''}`),
-  hc595: module(360, 40, '#222', ['Q1', 'Q2', 'Q3', 'Q4', 'Q5', 'Q6', 'Q7', 'GND', 'Q7S', 'SRCLR', 'SRCLK', 'RCLK', 'OE', 'SER', 'Q0', 'VCC'], (p) => `${p.id} · 74HC595`),
-  relay: module(110, 48, '#1a4f8a', ['VCC', 'GND', 'IN', 'COM', 'NO', 'NC'], (p) => `${p.id} · relay 5 V`),
+  hc595: dip16(['VCC', 'Q0', 'SER', 'OE', 'RCLK', 'SRCLK', 'SRCLR', 'Q7S'], ['Q1', 'Q2', 'Q3', 'Q4', 'Q5', 'Q6', 'Q7', 'GND']),
+  relay: pinBox(120, 56, { VCC: [15, 6], GND: [31, 6], IN: [47, 6], NO: [108, 12], COM: [108, 28], NC: [108, 44] }),
   // 7-segment digit: one glow per segment pin (`<id>.A`…`<id>.DP`).
-  seg7: {
-    w: 70,
-    h: 100,
-    pins: Object.fromEntries([
-      ...['G', 'F', 'COM', 'A', 'B'].map((n, i) => [n, [11 + i * 12, 6]]),
-      ...['E', 'D', 'C', 'DP'].map((n, i) => [n, [11 + i * 12, 94]]),
-    ]) as Record<string, [number, number]>,
-    leds: Object.entries(SEG7).map(([seg, [x, y]]) => ({ key: (p: Part) => `${p.id}.${seg}`, at: [x, y] as [number, number], r: seg === 'DP' ? 3 : 6 })),
-    draw(ctx, part) {
-      ctx.fillStyle = '#1b1b1b';
-      ctx.fillRect(0, 0, 70, 100);
-      ctx.fillStyle = '#3a2a2a';
-      for (const [seg, [x, y]] of Object.entries(SEG7)) {
-        if (seg === 'DP') ctx.fillRect(x - 3, y - 3, 6, 6);
-        else if (y === 22 || y === 50 || y === 78) ctx.fillRect(x - 12, y - 3, 24, 6);
-        else ctx.fillRect(x - 3, y - 11, 6, 22);
-      }
-      ctx.fillStyle = '#ccc';
-      ctx.font = '6px sans-serif';
-      ctx.textAlign = 'center';
-      for (const [n, [x, y]] of Object.entries(this.pins)) ctx.fillText(n, x, y < 50 ? y + 11 : y - 7);
-      ctx.textAlign = 'left';
-      ctx.fillText(part.id, 2, 52);
-      pinDots(ctx, this.pins);
-    },
-  },
+  // COM is in both rows of pins (joined inside the part).
+  seg7: pinBox(
+    80,
+    108,
+    Object.fromEntries([...['G', 'F', 'COM', 'A', 'B'].map((n, i) => [n, [8 + i * 16, 6]]), ...['E', 'D', 'COM2', 'C', 'DP'].map((n, i) => [n, [8 + i * 16, 102]])]),
+    Object.entries(SEG7).map(([seg, [x, y]]) => ({ key: (p: Part) => `${p.id}.${seg}`, at: [x, y] as [number, number], r: seg === 'DP' ? 3 : 6 })),
+  ),
   // RGB LED: one glow per die (`<id>.R`, `.G`, `.B`).
-  rgb: {
-    w: 44,
-    h: 56,
-    pins: { R: [7, 52], COM: [17, 52], G: [27, 52], B: [37, 52] },
-    leds: (
+  rgb: pinBox(
+    64,
+    56,
+    { R: [8, 52], COM: [24, 52], G: [40, 52], B: [56, 52] },
+    (
       [
-        ['R', 14, '#ff3b30'],
-        ['G', 22, '#34c759'],
-        ['B', 30, '#0a84ff'],
+        ['R', 25, '#ff3b30'],
+        ['G', 32, '#34c759'],
+        ['B', 39, '#0a84ff'],
       ] as const
-    ).map(([c, x, color]) => ({ key: (p: Part) => `${p.id}.${c}`, at: [x, 18] as [number, number], r: 9, color })),
-    draw(ctx, part) {
-      ctx.strokeStyle = '#aaa';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      for (const [x] of Object.values(this.pins)) {
-        ctx.moveTo(x, 30);
-        ctx.lineTo(x, 52);
-      }
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(22, 18, 13, 0, Math.PI * 2);
-      ctx.fillStyle = '#3a3a3a';
-      ctx.fill();
-      ctx.fillStyle = canvasInk;
-      ctx.font = '6px sans-serif';
-      ctx.textAlign = 'center';
-      for (const [n, [x]] of Object.entries(this.pins)) ctx.fillText(n === 'COM' ? 'C' : n, x, 43);
-      ctx.textAlign = 'left';
-      ctx.font = '7px sans-serif';
-      ctx.fillText(part.id, 0, 7);
-      pinDots(ctx, this.pins);
-    },
-  },
+    ).map(([c, x, color]) => ({ key: (p: Part) => `${p.id}.${c}`, at: [x, 20] as [number, number], r: 8, color })),
+  ),
 } satisfies Record<string, PartLayout>);
 
 const KEYPAD = '123A456B789C*0#D';

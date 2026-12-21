@@ -318,8 +318,15 @@
         "electrical": {
           "kind": "passive"
         }
+      },
+      {
+        "id": "COM2",
+        "electrical": {
+          "kind": "passive"
+        }
       }
     ],
+    "buses": [["COM", "COM2"]],
     "model": {
       "kind": "builtin",
       "id": "seg7",
@@ -334,6 +341,7 @@
     },
     "visual": {
       "layout": "seg7",
+      "svg": "seg7.svg",
       "color": "#ff3b30"
     },
     "mpn": [
@@ -404,8 +412,15 @@
         "electrical": {
           "kind": "passive"
         }
+      },
+      {
+        "id": "COM2",
+        "electrical": {
+          "kind": "passive"
+        }
       }
     ],
+    "buses": [["COM", "COM2"]],
     "model": {
       "kind": "builtin",
       "id": "seg7",
@@ -420,6 +435,7 @@
     },
     "visual": {
       "layout": "seg7",
+      "svg": "seg7.svg",
       "color": "#ff3b30"
     },
     "mpn": [
@@ -476,7 +492,8 @@
       }
     },
     "visual": {
-      "layout": "rgb"
+      "layout": "rgb",
+      "svg": "rgb.svg"
     }
   },
   {
@@ -529,7 +546,8 @@
       }
     },
     "visual": {
-      "layout": "rgb"
+      "layout": "rgb",
+      "svg": "rgb.svg"
     }
   },
   {
@@ -1058,8 +1076,15 @@
         "electrical": {
           "kind": "passive"
         }
+      },
+      {
+        "id": "COM2",
+        "electrical": {
+          "kind": "passive"
+        }
       }
     ],
+    "buses": [["COM", "COM2"]],
     "model": {
       "kind": "builtin",
       "id": "seg7",
@@ -1074,6 +1099,7 @@
     },
     "visual": {
       "layout": "seg7",
+      "svg": "seg7.svg",
       "color": "#34c759"
     },
     "mpn": [
@@ -1144,8 +1170,15 @@
         "electrical": {
           "kind": "passive"
         }
+      },
+      {
+        "id": "COM2",
+        "electrical": {
+          "kind": "passive"
+        }
       }
     ],
+    "buses": [["COM", "COM2"]],
     "model": {
       "kind": "builtin",
       "id": "seg7",
@@ -1160,6 +1193,7 @@
     },
     "visual": {
       "layout": "seg7",
+      "svg": "seg7.svg",
       "color": "#34c759"
     },
     "mpn": [

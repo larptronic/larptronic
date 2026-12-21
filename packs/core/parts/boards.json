@@ -408,7 +408,8 @@
       }
     },
     "visual": {
-      "layout": "nano"
+      "layout": "nano",
+      "svg": "nano.svg"
     },
     "board": {
       "mcu": "ATmega328P",
@@ -946,7 +947,8 @@
       }
     },
     "visual": {
-      "layout": "mega"
+      "layout": "mega",
+      "svg": "mega.svg"
     },
     "board": {
       "mcu": "ATmega2560",
@@ -1276,7 +1278,8 @@
       }
     },
     "visual": {
-      "layout": "esp32"
+      "layout": "esp32",
+      "svg": "esp32.svg"
     },
     "board": {
       "mcu": "ESP32",

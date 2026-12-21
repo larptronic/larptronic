@@ -223,7 +223,8 @@
       }
     },
     "visual": {
-      "layout": "l298n"
+      "layout": "l298n",
+      "svg": "l298n.svg"
     },
     "mpn": [
       "L298N"
@@ -291,7 +292,8 @@
       }
     },
     "visual": {
-      "layout": "relay"
+      "layout": "relay",
+      "svg": "relay.svg"
     },
     "mpn": [
       "SRD-05VDC-SL-C"
