@@ -28,6 +28,15 @@ pub enum Element {
         v: f64,
         r: f64,
     },
+    /// Bench supply, CV/CC: `v` behind `r` (pos relative to neg), its output current out of
+    /// `pos` capped at `i_max` (A); past the cap it is a constant-current source.
+    Supply {
+        pos: Node,
+        neg: Node,
+        v: f64,
+        r: f64,
+        i_max: f64,
+    },
     /// Shockley diode, anode `a`, cathode `k`. Series resistance is modeled by the caller.
     Diode {
         a: Node,
@@ -80,6 +89,16 @@ pub enum Element {
 
 /// Voltage under which a [`Element::Load`] stops drawing its full current (V).
 pub const LOAD_KNEE: f64 = 0.1;
+
+/// Output current of a CV/CC supply at terminal voltage `vt` and its conductance dI/dVt there.
+fn supply(vt: f64, v: f64, r: f64, i_max: f64) -> (f64, f64) {
+    let cv = (v - vt) / r;
+    if cv > i_max {
+        (i_max, 0.0)
+    } else {
+        (cv, -1.0 / r)
+    }
+}
 
 /// Current of a load at `v` across it and its conductance there.
 fn load(v: f64, i: f64) -> (f64, f64) {
@@ -153,6 +172,7 @@ impl Circuit {
                         [d[0] + (vgs - d[0]).clamp(-1.0, 1.0), p * (v[dn] - v[s])]
                     }
                     Element::Motor { a, b, .. } | Element::Load { a, b, .. } => [v[a] - v[b], 0.0],
+                    Element::Supply { pos, neg, .. } => [v[pos] - v[neg], 0.0],
                     _ => continue,
                 };
                 junction_moved |=
@@ -191,7 +211,9 @@ impl Circuit {
                 Element::Resistor { a, b, .. }
                 | Element::Motor { a, b, .. }
                 | Element::Load { a, b, .. } => &[*a, *b],
-                Element::Source { pos, neg, .. } => &[*pos, *neg],
+                Element::Source { pos, neg, .. } | Element::Supply { pos, neg, .. } => {
+                    &[*pos, *neg]
+                }
                 Element::Diode { a, k, .. } => &[*a, *k],
                 Element::Bjt { c, b, e, .. } => &[*c, *b, *e],
                 // The gate stamps nothing: a net driven only by it is its own island.
@@ -205,7 +227,7 @@ impl Circuit {
         }
         let mut anchor: Vec<Node> = (0..n).collect();
         for e in self.elements.iter().rev() {
-            if let Element::Source { neg, .. } = *e {
+            if let Element::Source { neg, .. } | Element::Supply { neg, .. } = *e {
                 let r = find(&mut parent, neg);
                 anchor[r] = if r == 0 { 0 } else { neg };
             }
@@ -273,6 +295,18 @@ impl Circuit {
                 Element::Source { pos, neg, v, r } => {
                     stamp_g(pos, neg, 1.0 / r, &mut g);
                     stamp_i(neg, pos, v / r, &mut rhs);
+                }
+                Element::Supply {
+                    pos,
+                    neg,
+                    v,
+                    r,
+                    i_max,
+                } => {
+                    // Current neg → pos inside the supply, linearized at vt = d.
+                    let (i, gi) = supply(d, v, r, i_max);
+                    stamp_g(pos, neg, GMIN - gi, &mut g);
+                    stamp_i(neg, pos, i - gi * d, &mut rhs);
                 }
                 Element::Diode { a, k, is, n } => {
                     let (id, gd) = diode(d, is, n);
@@ -350,6 +384,13 @@ impl Solution {
         match *e {
             Element::Resistor { a, b, r } => (self.v[a] - self.v[b]) / r,
             Element::Source { pos, neg, v, r } => (v - (self.v[pos] - self.v[neg])) / r,
+            Element::Supply {
+                pos,
+                neg,
+                v,
+                r,
+                i_max,
+            } => supply(self.v[pos] - self.v[neg], v, r, i_max).0,
             Element::Diode { a, k, is, n } => diode(self.v[a] - self.v[k], is, n).0,
             Element::Bjt { .. } => self.bjt(e).0,
             Element::Mosfet { .. } => self.mosfet(e),
@@ -383,6 +424,10 @@ impl Solution {
         let i = self.current(e);
         match *e {
             Element::Resistor { r, .. } | Element::Source { r, .. } => i * i * r,
+            // Dissipated in the supply's pass stage: what it delivers minus what reaches the load.
+            Element::Supply {
+                pos, neg, v: vs, ..
+            } => i * (vs - (v[pos] - v[neg])),
             Element::Diode { a, k, .. } => i * (v[a] - v[k]),
             Element::Bjt { c, b, e: em, .. } => {
                 let (ic, ib) = self.bjt(e);
@@ -552,6 +597,57 @@ mod tests {
     }
 
     #[test]
+    fn a_supply_holds_its_voltage_then_limits_its_current() {
+        // 12 V, 1 A limit: 100 Ω draws 120 mA at 12 V; 5 Ω would draw 2.4 A, so 1 A at 5 V.
+        for (load, v_out, i_out) in [(100.0, 12.0, 0.12), (5.0, 5.0, 1.0)] {
+            let mut c = Circuit::default();
+            let p = c.add_node();
+            let sup = Element::Supply {
+                pos: p,
+                neg: 0,
+                v: 12.0,
+                r: 1e-3,
+                i_max: 1.0,
+            };
+            c.elements.push(sup.clone());
+            c.elements.push(Element::Resistor {
+                a: p,
+                b: 0,
+                r: load,
+            });
+            let s = c.solve();
+            assert!(s.converged, "{load}");
+            assert!((s.v[p] - v_out).abs() < 2e-3, "{load}: {:?}", s.v);
+            assert!((s.current(&sup) - i_out).abs() < 1e-4, "{load}");
+            assert_kcl(&c, &s);
+        }
+        // An LED (nonlinear) in CC settles at the limit.
+        let mut c = Circuit::default();
+        let p = c.add_node();
+        let sup = Element::Supply {
+            pos: p,
+            neg: 0,
+            v: 5.0,
+            r: 1e-3,
+            i_max: 0.02,
+        };
+        c.elements.push(sup.clone());
+        c.elements.push(Element::Diode {
+            a: p,
+            k: 0,
+            is: led_is(2.0, 0.02, 2.0),
+            n: 2.0,
+        });
+        let s = c.solve();
+        assert!(
+            s.converged && (s.current(&sup) - 0.02).abs() < 1e-6,
+            "{:?}",
+            s.v
+        );
+        assert!((s.v[p] - 2.0).abs() < 1e-3, "{:?}", s.v);
+    }
+
+    #[test]
     fn a_load_draws_its_current_and_nothing_unpowered() {
         // 5 V behind 10 Ω into a 50 mA load: 4.5 V across it.
         let mut c = Circuit::default();
@@ -717,7 +813,9 @@ mod tests {
             | Element::Load { a, b, .. } => {
                 vec![(a, i), (b, -i)]
             }
-            Element::Source { pos, neg, .. } => vec![(pos, -i), (neg, i)],
+            Element::Source { pos, neg, .. } | Element::Supply { pos, neg, .. } => {
+                vec![(pos, -i), (neg, i)]
+            }
             Element::Bjt { c, b, e: em, .. } => {
                 let (ic, ib) = s.bjt(e);
                 vec![(c, ic), (b, ib), (em, -ic - ib)]
