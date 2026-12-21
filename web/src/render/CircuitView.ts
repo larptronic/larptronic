@@ -62,6 +62,9 @@ export class CircuitView {
   private rubber = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffffff }));
   private center = new THREE.Vector2(330, 140);
   private zoom = 1.2;
+  /** Texture pixels per world unit: 3, or 6 once the view is zoomed past 3 screen pixels per unit. */
+  private rasterLevel = 3;
+  private rasterTimer = 0;
   private dirty = true;
   private drag: Drag | null = null;
   private selected = new Set<string>();
@@ -95,6 +98,7 @@ export class CircuitView {
   }
 
   dispose() {
+    clearTimeout(this.rasterTimer);
     cancelAnimationFrame(this.raf);
     this.ro.disconnect();
     this.renderer.dispose();
@@ -141,7 +145,15 @@ export class CircuitView {
     this.project = p;
     this.selected = new Set(selected);
     this.selWire = selWire;
-    for (const n of this.nodes.values()) this.scene.remove(n.group);
+    for (const n of this.nodes.values()) {
+      this.scene.remove(n.group);
+      n.group.traverse((o) => {
+        if (!(o instanceof THREE.Mesh || o instanceof THREE.Line)) return;
+        o.geometry.dispose();
+        (o.material as THREE.MeshBasicMaterial).map?.dispose(); // part textures are large; free them with the part
+        (o.material as THREE.Material).dispose();
+      });
+    }
     this.nodes.clear();
     for (const part of p.parts) {
       const node = this.buildPart(part);
@@ -199,7 +211,8 @@ export class CircuitView {
     group.matrixAutoUpdate = false;
     group.matrix.set(ma, -mb, 0, tx, -mc, md, 0, -ty, 0, 0, 1, 0, 0, 0, 0, 1);
     outer.add(group);
-    const scale = 3; // rasterize above screen resolution so zoomed-in text stays crisp
+    // Rasterize above screen resolution so zoomed-in text stays crisp; big parts are capped so a texture stays ≤ 4096 px.
+    const scale = Math.min(this.rasterLevel, 4096 / Math.max(layout.w, layout.h));
     const c = document.createElement('canvas');
     c.width = layout.w * scale;
     c.height = layout.h * scale;
@@ -208,7 +221,6 @@ export class CircuitView {
     layout.draw(ctx, part);
     const tex = new THREE.CanvasTexture(c);
     if (layout.svg) {
-      // shortcut: rasterized once at `scale`, so it softens past ~3× zoom; re-rasterize per zoom level when that matters.
       const img = new Image();
       img.onload = () => {
         ctx.drawImage(img, 0, 0, layout.w, layout.h);
@@ -586,6 +598,14 @@ export class CircuitView {
     ev.preventDefault();
     this.zoom = Math.min(6, Math.max(0.3, this.zoom * Math.exp(-ev.deltaY * 0.001)));
     this.invalidate();
+    // Once the zoom settles, redraw the parts at a texture resolution that matches it.
+    clearTimeout(this.rasterTimer);
+    this.rasterTimer = window.setTimeout(() => {
+      const level = this.zoom * window.devicePixelRatio > 3 ? 6 : 3;
+      if (level === this.rasterLevel || !this.project) return;
+      this.rasterLevel = level;
+      this.setProject(this.project, [...this.selected], this.selWire);
+    }, 250);
   };
 
   private invalidate() {

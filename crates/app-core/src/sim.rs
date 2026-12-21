@@ -221,6 +221,13 @@ enum Role {
 
 /// A meter reading with 4 significant digits and an SI prefix: `"3.300 V"`, `"-12.50 mA"`.
 fn meter_text(x: f64, unit: &str) -> String {
+    // Round to the 4 digits shown first, so 9.99996 reads "10.00", not "10.000".
+    let x = if x == 0.0 {
+        0.0
+    } else {
+        let step = libm::pow(10.0, libm::floor(libm::log10(libm::fabs(x))) - 3.0);
+        libm::round(x / step) * step
+    };
     let a = libm::fabs(x);
     let (scale, prefix) = if !(1e-9..1.0).contains(&a) {
         (1.0, "")
@@ -1621,22 +1628,32 @@ impl Simulator {
     }
 
     /// Multimeter screens: V–COM in volts (`mode` 0) or the A→COM shunt current in amps (1).
+    /// Bench supply screens: output voltage and the current out of `+`, one row each.
     fn meters(&mut self) -> Vec<(String, Display)> {
         self.ensure_solved();
         let mut out = vec![];
         for idx in 0..self.project.parts.len() {
             let id = self.project.parts[idx].id.clone();
-            if parts::model(&self.project.parts[idx].kind) != "multimeter" {
-                continue;
-            }
-            let com = self.net_v(&format!("{id}.COM"));
-            let text = if self.param(idx, "mode") >= 0.5 {
-                let r = self.param(idx, "r_shunt").max(1e-3);
-                meter_text((self.net_v(&format!("{id}.A")) - com) / r, "A")
-            } else {
-                meter_text(self.net_v(&format!("{id}.V")) - com, "V")
+            let rows = match parts::model(&self.project.parts[idx].kind) {
+                "multimeter" => {
+                    let com = self.net_v(&format!("{id}.COM"));
+                    vec![if self.param(idx, "mode") >= 0.5 {
+                        let r = self.param(idx, "r_shunt").max(1e-3);
+                        meter_text((self.net_v(&format!("{id}.A")) - com) / r, "A")
+                    } else {
+                        meter_text(self.net_v(&format!("{id}.V")) - com, "V")
+                    }]
+                }
+                "psu" => {
+                    let v = self.net_v(&format!("{id}.+")) - self.net_v(&format!("{id}.-"));
+                    let i = match self.elements_of(idx).into_iter().next() {
+                        Some((e, _)) => self.avg(|s| s.current(&e)),
+                        None => 0.0,
+                    };
+                    vec![meter_text(v, "V"), meter_text(i, "A")]
+                }
+                _ => continue,
             };
-            let rows = vec![text];
             out.push((
                 id,
                 Display::Text {
@@ -4479,6 +4496,14 @@ mod tests {
     }
 
     #[test]
+    fn meter_text_keeps_four_digits_across_a_decade() {
+        assert_eq!(meter_text(9.99996, "V"), "10.00 V");
+        assert_eq!(meter_text(0.99999, "A"), "1.000 A");
+        assert_eq!(meter_text(0.0012345, "A"), "1.235 mA");
+        assert_eq!(meter_text(0.0, "V"), "0.000 V");
+    }
+
+    #[test]
     fn bench_psu_regulates_voltage_then_limits_current_live() {
         // 5 V / 1 A default into 10 Ω: CV, 0.5 A.
         let mut sim = bench(
@@ -4503,6 +4528,12 @@ mod tests {
         .unwrap();
         assert!((volts(&mut sim, "ps.+") - volts(&mut sim, "ps.-") - 5.0).abs() < 1e-3);
         assert!(!codes(&mut sim).contains(&"PSU_CURRENT_LIMIT".to_string()));
+        // The panel shows the output, not the set-points.
+        let shown = sim.report().displays.get("ps").cloned();
+        assert!(
+            matches!(&shown, Some(Display::Text { rows, .. }) if rows[0] == "5.000 V" && rows[1] == "500.0 mA"),
+            "{shown:?}"
+        );
         // 24 V would push 2.4 A: limited to 1 A, so 10 V across the load.
         sim.inject(
             "ps",
@@ -4514,6 +4545,11 @@ mod tests {
         .unwrap();
         assert!((volts(&mut sim, "ps.+") - volts(&mut sim, "ps.-") - 10.0).abs() < 1e-3);
         assert!(codes(&mut sim).contains(&"PSU_CURRENT_LIMIT".to_string()));
+        let shown = sim.report().displays.get("ps").cloned();
+        assert!(
+            matches!(&shown, Some(Display::Text { rows, .. }) if rows[0] == "10.00 V" && rows[1] == "1.000 A"),
+            "{shown:?}"
+        );
         // Set-points above the rating are capped: 99 V → 30 V, 50 A → 10 A, so CV at 3 A.
         sim.inject(
             "ps",

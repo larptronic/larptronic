@@ -515,7 +515,8 @@ KEYPINS = ["R1", "R2", "R3", "R4", "C1", "C2", "C3", "C4"]
 svg("keypad", 120, 160, "4x4 membrane keypad", [
     rect(4, 1.5, 112, 124, "{ic}", 1.5, 4),
     *(rect(10 + (k % 4) * 26, 8 + (k // 4) * 28, 22, 22, "{red}" if c in "ABCD" else "{blue}" if c in "*#" else "{metal}", 1.2, 3)
-      + rect(10 + (k % 4) * 26, 8 + (k // 4) * 28, 22, 22, "{accent}", 1.2, 3, f' opacity="{{p-key={k + 1}}}"')
+      # pressed: a thick ring, so the key keeps its colour and its label stays readable
+      + f'<rect x="{8.5 + (k % 4) * 26}" y="{6.5 + (k // 4) * 28}" width="25" height="25" rx="4" fill="none" stroke="{{accent}}" stroke-width="3" opacity="{{p-key={k + 1}}}"/>'
       + text(21 + (k % 4) * 26, 23 + (k // 4) * 28, c, "{silk}" if c in "ABCD*#" else "{ic}", "display", 10)
       for k, c in enumerate(KEYS)),
     text(60, 121, "{id}", font="display", size=5.5),
@@ -575,6 +576,7 @@ svg("psu", 96, 72, "Bench power supply", [
     rect(0.75, 0.75, 94.5, 70.5, "{metal}", 1.5, 4), rect(4, 4, 88, 40, "{ic}", 1.2, 2),
     rect(8, 8, 50, 14, "{header}", 0.8, 1), text(55, 18.5, "{p-v} V", "{red}", "mono", 8, "end"),
     rect(8, 26, 50, 14, "{header}", 0.8, 1), text(55, 36.5, "{p-i_lim} A", "{gold}", "mono", 8, "end"),
+    screen(8, 8, 50, 32, "none"),
     *(f'<circle cx="75" cy="{y}" r="6.5" fill="{{metal}}" {INK} stroke-width="1.2"/><path d="M75 {y} V{y - 5}" stroke="{{ink}}" stroke-width="1.5" stroke-linecap="round"/>' for y in (15, 33)),
     text(48, 51.5, "{id}", "{ic}", "display", 5.5),
     f'<circle cx="32" cy="60" r="6" fill="{{ic}}" {INK} stroke-width="1.2"/><circle cx="64" cy="60" r="6" fill="{{red}}" {INK} stroke-width="1.2"/>',
