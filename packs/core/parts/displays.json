@@ -45,7 +45,8 @@
       }
     },
     "visual": {
-      "layout": "oled"
+      "layout": "oled",
+      "svg": "oled.svg"
     },
     "mpn": [
       "SSD1306"
@@ -97,7 +98,8 @@
       }
     },
     "visual": {
-      "layout": "lcd1602"
+      "layout": "lcd1602",
+      "svg": "lcd1602.svg"
     },
     "mpn": [
       "HD44780",
@@ -157,7 +159,8 @@
       }
     },
     "visual": {
-      "layout": "max7219"
+      "layout": "max7219",
+      "svg": "max7219.svg"
     },
     "mpn": [
       "MAX7219"
@@ -173,7 +176,8 @@
       "display"
     ],
     "visual": {
-      "layout": "tm1637"
+      "layout": "tm1637",
+      "svg": "tm1637.svg"
     },
     "pins": [
       {

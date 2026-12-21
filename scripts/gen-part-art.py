@@ -337,22 +337,22 @@ svg("microswitch", 60, 32, "Lever microswitch", [
 ])
 
 
-# ---- Batteries: + at (66, 30), - at (6, 30) ----
+# ---- Batteries: + at (70, 30), - at (6, 30), 4 breadboard steps apart ----
 
 
 def battery(name, title, parts):
-    svg(name, 72, 36, title, [*parts, text(10, 5.5, "{id}", "{text}", "display", 6, "start"),
-                              text(58, 35, "+", "{text}", "ui", 6.5), text(14, 35, "−", "{text}", "ui", 6.5),
-                              pin("+", 66, 30), pin("-", 6, 30)])
+    svg(name, 76, 36, title, [*parts, text(10, 5.5, "{id}", "{text}", "display", 6, "start"),
+                              text(62, 35, "+", "{text}", "ui", 6.5), text(14, 35, "−", "{text}", "ui", 6.5),
+                              pin("+", 70, 30), pin("-", 6, 30)])
 
 
 def wires():
     return ('<path d="M6 30 V22 Q6 18 12 18" fill="none" stroke="{ink}" stroke-width="3" stroke-linecap="round"/><path d="M6 30 V22 Q6 18 12 18" fill="none" stroke="{ic}" stroke-width="1.6" stroke-linecap="round"/>'
-            '<path d="M66 30 V22 Q66 18 60 18" fill="none" stroke="{ink}" stroke-width="3" stroke-linecap="round"/><path d="M66 30 V22 Q66 18 60 18" fill="none" stroke="{red}" stroke-width="1.6" stroke-linecap="round"/>')
+            '<path d="M70 30 V22 Q70 18 64 18 H60" fill="none" stroke="{ink}" stroke-width="3" stroke-linecap="round"/><path d="M70 30 V22 Q70 18 64 18 H60" fill="none" stroke="{red}" stroke-width="1.6" stroke-linecap="round"/>')
 
 
 battery("battery", "Cylindrical cell", [
-    leads([(6, 30, 6, 16), (6, 16, 10, 16), (66, 30, 66, 19)]),
+    leads([(6, 30, 6, 16), (6, 16, 10, 16), (70, 30, 70, 16), (70, 16, 66, 16)]),
     rect(10, 7, 52, 18, "{ic}", 1.5, 3), '<rect x="48" y="7.75" width="8" height="16.5" fill="{gold}"/>',
     rect(62, 12, 4, 8, "{metal}", 1, 1), text(30, 19, "{p-v} V", font="mono", size=7)])
 battery("battery-pack", "Battery holder", [
@@ -505,4 +505,65 @@ svg("esp32", 300, 168, "ESP32 DevKit-style board", [
     rect(246, 47, 8, 6, "{led-off}", 0.8, 1), text(250, 62, "D2"),
     '<circle id="led-L" cx="250" cy="50" r="6" fill="none" data-glow="#3b8cff"/>',
     *headers([(ESP_TOP, (40, 12), (16, 0), (0, 18)), (ESP_BOT, (40, 156), (16, 0), (0, -12))]),
+])
+
+
+# ---- Keypad: 4x4 membrane keys, the 8-pin ribbon along the bottom (pin 1 = R1 at the left, keys facing up) ----
+
+KEYS = "123A456B789C*0#D"
+KEYPINS = ["R1", "R2", "R3", "R4", "C1", "C2", "C3", "C4"]
+svg("keypad", 120, 160, "4x4 membrane keypad", [
+    rect(4, 1.5, 112, 124, "{ic}", 1.5, 4),
+    *(rect(10 + (k % 4) * 26, 8 + (k // 4) * 28, 22, 22, "{red}" if c in "ABCD" else "{blue}" if c in "*#" else "{metal}", 1.2, 3)
+      + rect(10 + (k % 4) * 26, 8 + (k // 4) * 28, 22, 22, "{accent}", 1.2, 3, f' opacity="{{p-key={k + 1}}}"')
+      + text(21 + (k % 4) * 26, 23 + (k // 4) * 28, c, "{silk}" if c in "ABCD*#" else "{ic}", "display", 10)
+      for k, c in enumerate(KEYS)),
+    text(60, 121, "{id}", font="display", size=5.5),
+    rect(0.75, 125, 118.5, 24, "{lead}", 1.2, 1),
+    "".join(f'<path d="M{4 + i * 16} 125 V149" stroke="{{ink}}" stroke-width=".6" opacity=".5"/>' for i in range(8)),
+    rect(0.75, 149.5, 118.5, 9, "{header}", 1, 1.5),
+    *(pin(n, 4 + i * 16, 154, 2.8, True) for i, n in enumerate(KEYPINS)),
+    '<g fill="{ink}" font-family="{font-ui}" font-size="5" text-anchor="middle">'
+    + "".join(f'<text x="{min(max(4 + i * 16, 7), 113)}" y="140">{n}</text>' for i, n in enumerate(KEYPINS)) + "</g>",
+])
+
+
+# ---- Parts with a live screen: `<rect id="screen">` is the window the app paints into (same place as the Canvas2D layout) ----
+
+
+def screen(x, y, w, h, fill="{ic}"):
+    return f'<rect id="screen" x="{x}" y="{y}" width="{w}" height="{h}" fill="{fill}"/>'
+
+
+def holes(pts, r=2.4):
+    return "".join(f'<circle cx="{x}" cy="{y}" r="{r}" fill="{{canvas}}" {INK} stroke-width="1"/>' for x, y in pts)
+
+
+NOSTICK = (0, 0, 0)
+module("oled", 100, 82, "{blue}", ["GND", "VCC", "SCL", "SDA"], "0.96 inch OLED module",
+       holes([(6, 6), (94, 6), (6, 76), (94, 76)]) + rect(3, 21.5, 94, 49, "{ic}", 1.2, 1.5) + screen(6, 24, 88, 44)
+       + rect(36, 70.5, 28, 4, "{metal}", 0.8) + text(50, 80, "{id}", font="display", size=5), stick=NOSTICK)
+module("lcd1602", 200, 82, "{pcb-green}", ["GND", "VCC", "SDA", "SCL"], "16x2 character LCD with I2C backpack",
+       holes([(6, 6), (194, 6), (6, 76), (194, 76)]) + rect(7, 20.5, 186, 52, "{metal}", 1.2, 2) + rect(10, 22.5, 180, 48, "{ic}", 1, 1)
+       + screen(12, 24, 176, 44) + text(100, 79.5, "{id}", font="display", size=5), stick=NOSTICK)
+module("servo", 80, 80, "{blue}", ["GND", "VCC", "SIG"], "Hobby servo",
+       screen(10, 22, 60, 46) + text(40, 76, "{id}", font="display", size=5.5), stick=NOSTICK)
+module("stepper", 110, 96, "{pcb-green}", ["IN1", "IN2", "IN3", "IN4", "VCC", "GND"], "28BYJ-48 stepper on a ULN2003 board",
+       f'<circle cx="55" cy="54" r="33" fill="{{metal}}" {INK} stroke-width="1.5"/>' + screen(25, 24, 60, 60, "none")
+       + text(55, 93, "{id}", font="display", size=5), stick=NOSTICK)
+module("motor", 70, 56, "{ic}", ["1", "2"], "DC gear motor",
+       rect(4, 20, 62, 26, "{gold}", 1.2, 2) + screen(6, 22, 58, 22) + text(35, 53, "{id}", font="display", size=5), stick=NOSTICK)
+module("buzzer", 60, 52, "{ic}", ["+", "-"], "Buzzer",
+       screen(6, 22, 48, 18) + text(30, 48.5, "{id}", font="display", size=5), stick=NOSTICK)
+module("max7219", 84, 96, "{pcb-green}", ["VCC", "GND", "DIN", "CS", "CLK"], "8x8 LED matrix on a MAX7219 module",
+       rect(8, 22, 68, 68, "{ic}", 1.2, 1) + screen(10, 24, 64, 64) + text(42, 94, "{id}", font="display", size=4.5), stick=NOSTICK)
+module("tm1637", 110, 62, "{blue}", ["CLK", "DIO", "VCC", "GND"], "TM1637 4-digit display module",
+       rect(6, 20.5, 98, 33, "{ic}", 1.2, 1) + screen(8, 22, 94, 30) + text(55, 59.5, "{id}", font="display", size=4.5), stick=NOSTICK)
+svg("multimeter", 72, 100, "Bench multimeter", [
+    rect(0.75, 0.75, 70.5, 98.5, "{yellow}", 1.5, 6), rect(4, 4, 64, 92, "{ic}", 1.2, 4),
+    rect(7, 9, 58, 28, "{metal}", 1, 1.5), screen(8, 10, 56, 26),
+    text(36, 46, "{id}", font="display", size=6),
+    f'<circle cx="36" cy="62" r="9" fill="{{metal}}" {INK} stroke-width="1.2"/><path d="M36 62 L36 54.5" stroke="{{ink}}" stroke-width="2" stroke-linecap="round"/>',
+    '<g fill="{silk}" font-family="{font-ui}" font-size="6.5" text-anchor="middle"><text x="16" y="81">COM</text><text x="36" y="81">VΩ</text><text x="56" y="81">A</text></g>',
+    pin("COM", 16, 90, 3.6), pin("V", 36, 90, 3.6), pin("A", 56, 90, 3.6),
 ])

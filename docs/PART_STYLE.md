@@ -17,6 +17,7 @@ Parts on the circuit canvas are stylized but recognizable drawings of the real t
 - **Glows:** `<circle id="led" r>` glows with the part's own LED current (key = part id). `<circle id="led-<suffix>">` glows with `<part id>.<suffix>`, for example `led-L` for a board's L LED.
   - These circles are anchors only: give them `fill="none"`, and draw the visible LED body separately.
   - The glow takes the part's `visual.color`; `data-glow="#rrggbb"` on the anchor overrides it (an RGB LED's dies, a board's L LED). This light colour is the one hex value allowed in artwork.
+- **Live screen:** `<rect id="screen" x y width height>` is the window the app paints a display into (OLED pixels, LCD text, a servo horn). The contents come from the Canvas2D layout of the same name, so keep the rect where that layout's `screen` is (its pixel aspect ratio). The rect's own fill shows until the first paint.
 - **Colours and text** are `{token}` placeholders, filled when the part is drawn and again when the theme changes. A token the app does not know shows as magenta.
 
 ## Tokens
@@ -24,8 +25,8 @@ Parts on the circuit canvas are stylized but recognizable drawings of the real t
 | Group | Tokens |
 |---|---|
 | Theme | `{ink}` outlines (theme border) · `{text}` labels on the bench · `{muted}` · `{paper}` stickers, highlights · `{canvas}` holes that show the bench · `{accent}` · `{accent-alt}` |
-| Materials | `{pcb}` · `{pcb-green}` · `{pcb-purple}` · `{silk}` (silkscreen) · `{ic}` · `{header}` · `{metal}` · `{pin}` (gold contacts) · `{lead}` (wire legs) · `{resistor}` · `{gold}` · `{red}` · `{blue}` · `{led-off}` · `{breadboard}` (plastic) · `{hole}` |
-| Part | `{id}` (part id, escaped) · `{color}` (`visual.color`, e.g. an LED's) · `{band1}` `{band2}` `{band3}` (resistor colour code from `ohms`) · `{mpn}` (first part number) · `{p-<param>}` (a param's live value, e.g. `{p-temp_c}`) · `{on}` / `{off}` (`1`/`0` from param `on`, for `opacity`) · `{knob}` (pot angle in degrees from `pos`, for `rotate()`) |
+| Materials | `{pcb}` · `{pcb-green}` · `{pcb-purple}` · `{silk}` (silkscreen) · `{ic}` · `{header}` · `{metal}` · `{pin}` (gold contacts) · `{lead}` (wire legs) · `{resistor}` · `{gold}` · `{red}` · `{blue}` · `{led-off}` · `{breadboard}` (plastic) · `{hole}` · `{yellow}` (meter case) |
+| Part | `{id}` (part id, escaped) · `{color}` (`visual.color`, e.g. an LED's) · `{band1}` `{band2}` `{band3}` (resistor colour code from `ohms`) · `{mpn}` (first part number) · `{p-<param>}` (a param's live value, e.g. `{p-temp_c}`) · `{on}` / `{off}` (`1`/`0` from param `on`, for `opacity`) · `{knob}` (pot angle in degrees from `pos`, for `rotate()`) · `{p-<param>=<n>}` (`1` when the param rounds to `n`, else `0`, for `opacity`: the keypad's pressed key) |
 | Fonts | `{font-ui}` · `{font-display}` · `{font-mono}` |
 
 Materials have a light and a dark set (`web/src/svgParts.ts`): flat print inks, darker and quieter on dark themes. Never write a hex colour in artwork; add a material instead.

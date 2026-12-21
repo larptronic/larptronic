@@ -1191,7 +1191,8 @@
       }
     },
     "visual": {
-      "layout": "multimeter"
+      "layout": "multimeter",
+      "svg": "multimeter.svg"
     }
   }
 ]

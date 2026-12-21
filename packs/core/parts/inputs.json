@@ -236,7 +236,8 @@
       "keypad"
     ],
     "visual": {
-      "layout": "keypad"
+      "layout": "keypad",
+      "svg": "keypad.svg"
     },
     "pins": [
       {
