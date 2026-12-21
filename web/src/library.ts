@@ -12,7 +12,8 @@ export interface PartDef {
   /** Pins joined inside the part (a breadboard's strips and rails). */
   buses?: string[][];
   model: { kind: 'builtin' | 'script'; id: string; params: Record<string, number>; source?: string };
-  visual: { layout: string; color?: string; svg?: string };
+  /** `art`: a project component's own SVG artwork, inline (pack parts name a file in `svg`). */
+  visual: { layout: string; color?: string; svg?: string; art?: string };
   board?: { firmware: 'arduino' | 'micropython'; mcu: string; defines?: string[] };
   mpn?: string[];
 }

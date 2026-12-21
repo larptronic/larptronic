@@ -50,13 +50,36 @@ export function paint(src: string, part: Part): string {
     knob: String(270 * (params.pos ?? 0.5) - 135),
     ...Object.fromEntries(Object.entries(params).map(([k, v]) => [`p-${k}`, String(v)])),
   };
-  return src.replace(/\{([a-z0-9_=-]+)\}/g, (_, k: string) => {
+  const filled = src.replace(/\{([a-z0-9_=-]+)\}/g, (_, k: string) => {
     if (k in values) return values[k];
     const eq = /^p-([a-z0-9_]+)=(\d+)$/.exec(k); // `1` when the param rounds to the number, for `opacity`
     if (eq) return Math.round(params[eq[1]] ?? 0) === +eq[2] ? '1' : '0';
     const v = THEME_TOKENS[k] && css.getPropertyValue(THEME_TOKENS[k]).trim();
     return v ? escape(v) : '#ff00ff';
   });
+  return uprightText(filled, !!part.flip, (((part.rot ?? 0) % 360) + 360) % 360 === 180);
+}
+
+const SWAP: Record<string, string> = { start: 'end', end: 'start' };
+
+/**
+ * The canvas mirrors and turns the whole texture (`placement`); undo that for each label, about its own
+ * centre, so text never reads mirrored or upside down. A quarter turn is left alone: sideways text reads.
+ */
+export function uprightText(svg: string, flip: boolean, upsideDown: boolean): string {
+  if (!flip && !upsideDown) return svg;
+  const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+  // Mirror + half turn is a vertical flip; either one alone also swaps which side the text grows from.
+  const t = flip && upsideDown ? 'scale(1,-1)' : flip ? 'scale(-1,1)' : 'rotate(180)';
+  for (const el of doc.querySelectorAll('text')) {
+    const attr = (k: string) => el.closest(`[${k}]`)?.getAttribute(k) ?? '';
+    const x = +(el.getAttribute('x') ?? 0);
+    const y = +(el.getAttribute('y') ?? 0) - 0.35 * (parseFloat(attr('font-size')) || 6.5); // baseline → middle of the glyphs
+    el.setAttribute('transform', `translate(${x} ${y}) ${t} translate(${-x} ${-y}) ${el.getAttribute('transform') ?? ''}`.trim());
+    const anchor = attr('text-anchor') || 'start';
+    if (!(flip && upsideDown) && SWAP[anchor]) el.setAttribute('text-anchor', SWAP[anchor]);
+  }
+  return new XMLSerializer().serializeToString(doc);
 }
 
 const cache = new WeakMap<PartDef, PartLayout | null>();
@@ -64,7 +87,7 @@ const cache = new WeakMap<PartDef, PartLayout | null>();
 /** A layout read from the part's SVG: size from its viewBox, pins from `pin-<id>`, glows from `led` / `led-<suffix>`, the live screen's window from `screen`. */
 export function svgLayout(def: PartDef): PartLayout | null {
   if (cache.has(def)) return cache.get(def)!;
-  const src = def.visual.svg && SOURCES[def.visual.svg];
+  const src = def.visual.art || (def.visual.svg && SOURCES[def.visual.svg]);
   let layout: PartLayout | null = null;
   if (src) {
     const doc = new DOMParser().parseFromString(src.replace(/\{[a-z0-9_=-]+\}/g, 'none'), 'image/svg+xml');

@@ -131,6 +131,9 @@ pub struct Visual {
     /// CSS color, e.g. an LED's emitted color.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+    /// Project components only: the SVG artwork itself (same rules as `svg`), kept inside the project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub art: Option<String>,
 }
 
 /// `T_j = T_a + P·rth_ja`, free air (no heatsink).
@@ -692,6 +695,21 @@ fn validate_part(pack: &str, d: &PartDef, errs: &mut Vec<String>) {
             "visual.svg `{svg}` must be `<lowercase [a-z0-9-]>.svg`"
         ));
     }
+    if let Some(art) = &d.visual.art {
+        if pack != USER_PACK {
+            err("visual.art is for project components; pack parts name a file in `svg`".into());
+        } else if art.len() > 256 * 1024 {
+            err("visual.art is over 256 KiB".into());
+        } else {
+            for p in d
+                .pins
+                .iter()
+                .filter(|p| !art.contains(&format!("id=\"pin-{}\"", p.id)))
+            {
+                err(format!("visual.art has no element id=\"pin-{}\"", p.id));
+            }
+        }
+    }
     if let Some(a) = d.aliases.iter().find(|a| !is_slug(a)) {
         err(format!("alias `{a}` must be lowercase [a-z0-9-]"));
     }
@@ -896,6 +914,32 @@ mod tests {
         let errs = Pack::load_dir(&tmp).unwrap_err();
         std::fs::remove_dir_all(&tmp).unwrap();
         assert_eq!(errs, ["t/r: svg/r.svg has no element id=\"pin-2\""]);
+    }
+
+    #[test]
+    fn component_art_names_every_pin_and_stays_in_projects() {
+        let def = |art: &str| -> PartDef {
+            serde_json::from_str(&format!(
+                r#"{{"schema":1,"id":"user/x","version":"1.0.0","name":"X","category":["user"],
+                "pins":[{{"id":"IN","electrical":{{"kind":"io"}}}},{{"id":"GND","electrical":{{"kind":"ground"}}}}],
+                "model":{{"kind":"script","id":"script","params":{{}},"source":"fn init() {{}}"}},
+                "visual":{{"layout":"user","art":{art:?}}}}}"#
+            ))
+            .unwrap()
+        };
+        let both = r#"<svg><circle id="pin-IN"/><circle id="pin-GND"/></svg>"#;
+        assert_eq!(validate_component(&def(both)), Ok(()));
+        let errs = validate_component(&def(r#"<svg><circle id="pin-IN"/></svg>"#)).unwrap_err();
+        assert_eq!(errs, ["user/x: visual.art has no element id=\"pin-GND\""]);
+        let in_pack = res("t/r", "").replace(
+            r#""layout":"resistor""#,
+            r#""layout":"resistor","art":"<svg/>""#,
+        );
+        let errs = Pack::from_sources(META, &[("a.json", &in_pack)]).unwrap_err();
+        assert!(
+            errs[0].contains("visual.art is for project components"),
+            "{errs:?}"
+        );
     }
 
     #[test]

@@ -513,6 +513,13 @@
       "description": "shortcut: names a Canvas2D layout in the web app; breadboard SVG + glTF come with the asset pipeline.",
       "type": "object",
       "properties": {
+        "art": {
+          "description": "Project components only: the SVG artwork itself (same rules as `svg`), kept inside the project.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "color": {
           "description": "CSS color, e.g. an LED's emitted color.",
           "type": [
