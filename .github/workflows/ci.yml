@@ -7,6 +7,8 @@ on:
 jobs:
   core:
     runs-on: ubuntu-24.04
+    env:
+      LT_REQUIRE_OCCT: 1
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -19,6 +21,8 @@ jobs:
           tool: wasm-bindgen@0.2.130
       - name: wasm linker for sketch builds, wasi-libc for MicroPython, avr-gcc for accurate-mode sketches, Tauri system libraries
         run: sudo apt-get update && sudo apt-get install -y lld wasi-libc libclang-rt-18-dev-wasm32 gcc-avr avr-libc libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev librsvg2-dev libayatana-appindicator3-dev
+      - name: OpenCascade for the CAD executor
+        run: ./scripts/occt-dev.sh
       - name: MicroPython fast-mode firmware
         run: ./scripts/build-micropython.sh
       - run: cargo fmt --all --check

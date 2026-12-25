@@ -1872,7 +1872,9 @@ name = "lt-cli"
 version = "0.1.0"
 dependencies = [
  "app-core",
+ "cad-kernel",
  "flasher",
+ "occt-bridge",
  "part-library",
  "physics",
  "schemars 1.2.3",
@@ -2383,6 +2385,15 @@ dependencies = [
  "objc2-app-kit",
  "objc2-core-foundation",
  "objc2-foundation",
+]
+
+[[package]]
+name = "occt-bridge"
+version = "0.1.0"
+dependencies = [
+ "cad-kernel",
+ "cc",
+ "serde_json",
 ]
 
 [[package]]

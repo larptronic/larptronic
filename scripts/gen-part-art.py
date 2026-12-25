@@ -266,13 +266,30 @@ axial("ntc", "12", "NTC thermistor", [f'<ellipse cx="40" cy="14" rx="15" ry="8" 
 
 
 def tact(name, title, big):
-    """Tactile button seen from above: four legs at the corners. Legs facing each other across the body
-    (1/1b, 2/2b) are joined inside; pressing joins the left pair to the right pair."""
-    legs = "".join(rect(x, y, 5, 5, "{metal}", 1) for x in (3.5, 35.5) for y in (19.5, 51.5))
+    """Tactile button seen from above. As on the real part, the legs leave the body on two opposite edges
+    (top and bottom) and bend outward; the two legs facing each other along that direction (1/1b, 2/2b) are
+    one strip inside, and pressing joins the left strip to the right one."""
+    def leg(sx, sy):
+        # A flat tab out of the body edge, pointing away from the body (up for the top legs, down for the bottom).
+        x, y = 6 if sx < 0 else 38, 22 if sy < 0 else 54
+        edge = (20 if big else 24) if sy < 0 else (56 if big else 52)
+        tip = y - 5.5 if sy < 0 else y + 5.5  # past the pin dot, inside the 60-unit frame
+        if big:
+            top, bot = sorted((edge, tip))
+            return rect(x - 2, top, 4, bot - top, "{metal}", 1)
+        # The 6 mm body is narrower than the leg rows: the tab leaves the side, then turns out.
+        inner = 8 if sx < 0 else 36
+        a, b = x - 2, x + 2
+        y0 = edge - 6 * sy  # where the tab leaves the side of the body
+        pts = [(inner, y0 - 1.5), (b if sx < 0 else a, y0 - 1.5), (b if sx < 0 else a, tip),
+               (a if sx < 0 else b, tip), (a if sx < 0 else b, y0 + 1.5), (inner, y0 + 1.5)]
+        d = "M" + " L".join(f"{px:g} {py:g}" for px, py in pts) + " Z"
+        return f'<path d="{d}" fill="{{metal}}" {INK} stroke-width="1" stroke-linejoin="round"/>'
+    legs = "".join(leg(sx, sy) for sx in (-1, 1) for sy in (-1, 1))
     if big:
-        body = [rect(2, 16, 40, 44, "{ic}", 1.5, 2), rect(5, 19, 34, 38, "{metal}", 1, 1),
-                f'<circle cx="22" cy="38" r="13" fill="{{red}}" {INK} stroke-width="1.5"/>',
-                '<path d="M14 32 a9 9 0 0 1 6 -5" fill="none" stroke="{paper}" stroke-width="1.8" stroke-linecap="round"/>']
+        body = [rect(2, 20, 40, 36, "{ic}", 1.5, 2), rect(5, 23, 34, 30, "{metal}", 1, 1),
+                f'<circle cx="22" cy="38" r="12" fill="{{red}}" {INK} stroke-width="1.5"/>',
+                '<path d="M14.5 32.5 a8.5 8.5 0 0 1 5.5 -4.5" fill="none" stroke="{paper}" stroke-width="1.8" stroke-linecap="round"/>']
     else:
         body = [rect(8, 24, 28, 28, "{ic}", 1.5, 2), rect(10.5, 26.5, 23, 23, "{metal}", 1, 1),
                 "".join(f'<circle cx="{x}" cy="{y}" r="1.4" fill="{{ic}}"/>' for x in (13.5, 30.5) for y in (29.5, 46.5)),
