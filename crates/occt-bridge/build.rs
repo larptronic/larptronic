@@ -19,6 +19,11 @@ const LIBS: &[&str] = &[
     "TKPrim",
     "TKBO",
     "TKMesh",
+    "TKXSBase",
+    "TKSTEPBase",
+    "TKSTEPAttr",
+    "TKSTEP209",
+    "TKSTEP",
 ];
 
 fn main() {
@@ -39,6 +44,8 @@ fn main() {
             "OpenCascade headers not found in {}",
             inc.display()
         ))
+    } else if !inc.join("STEPControl_Writer.hxx").exists() {
+        Some("OpenCascade data exchange headers not found (libocct-data-exchange-dev)".into())
     } else if !inc.join(aliased).exists() && !compat.join(aliased).exists() {
         Some(format!("{aliased} is missing (run scripts/occt-dev.sh)"))
     } else {

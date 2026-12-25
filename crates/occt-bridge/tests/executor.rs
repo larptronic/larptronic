@@ -181,6 +181,87 @@ fn booleans_and_unsupported_ops_report_per_feature() {
 }
 
 #[test]
+fn patterns_and_mirror_repeat_a_feature() {
+    // A 100×20×10 bar; a Ø4 hole at x = 10, repeated 4× every 20 mm along x.
+    let (ex, r) = run(vec![
+        ("s1", sketch(&[[0.0, 0.0, 100.0, 20.0]], &[], false)),
+        ("bar", extrude("s1", "10 mm", false, "new")),
+        ("s2", sketch(&[], &[[10.0, 10.0, 2.0]], false)),
+        ("hole", extrude("s2", "30 mm", true, "cut")),
+        (
+            "row",
+            json!({"kind": "linear_pattern", "features": ["hole"], "dir": [1, 0, 0], "count": 4, "spacing": "20 mm"}),
+        ),
+        // A 5×5×5 boss at x 90..95, mirrored in the YZ plane through x = 0: a copy at −95..−90.
+        ("s3", sketch(&[[90.0, 5.0, 95.0, 10.0]], &[], false)),
+        ("boss", extrude("s3", "-5 mm", false, "fuse")),
+        (
+            "flip",
+            json!({"kind": "mirror", "features": ["boss"], "plane": "yz"}),
+        ),
+    ]);
+    if !available() {
+        return;
+    }
+    r.unwrap();
+    let v = ex.volume("bar").unwrap();
+    assert!(close(v, 20000.0 - 4.0 * 40.0 * PI + 2.0 * 125.0), "{v}");
+
+    // Four Ø2 pins on a Ø40 disc, every 90°, about the disc's axis.
+    let (ex, r) = run(vec![
+        ("s1", sketch(&[], &[[0.0, 0.0, 20.0]], false)),
+        ("disc", extrude("s1", "5 mm", false, "new")),
+        ("s2", sketch(&[], &[[15.0, 0.0, 1.0]], false)),
+        ("pin", extrude("s2", "-3 mm", false, "fuse")),
+        (
+            "ring",
+            json!({"kind": "circular_pattern", "features": ["pin"], "origin": [0, 0, 0], "axis": [0, 0, 1], "count": 4, "angle": "360 deg"}),
+        ),
+    ]);
+    r.unwrap();
+    let v = ex.volume("disc").unwrap();
+    assert!(close(v, 2000.0 * PI + 4.0 * 3.0 * PI), "{v}");
+}
+
+#[test]
+fn exports_step_and_stl() {
+    let (ex, r) = run(vec![
+        ("s1", sketch(&[[0.0, 0.0, 10.0, 20.0]], &[], false)),
+        ("box", extrude("s1", "30 mm", false, "new")),
+    ]);
+    if !available() {
+        return;
+    }
+    r.unwrap();
+    let dir = std::env::temp_dir().join(format!("lt-export-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let step = dir.join("box.step");
+    ex.write_step(&["box"], step.to_str().unwrap()).unwrap();
+    let text = std::fs::read_to_string(&step).unwrap();
+    assert!(text.starts_with("ISO-10303-21;"));
+    assert!(text.contains("MANIFOLD_SOLID_BREP"));
+    assert!(ex.write_step(&["nope"], step.to_str().unwrap()).is_err());
+
+    // Binary STL: header, count, 50 bytes per triangle; its signed volume is the box's.
+    let m = ex.mesh("box", 0.1).unwrap().unwrap();
+    let stl = occt_bridge::Mesh::stl([&m]);
+    let n = u32::from_le_bytes(stl[80..84].try_into().unwrap()) as usize;
+    assert_eq!((n, stl.len()), (m.indices.len() / 3, 84 + 50 * n));
+    let f = |o: usize| f32::from_le_bytes(stl[o..o + 4].try_into().unwrap()) as f64;
+    let signed: f64 = (0..n)
+        .map(|t| {
+            let v = |k: usize| [0, 1, 2].map(|i| f(84 + 50 * t + 12 + 12 * k + 4 * i));
+            let (a, b, c) = (v(0), v(1), v(2));
+            (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0])
+                + a[2] * (b[0] * c[1] - b[1] * c[0]))
+                / 6.0
+        })
+        .sum();
+    assert!((signed - 6000.0).abs() < 1e-3, "{signed}");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn kernel_is_linked_where_required() {
     // CI sets LT_REQUIRE_OCCT, so the volume tests above cannot pass on the stub.
     if std::env::var_os("LT_REQUIRE_OCCT").is_some() {
