@@ -38,7 +38,7 @@ fn sketch(rects: &[[f64; 4]], circles: &[[f64; 3]], axis: bool) -> Value {
            "sketch": {"points": points, "curves": curves, "constraints": fixes, "construction": construction}})
 }
 
-fn run(features: Vec<(&str, Value)>) -> (Executor, Result<(), Vec<String>>) {
+fn plan(features: Vec<(&str, Value)>) -> cad_kernel::timeline::OpProgram {
     let features: Vec<Value> = features
         .into_iter()
         .map(|(id, mut f)| {
@@ -47,13 +47,20 @@ fn run(features: Vec<(&str, Value)>) -> (Executor, Result<(), Vec<String>>) {
         })
         .collect();
     let t: Timeline = serde_json::from_value(json!({"features": features})).unwrap();
-    let program = t.regen_plan(0).expect("plan");
-    let mut ex = Executor::new();
-    let r = ex.run(&program).map_err(|e| {
+    t.regen_plan(0).expect("plan")
+}
+
+fn run_on(ex: &mut Executor, features: Vec<(&str, Value)>) -> Result<(), Vec<String>> {
+    ex.run(&plan(features)).map_err(|e| {
         e.into_iter()
             .map(|e| format!("{}: {}", e.feature, e.message))
             .collect()
-    });
+    })
+}
+
+fn run(features: Vec<(&str, Value)>) -> (Executor, Result<(), Vec<String>>) {
+    let mut ex = Executor::new();
+    let r = run_on(&mut ex, features);
     (ex, r)
 }
 
@@ -398,6 +405,72 @@ fn fillet_and_chamfer_follow_named_edges_through_edits() {
     let e = r.unwrap_err();
     assert!(e[0].contains("reference lost; reselect"), "{e:?}");
     assert!(e[1].contains("a cap is a face"), "{e:?}");
+}
+
+#[test]
+fn a_rerun_starts_from_the_first_changed_op() {
+    let model = |w: f64, d: &str, broken: bool| {
+        let mut f = vec![
+            ("s1", sketch(&[[0.0, 0.0, w, 20.0]], &[], false)),
+            ("pad", extrude("s1", "10 mm", false, "new")),
+            ("s2", sketch(&[], &[[10.0, 10.0, 3.0]], false)),
+            ("hole", extrude("s2", d, false, "cut")),
+        ];
+        if broken {
+            f.push((
+                "round",
+                json!({"kind": "fillet", "radius": "1 mm",
+                       "edges": [edge("pad", json!({"kind": "lateral", "curve": 9}), None)]}),
+            ));
+        }
+        f
+    };
+    let mut ex = Executor::new();
+    run_on(&mut ex, model(40.0, "10 mm", false)).ok();
+    if !available() {
+        return;
+    }
+    let n = plan(model(40.0, "10 mm", false)).ops.len();
+    assert_eq!(ex.reused(), 0);
+
+    // Only the last op changed (a blind hole): everything before it is reused.
+    run_on(&mut ex, model(40.0, "4 mm", false)).unwrap();
+    assert_eq!(ex.reused(), n - 1);
+    let fresh = run(model(40.0, "4 mm", false)).0.volume("pad").unwrap();
+    assert!(close(ex.volume("pad").unwrap(), fresh));
+    assert!(close(fresh, 8000.0 - PI * 9.0 * 4.0));
+
+    // The first sketch changed: nothing is reused.
+    run_on(&mut ex, model(50.0, "4 mm", false)).unwrap();
+    assert_eq!(ex.reused(), 0);
+    assert!(close(ex.volume("pad").unwrap(), 10000.0 - PI * 36.0));
+
+    // A failed op's error comes back on a rerun that reuses it.
+    let e = run_on(&mut ex, model(50.0, "4 mm", true)).unwrap_err();
+    assert_eq!(ex.reused(), n);
+    let again = run_on(&mut ex, model(50.0, "4 mm", true)).unwrap_err();
+    assert_eq!((ex.reused(), &again), (n + 1, &e));
+
+    // An imported file that changes on disk is read again.
+    let dir = std::env::temp_dir().join(format!("lt-cache-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let step = dir.join("part.step");
+    let p = step.to_str().unwrap();
+    ex.write_step(&["pad"], p).unwrap();
+    let import = || vec![("imp", json!({"kind": "import", "path": p}))];
+    let mut ex2 = Executor::new();
+    run_on(&mut ex2, import()).unwrap();
+    run_on(&mut ex2, import()).unwrap();
+    assert_eq!(ex2.reused(), 1);
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    run(model(40.0, "10 mm", false))
+        .0
+        .write_step(&["pad"], p)
+        .unwrap();
+    run_on(&mut ex2, import()).unwrap();
+    assert_eq!(ex2.reused(), 0);
+    assert!(close(ex2.volume("imp").unwrap(), 8000.0 - PI * 90.0));
+    std::fs::remove_dir_all(dir).ok();
 }
 
 #[test]

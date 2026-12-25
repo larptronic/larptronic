@@ -62,11 +62,15 @@ pub fn load_project(dir: &Path) -> Result<(Project, BTreeMap<String, Firmware>),
 }
 
 /// Default toolchain location for development checkouts; packaged apps pass their resource dir.
-/// Regenerates a CAD timeline (JSON) on the executor. Import paths are resolved
-/// against `base`. Returns the executor with every body that came out, and one
-/// "feature: message" per failed feature; a timeline that does not parse or plan
-/// is an error.
-pub fn cad_regen(text: &str, base: &Path) -> Result<(occt_bridge::Executor, Vec<String>), String> {
+/// Regenerates a CAD timeline (JSON) on `ex`, which reuses what it kept from its
+/// last run up to the first changed op. Import paths are resolved against `base`.
+/// Returns one "feature: message" per failed feature; a timeline that does not
+/// parse or plan is an error.
+pub fn cad_regen(
+    ex: &mut occt_bridge::Executor,
+    text: &str,
+    base: &Path,
+) -> Result<Vec<String>, String> {
     let report = |errs: Vec<cad_kernel::timeline::FeatureError>| {
         errs.iter()
             .map(|e| format!("{}: {}", e.feature, e.message))
@@ -79,9 +83,7 @@ pub fn cad_regen(text: &str, base: &Path) -> Result<(occt_bridge::Executor, Vec<
             *p = base.join(&*p).to_string_lossy().into_owned();
         }
     }
-    let mut ex = occt_bridge::Executor::new();
-    let errors = ex.run(&program).err().map(report).unwrap_or_default();
-    Ok((ex, errors))
+    Ok(ex.run(&program).err().map(report).unwrap_or_default())
 }
 
 pub fn dev_toolchain_dir() -> PathBuf {
