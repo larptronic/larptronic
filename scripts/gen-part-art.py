@@ -394,7 +394,7 @@ svg("rgb", 64, 56, "5 mm RGB LED", [
     '<path d="M19 33 V20 a13 13 0 0 1 26 0 V33 Z" fill="{paper}"/>',
     '<path d="M19 33 V20 a13 13 0 0 1 26 0 V33 Z" fill="{led-off}" fill-opacity=".55" stroke="{ink}" stroke-width="1.5" stroke-linejoin="round"/>',
     rect(17.5, 31, 29, 4, "{led-off}", 1.2),
-    '<path d="M23 13 a8 8 0 0 1 5 -5" fill="none" stroke="{paper}" stroke-width="1.8" stroke-linecap="round" stroke-opacity=".8"/>',
+    '<path d="M24.2 15.5 A9 9 0 0 1 28.9 11.5" fill="none" stroke="{paper}" stroke-width="1.8" stroke-linecap="round" stroke-opacity=".8"/>',
     '<g fill="{text}" font-family="{font-ui}" font-size="6" text-anchor="start">'
     + "".join(f'<text x="{x + 3.5}" y="51">{n}</text>' for n, x in (("R", 8), ("C", 24), ("G", 40), ("B", 56))) + "</g>",
     text(0, 6.5, "{id}", "{text}", "display", 6.5, "start"),

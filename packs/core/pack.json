@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "core",
   "name": "Larptronic core parts",
-  "version": "1.31.0",
+  "version": "1.32.0",
   "license": "CC-BY-4.0",
   "authors": ["Larptronic contributors"]
 }

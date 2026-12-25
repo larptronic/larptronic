@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import type { Project, RunReport, Wire } from '../backend/types';
 import type { Live } from '../parts';
 import { modelOf, partDef } from '../library';
-import { layoutOf, placement, placePt } from '../parts';
+import { layoutOf, placement, placePt, type PartLayout } from '../parts';
 import { busWires, carried, isBreadboard } from '../breadboard';
 import { discGeometry, distToPath, netsOf, ribbon, route, type NetKind, type Pt } from './wires';
 
@@ -38,8 +38,14 @@ const WIRE_HIT = 6; // screen px
 const GRID = 5;
 
 interface PartNode {
+  part: Part0;
+  /** The plane that carries the part's artwork texture. */
+  body: THREE.Mesh;
   group: THREE.Group;
-  outline: THREE.LineLoop;
+  /** Rounded frame around the part: diagnostics colour it; selection also shows its corner handles. */
+  outline: THREE.Group;
+  ring: THREE.MeshBasicMaterial;
+  handles: THREE.Group;
   glows: { key: string; mat: THREE.MeshBasicMaterial }[];
   pressed?: THREE.Mesh;
   /** Live screen texture, repainted only when the part's display content changes. */
@@ -65,6 +71,8 @@ export class CircuitView {
   /** Texture pixels per world unit: 3, or 6 once the view is zoomed past 3 screen pixels per unit. */
   private rasterLevel = 3;
   private rasterTimer = 0;
+  /** Bumped by every rebuild; an off-screen redraw for an older generation is dropped. */
+  private rasterGen = 0;
   private dirty = true;
   private drag: Drag | null = null;
   private selected = new Set<string>();
@@ -99,6 +107,7 @@ export class CircuitView {
 
   dispose() {
     clearTimeout(this.rasterTimer);
+    this.rasterGen++;
     cancelAnimationFrame(this.raf);
     this.ro.disconnect();
     this.renderer.dispose();
@@ -142,6 +151,7 @@ export class CircuitView {
   }
 
   setProject(p: Project, selected: string[], selWire: string | null = null) {
+    this.rasterGen++;
     this.project = p;
     this.selected = new Set(selected);
     this.selWire = selWire;
@@ -176,14 +186,14 @@ export class CircuitView {
         n.screen.paint(d);
         n.screen.tex.needsUpdate = true;
       }
-      (n.outline.material as THREE.LineBasicMaterial).color.set(0x000000);
       n.outline.visible = false;
+      n.handles.visible = false;
     }
     for (const d of [...r.diagnostics].reverse()) {
       const n = this.nodes.get(d.entity.split('.')[0]);
       if (!n) continue;
       n.outline.visible = true;
-      (n.outline.material as THREE.LineBasicMaterial).color.set(d.severity === 'error' ? this.theme.error : this.theme.warning);
+      n.ring.color.set(d.severity === 'error' ? this.theme.error : this.theme.warning);
     }
     this.markSelection();
     this.invalidate();
@@ -192,10 +202,9 @@ export class CircuitView {
   private markSelection() {
     for (const id of this.selected) {
       const n = this.nodes.get(id);
-      if (n && !n.outline.visible) {
-        n.outline.visible = true;
-        (n.outline.material as THREE.LineBasicMaterial).color.set(this.theme.selection);
-      }
+      if (!n) continue;
+      if (!n.outline.visible) n.ring.color.set(this.theme.selection); // a diagnostic keeps its colour
+      n.outline.visible = n.handles.visible = true;
     }
   }
 
@@ -211,25 +220,8 @@ export class CircuitView {
     group.matrixAutoUpdate = false;
     group.matrix.set(ma, -mb, 0, tx, -mc, md, 0, -ty, 0, 0, 1, 0, 0, 0, 0, 1);
     outer.add(group);
-    // Rasterize above screen resolution so zoomed-in text stays crisp; big parts are capped so a texture stays ≤ 4096 px.
-    const scale = Math.min(this.rasterLevel, 4096 / Math.max(layout.w, layout.h));
-    const c = document.createElement('canvas');
-    c.width = layout.w * scale;
-    c.height = layout.h * scale;
-    const ctx = c.getContext('2d')!;
-    ctx.scale(scale, scale);
-    layout.draw(ctx, part);
-    const tex = new THREE.CanvasTexture(c);
-    if (layout.svg) {
-      const img = new Image();
-      img.onload = () => {
-        ctx.drawImage(img, 0, 0, layout.w, layout.h);
-        tex.needsUpdate = true;
-        this.invalidate();
-      };
-      img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(layout.svg(part))}`;
-    }
-    tex.colorSpace = THREE.SRGBColorSpace;
+    const { tex, ready } = this.raster(part, layout, this.rasterLevel);
+    ready.then(() => this.invalidate());
     const body = new THREE.Mesh(new THREE.PlaneGeometry(layout.w, layout.h), new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide }));
     body.position.set(layout.w / 2, -layout.h / 2, 0);
     group.add(body);
@@ -240,10 +232,7 @@ export class CircuitView {
       group.add(m);
       return { key: l.key(part), mat };
     });
-    const o = 3;
-    const pts = [[-o, o], [layout.w + o, o], [layout.w + o, -layout.h - o], [-o, -layout.h - o]].map(([x, y]) => new THREE.Vector3(x, y, 0.2));
-    const outline = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0 }));
-    outline.visible = false;
+    const { outline, ring, handles } = this.selectionFrame(layout.w, layout.h);
     group.add(outline);
     let pressed: THREE.Mesh | undefined;
     if (modelOf(part.kind) === 'button') {
@@ -270,7 +259,100 @@ export class CircuitView {
       group.add(m);
       screen = { tex, paint: (d) => draw(sctx, d), last: '' };
     }
-    return { group: outer, outline, glows, pressed, screen };
+    return { part, body, group: outer, outline, ring, handles, glows, pressed, screen };
+  }
+
+  /** A rounded frame 4 units outside a w × h part, 2.2 units thick, with square handles on its corners. */
+  private selectionFrame(w: number, h: number) {
+    const [o, t, r] = [4, 2.2, 5];
+    const rounded = (path: THREE.Path, x: number, y: number, rw: number, rh: number, rr: number) => {
+      path.moveTo(x + rr, y);
+      path.lineTo(x + rw - rr, y);
+      path.quadraticCurveTo(x + rw, y, x + rw, y + rr);
+      path.lineTo(x + rw, y + rh - rr);
+      path.quadraticCurveTo(x + rw, y + rh, x + rw - rr, y + rh);
+      path.lineTo(x + rr, y + rh);
+      path.quadraticCurveTo(x, y + rh, x, y + rh - rr);
+      path.lineTo(x, y + rr);
+      path.quadraticCurveTo(x, y, x + rr, y);
+      return path;
+    };
+    // World y is up: the part spans y 0 … −h.
+    const shape = rounded(new THREE.Shape(), -o - t / 2, -h - o - t / 2, w + 2 * o + t, h + 2 * o + t, r + t / 2) as THREE.Shape;
+    shape.holes.push(rounded(new THREE.Path(), -o + t / 2, -h - o + t / 2, w + 2 * o - t, h + 2 * o - t, r - t / 2));
+    const ring = new THREE.MeshBasicMaterial({ color: this.theme.selection, side: THREE.DoubleSide });
+    const outline = new THREE.Group();
+    outline.add(new THREE.Mesh(new THREE.ShapeGeometry(shape, 6), ring));
+    outline.position.z = 0.2;
+    const handles = new THREE.Group();
+    const fill = new THREE.MeshBasicMaterial({ color: this.theme.selection, side: THREE.DoubleSide });
+    const hole = new THREE.MeshBasicMaterial({ color: this.theme.canvas, side: THREE.DoubleSide });
+    for (const [x, y] of [[-o, o], [w + o, o], [w + o, -h - o], [-o, -h - o]]) {
+      const a = new THREE.Mesh(new THREE.PlaneGeometry(7, 7), fill);
+      const b = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 3.6), hole);
+      a.position.set(x, y, 0.01);
+      b.position.set(x, y, 0.02);
+      handles.add(a, b);
+    }
+    outline.add(handles);
+    outline.visible = handles.visible = false;
+    return { outline, ring, handles };
+  }
+
+  /** Draws a part's artwork at `level` texture pixels per unit; `ready` settles once its SVG is drawn. */
+  private raster(part: Part0, layout: PartLayout, level: number) {
+    // Rasterize above screen resolution so zoomed-in text stays crisp; big parts are capped so a texture stays ≤ 4096 px.
+    const scale = Math.min(level, 4096 / Math.max(layout.w, layout.h));
+    const c = document.createElement('canvas');
+    c.width = layout.w * scale;
+    c.height = layout.h * scale;
+    const ctx = c.getContext('2d')!;
+    ctx.scale(scale, scale);
+    layout.draw(ctx, part);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    let ready = Promise.resolve();
+    if (layout.svg) {
+      const img = new Image();
+      img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(layout.svg(part))}`;
+      ready = img.decode().then(
+        () => {
+          ctx.drawImage(img, 0, 0, layout.w, layout.h);
+          tex.needsUpdate = true;
+        },
+        () => {}, // an SVG that does not decode leaves the part blank, as before
+      );
+    }
+    return { tex, ready };
+  }
+
+  /**
+   * Redraws every part at a new texture resolution off screen, one part per frame so zooming stays smooth,
+   * then swaps all textures in one frame: the view keeps the current sharpness until the sharper one is ready.
+   */
+  private async resharpen(level: number) {
+    const gen = ++this.rasterGen;
+    this.rasterLevel = level;
+    const swaps: [THREE.MeshBasicMaterial, THREE.Texture][] = [];
+    const drop = () => swaps.forEach(([, t]) => t.dispose());
+    for (const n of [...this.nodes.values()]) {
+      await new Promise(requestAnimationFrame);
+      if (gen !== this.rasterGen) return drop();
+      const { tex, ready } = this.raster(n.part, layoutOf(n.part.kind)!, level);
+      await ready;
+      if (gen !== this.rasterGen) {
+        tex.dispose();
+        return drop();
+      }
+      this.renderer.initTexture(tex); // upload now, not in the swap frame
+      swaps.push([n.body.material as THREE.MeshBasicMaterial, tex]);
+    }
+    for (const [mat, tex] of swaps) {
+      mat.map?.dispose();
+      mat.map = tex;
+    }
+    this.renderer.domElement.dataset.raster = String(level); // for tests: the swap has happened
+    this.invalidate();
   }
 
   private pinWorld(ref: string): [number, number] | null {
@@ -606,9 +688,7 @@ export class CircuitView {
     clearTimeout(this.rasterTimer);
     this.rasterTimer = window.setTimeout(() => {
       const level = this.zoom * window.devicePixelRatio > 3 ? 6 : 3;
-      if (level === this.rasterLevel || !this.project) return;
-      this.rasterLevel = level;
-      this.setProject(this.project, [...this.selected], this.selWire);
+      if (level !== this.rasterLevel) void this.resharpen(level);
     }, 250);
   };
 
