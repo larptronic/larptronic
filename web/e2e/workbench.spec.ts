@@ -710,3 +710,47 @@ test('parts seat in a breadboard, ride along with it, turn, mirror, copy, paste 
   await expect(palette).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Diagnostics' })).toBeVisible();
 });
+
+test('zooming past the sharpness threshold keeps parts drawn until the sharper artwork swaps in', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await open(page, 'blink');
+  const box = (await page.getByTestId('circuit').boundingBox())!;
+  const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
+  // Slow SVG decoding down, so a frame without artwork would last long enough to be seen.
+  await page.evaluate(() => {
+    const decode = HTMLImageElement.prototype.decode;
+    HTMLImageElement.prototype.decode = function () {
+      return new Promise((r) => setTimeout(r, 1500)).then(() => decode.call(this));
+    };
+  });
+  const pixel = async (x: number, y: number) => {
+    const png = (await page.screenshot({ clip: { x, y, width: 1, height: 1 } })).toString('base64');
+    return page.evaluate(async (src) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${src}`;
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = c.height = 1;
+      const ctx = c.getContext('2d')!;
+      ctx.drawImage(img, 0, 0);
+      return [...ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+    }, png);
+  };
+  await page.mouse.move(cx, cy);
+  for (let i = 0; i < 12; i++) {
+    await page.mouse.wheel(0, -120);
+    await page.waitForTimeout(15);
+  }
+  // Zoom is about the view centre, world (330,140); the UNO spans x 0…320, so x 290 is on the board and x 350 off it.
+  const zoom = Math.min(6, 1.2 * Math.exp(1.44));
+  const board: [number, number] = [cx - 40 * zoom, cy];
+  const canvas = page.getByTestId('circuit');
+  const bg = await pixel(cx + 20 * zoom, cy);
+  const far = (a: number[]) => Math.max(...a.map((v, i) => Math.abs(v - bg[i]))) > 24;
+  // Sample the board through the 250 ms settle and the slowed decode, then wait for the swap.
+  const until = Date.now() + 2000;
+  while (Date.now() < until)
+    expect(far(await pixel(...board)), 'the board stays drawn while the sharper texture is prepared').toBe(true);
+  await expect(canvas).toHaveAttribute('data-raster', '6');
+  expect(far(await pixel(...board))).toBe(true);
+});

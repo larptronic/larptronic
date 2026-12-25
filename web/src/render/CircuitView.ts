@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import type { Project, RunReport, Wire } from '../backend/types';
 import type { Live } from '../parts';
 import { modelOf, partDef } from '../library';
-import { layoutOf, placement, placePt } from '../parts';
+import { layoutOf, placement, placePt, type PartLayout } from '../parts';
 import { busWires, carried, isBreadboard } from '../breadboard';
 import { discGeometry, distToPath, netsOf, ribbon, route, type NetKind, type Pt } from './wires';
 
@@ -38,6 +38,9 @@ const WIRE_HIT = 6; // screen px
 const GRID = 5;
 
 interface PartNode {
+  part: Part0;
+  /** The plane that carries the part's artwork texture. */
+  body: THREE.Mesh;
   group: THREE.Group;
   outline: THREE.LineLoop;
   glows: { key: string; mat: THREE.MeshBasicMaterial }[];
@@ -65,6 +68,8 @@ export class CircuitView {
   /** Texture pixels per world unit: 3, or 6 once the view is zoomed past 3 screen pixels per unit. */
   private rasterLevel = 3;
   private rasterTimer = 0;
+  /** Bumped by every rebuild; an off-screen redraw for an older generation is dropped. */
+  private rasterGen = 0;
   private dirty = true;
   private drag: Drag | null = null;
   private selected = new Set<string>();
@@ -99,6 +104,7 @@ export class CircuitView {
 
   dispose() {
     clearTimeout(this.rasterTimer);
+    this.rasterGen++;
     cancelAnimationFrame(this.raf);
     this.ro.disconnect();
     this.renderer.dispose();
@@ -142,6 +148,7 @@ export class CircuitView {
   }
 
   setProject(p: Project, selected: string[], selWire: string | null = null) {
+    this.rasterGen++;
     this.project = p;
     this.selected = new Set(selected);
     this.selWire = selWire;
@@ -211,25 +218,8 @@ export class CircuitView {
     group.matrixAutoUpdate = false;
     group.matrix.set(ma, -mb, 0, tx, -mc, md, 0, -ty, 0, 0, 1, 0, 0, 0, 0, 1);
     outer.add(group);
-    // Rasterize above screen resolution so zoomed-in text stays crisp; big parts are capped so a texture stays ≤ 4096 px.
-    const scale = Math.min(this.rasterLevel, 4096 / Math.max(layout.w, layout.h));
-    const c = document.createElement('canvas');
-    c.width = layout.w * scale;
-    c.height = layout.h * scale;
-    const ctx = c.getContext('2d')!;
-    ctx.scale(scale, scale);
-    layout.draw(ctx, part);
-    const tex = new THREE.CanvasTexture(c);
-    if (layout.svg) {
-      const img = new Image();
-      img.onload = () => {
-        ctx.drawImage(img, 0, 0, layout.w, layout.h);
-        tex.needsUpdate = true;
-        this.invalidate();
-      };
-      img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(layout.svg(part))}`;
-    }
-    tex.colorSpace = THREE.SRGBColorSpace;
+    const { tex, ready } = this.raster(part, layout, this.rasterLevel);
+    ready.then(() => this.invalidate());
     const body = new THREE.Mesh(new THREE.PlaneGeometry(layout.w, layout.h), new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide }));
     body.position.set(layout.w / 2, -layout.h / 2, 0);
     group.add(body);
@@ -270,7 +260,63 @@ export class CircuitView {
       group.add(m);
       screen = { tex, paint: (d) => draw(sctx, d), last: '' };
     }
-    return { group: outer, outline, glows, pressed, screen };
+    return { part, body, group: outer, outline, glows, pressed, screen };
+  }
+
+  /** Draws a part's artwork at `level` texture pixels per unit; `ready` settles once its SVG is drawn. */
+  private raster(part: Part0, layout: PartLayout, level: number) {
+    // Rasterize above screen resolution so zoomed-in text stays crisp; big parts are capped so a texture stays ≤ 4096 px.
+    const scale = Math.min(level, 4096 / Math.max(layout.w, layout.h));
+    const c = document.createElement('canvas');
+    c.width = layout.w * scale;
+    c.height = layout.h * scale;
+    const ctx = c.getContext('2d')!;
+    ctx.scale(scale, scale);
+    layout.draw(ctx, part);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    let ready = Promise.resolve();
+    if (layout.svg) {
+      const img = new Image();
+      img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(layout.svg(part))}`;
+      ready = img.decode().then(
+        () => {
+          ctx.drawImage(img, 0, 0, layout.w, layout.h);
+          tex.needsUpdate = true;
+        },
+        () => {}, // an SVG that does not decode leaves the part blank, as before
+      );
+    }
+    return { tex, ready };
+  }
+
+  /**
+   * Redraws every part at a new texture resolution off screen, one part per frame so zooming stays smooth,
+   * then swaps all textures in one frame: the view keeps the current sharpness until the sharper one is ready.
+   */
+  private async resharpen(level: number) {
+    const gen = ++this.rasterGen;
+    this.rasterLevel = level;
+    const swaps: [THREE.MeshBasicMaterial, THREE.Texture][] = [];
+    const drop = () => swaps.forEach(([, t]) => t.dispose());
+    for (const n of [...this.nodes.values()]) {
+      await new Promise(requestAnimationFrame);
+      if (gen !== this.rasterGen) return drop();
+      const { tex, ready } = this.raster(n.part, layoutOf(n.part.kind)!, level);
+      await ready;
+      if (gen !== this.rasterGen) {
+        tex.dispose();
+        return drop();
+      }
+      this.renderer.initTexture(tex); // upload now, not in the swap frame
+      swaps.push([n.body.material as THREE.MeshBasicMaterial, tex]);
+    }
+    for (const [mat, tex] of swaps) {
+      mat.map?.dispose();
+      mat.map = tex;
+    }
+    this.renderer.domElement.dataset.raster = String(level); // for tests: the swap has happened
+    this.invalidate();
   }
 
   private pinWorld(ref: string): [number, number] | null {
@@ -606,9 +652,7 @@ export class CircuitView {
     clearTimeout(this.rasterTimer);
     this.rasterTimer = window.setTimeout(() => {
       const level = this.zoom * window.devicePixelRatio > 3 ? 6 : 3;
-      if (level === this.rasterLevel || !this.project) return;
-      this.rasterLevel = level;
-      this.setProject(this.project, [...this.selected], this.selWire);
+      if (level !== this.rasterLevel) void this.resharpen(level);
     }, 250);
   };
 
