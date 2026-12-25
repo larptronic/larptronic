@@ -1,4 +1,4 @@
-import type { Action, Command, Firmware, Project, RunReport } from './types';
+import type { Action, CadResult, Command, Firmware, Project, RunReport } from './types';
 
 /** Everything the UI may ask of the simulation core (ADR-001). */
 export interface SimBackend {
@@ -24,6 +24,8 @@ export interface SimBackend {
   ports?(): Promise<string[]>;
   /** Programs a real board on `port`: Intel HEX into an Uno/Nano bootloader, or an ESP32 `.bin`. */
   flash?(port: string, image: Uint8Array, esp32: boolean): Promise<void>;
+  /** Regenerates a CAD timeline (its JSON) on the OpenCascade executor (desktop only). */
+  cad?(timeline: string): Promise<CadResult>;
   onFrame(cb: (r: RunReport) => void): void;
   onError(cb: (message: string) => void): void;
 }

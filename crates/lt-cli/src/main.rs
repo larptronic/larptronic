@@ -45,24 +45,9 @@ fn cad_cmd(args: &[String]) -> Result<(), String> {
         .first()
         .ok_or("usage: lt cad <timeline.json> [--step out.step] [--stl out.stl]")?;
     let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
-    let timeline: cad_kernel::Timeline =
-        serde_json::from_str(&text).map_err(|e| format!("{path}: {e}"))?;
-    let report = |errs: Vec<cad_kernel::timeline::FeatureError>| {
-        errs.iter()
-            .map(|e| format!("{}: {}", e.feature, e.message))
-            .collect::<Vec<_>>()
-            .join("\n")
-    };
-    let mut program = timeline.regen_plan(0).map_err(report)?;
     // Imported files are named relative to the timeline's folder.
     let base = Path::new(path).parent().unwrap_or(Path::new(""));
-    for op in &mut program.ops {
-        if let cad_kernel::Op::ImportStep { path: p, .. } = op {
-            *p = base.join(&*p).to_string_lossy().into_owned();
-        }
-    }
-    let mut ex = occt_bridge::Executor::new();
-    let result = ex.run(&program);
+    let (ex, errors) = lt_cli::cad_regen(&text, base).map_err(|e| format!("{path}: {e}"))?;
     let mut meshes = Vec::new();
     for body in ex.bodies() {
         let tris = match ex.mesh(body, 0.1) {
@@ -77,7 +62,9 @@ fn cad_cmd(args: &[String]) -> Result<(), String> {
         println!("{body}: {:.3} mm³, {tris}", ex.volume(body).unwrap_or(0.0));
     }
     // A failed feature leaves the model incomplete: report it and export nothing.
-    result.map_err(report)?;
+    if !errors.is_empty() {
+        return Err(errors.join("\n"));
+    }
     let bodies: Vec<&str> = ex.bodies().collect();
     if let Some(out) = flag(args, "--step") {
         ex.write_step(&bodies, out)?;

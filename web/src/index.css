@@ -359,6 +359,10 @@ main.left-closed > .palette, main.left-closed > .resizer.left, main.right-closed
   background-position: 10px 10px;
 }
 .stage .bench { position: absolute; inset: 0; background-image: none; }
+.cad-panel { position: absolute; top: 46px; left: 10px; max-width: min(360px, calc(100% - 24px)); display: grid; gap: 6px; padding: 10px 12px; background: var(--surface); border: 1.5px solid var(--border); border-radius: 4px; }
+.cad-panel p { margin: 0; }
+.cad-panel .file-button { position: relative; justify-self: start; }
+.cad-error { color: var(--danger); }
 .stage.drop-active::after {
   content: '';
   position: absolute;

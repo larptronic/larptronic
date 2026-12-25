@@ -769,3 +769,12 @@ test('the parts palette shows a thumbnail per part and a larger card on hover or
   await uno.focus();
   await expect(card).toBeVisible();
 });
+
+test('the CAD view says regeneration needs the desktop app', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'CAD', exact: true }).click();
+  await expect(page.getByTestId('cad-panel')).toContainText('desktop app');
+  await expect(page.getByRole('toolbar', { name: 'Edit' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Circuit', exact: true }).click();
+  await expect(page.getByTestId('cad-panel')).toHaveCount(0);
+});
