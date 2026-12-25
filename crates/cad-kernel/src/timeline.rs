@@ -61,7 +61,7 @@ pub enum FeatureKind {
         plane: PlaneRef,
         sketch: Sketch,
         /// Constraint index → expression for its value (distance, radius, angle).
-        #[serde(default)]
+        #[serde(default, deserialize_with = "usize_keys")]
         dims: BTreeMap<usize, String>,
     },
     Extrude {
@@ -117,6 +117,15 @@ pub enum FeatureKind {
     Import {
         path: String,
     },
+}
+
+/// JSON object keys are text, and inside `Feature`'s flattened kind serde no longer
+/// reads them as numbers: parse them here.
+fn usize_keys<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeMap<usize, String>, D::Error> {
+    BTreeMap::<String, String>::deserialize(d)?
+        .into_iter()
+        .map(|(k, v)| k.parse().map(|k| (k, v)).map_err(serde::de::Error::custom))
+        .collect()
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1088,6 +1097,10 @@ mod tests {
         assert!(matches!(loops[0][1], Seg::Arc { ccw: true, .. }));
         let json = serde_json::to_string(&t).unwrap();
         assert_eq!(serde_json::from_str::<Timeline>(&json).unwrap(), t);
+        // Sketch dims are keyed by constraint index, which JSON writes as text.
+        let dims = timeline();
+        let json = serde_json::to_string(&dims).unwrap();
+        assert_eq!(serde_json::from_str::<Timeline>(&json).unwrap(), dims);
         let back: OpProgram = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
         assert_eq!(back, p);
     }

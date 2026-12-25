@@ -1243,6 +1243,28 @@ Deviations:
 - One snapshot per op: cheap in handles, but memory grows with ops × bodies. `shortcut:` comment in `run`.
 - The 2 s regeneration budget is not measured yet; the test models regenerate in milliseconds.
 
+**CAD reference corpus** done (`tests/cad-corpus`, M1b criterion "edit early feature → no lost references"):
+- `scripts/gen-cad-corpus.py` writes 30 timelines and `expected.json`. Each part's volume is computed by hand: boxes, holes, revolves, (r² − πr²/4)·L per fillet and d²/2·L per chamfer. The script also writes one edit of an early feature and the volume after it.
+- Each part has parameters. The first sketch's sizes are `distance`/`radius` constraints bound to them through `dims`, and so is the first extrude's distance or a revolve's angle. An edit changes one of these parameters, which moves or resizes what later features build on.
+- The parts cover:
+  - plain, symmetric and negative extrudes;
+  - through and blind holes, holes in a linear row and on a circle;
+  - pockets and bosses on a datum plane;
+  - full, quarter and parametric-angle revolves, and a revolved groove cut;
+  - mirrored bosses and holes;
+  - fused disjoint and overlapping bodies, and a body cut by another;
+  - parameter expressions, and an island in a hole;
+  - fillets on one and four vertical edges and on a top edge, chamfers on top, bottom and vertical edges, a fillet after a hole, a fillet on a cap edge split by a slot, and a fillet beside a chamfer.
+- `occt-bridge/tests/corpus.rs` regenerates every part against its volume (1e-6 relative). It then applies the edit and regenerates twice, on the same executor (through the shape cache) and on a fresh one. Both must finish with no error, so no reference is lost, and match the edited volume.
+- The corpus lives in `tests/`, not `examples/`: the web build and the determinism check treat every `examples/*` folder as a circuit project.
+- Writing it found a `cad-kernel` bug. Inside `Feature`'s flattened kind, serde no longer read the JSON keys of a sketch's `dims` as numbers, so a timeline with dims did not load from JSON. The keys are now parsed as text, and the round-trip test covers dims.
+
+Deviations:
+- Edits change sizes, not topology: no edit adds or removes a sketch curve, which would renumber curves and shift `lateral`/`cap_edge` references. That needs stable curve ids in sketches.
+- The fillets have closed-form volumes only on straight edges that meet nothing else filleted: no corner blends.
+- Native only until the web executor exists; the corpus is ready for the native-vs-web comparison.
+- Nothing checks that the committed files match the generator's output.
+
 **Wires on the circuit canvas** done:
 - Wires are drawn as 3.5-unit ribbons with an outline in the canvas colour, instead of 1 px lines. A dot marks every wired pin, and a bigger one marks a pin where several wires meet.
 - Colour comes from the net unless the user picks one: grey for ground, red for supply, and the theme's other colours for signal nets. Hovering a wire or pin haloes its whole net and dims the others.

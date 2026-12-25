@@ -1,0 +1,147 @@
+{
+ "params": {
+  "exprs": {
+   "w": "40 mm",
+   "d": "30 mm",
+   "h": "6 mm"
+  }
+ },
+ "features": [
+  {
+   "kind": "sketch",
+   "plane": "xy",
+   "dims": {
+    "5": "w",
+    "6": "d"
+   },
+   "sketch": {
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      40,
+      0
+     ],
+     [
+      40,
+      30
+     ],
+     [
+      0,
+      30
+     ],
+     [
+      20,
+      15
+     ],
+     [
+      20,
+      15
+     ]
+    ],
+    "curves": [
+     {
+      "kind": "line",
+      "a": 0,
+      "b": 1
+     },
+     {
+      "kind": "line",
+      "a": 1,
+      "b": 2
+     },
+     {
+      "kind": "line",
+      "a": 2,
+      "b": 3
+     },
+     {
+      "kind": "line",
+      "a": 3,
+      "b": 0
+     },
+     {
+      "kind": "circle",
+      "center": 4,
+      "r": 8
+     },
+     {
+      "kind": "circle",
+      "center": 5,
+      "r": 3
+     }
+    ],
+    "constraints": [
+     {
+      "kind": "fix",
+      "p": 0,
+      "x": 0,
+      "y": 0
+     },
+     {
+      "kind": "horizontal",
+      "line": 0
+     },
+     {
+      "kind": "vertical",
+      "line": 1
+     },
+     {
+      "kind": "horizontal",
+      "line": 2
+     },
+     {
+      "kind": "vertical",
+      "line": 3
+     },
+     {
+      "kind": "distance",
+      "p": 0,
+      "q": 1,
+      "d": 40
+     },
+     {
+      "kind": "distance",
+      "p": 1,
+      "q": 2,
+      "d": 30
+     },
+     {
+      "kind": "fix",
+      "p": 4,
+      "x": 20,
+      "y": 15
+     },
+     {
+      "kind": "radius",
+      "curve": 4,
+      "r": 8
+     },
+     {
+      "kind": "fix",
+      "p": 5,
+      "x": 20,
+      "y": 15
+     },
+     {
+      "kind": "radius",
+      "curve": 5,
+      "r": 3
+     }
+    ],
+    "construction": []
+   },
+   "id": "s1"
+  },
+  {
+   "kind": "extrude",
+   "profile": "s1",
+   "distance": "h",
+   "symmetric": false,
+   "op": "new",
+   "id": "pad"
+  }
+ ]
+}
