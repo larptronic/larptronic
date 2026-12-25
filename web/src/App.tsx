@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Analysis } from './Analysis';
 import { capabilities, createBackend, type SimBackend } from './backend/api';
 import type { Command, Firmware, Mech, Part, Project, RunReport, Wire } from './backend/types';
@@ -8,7 +8,7 @@ import { Icon } from './icons';
 import { Button, Checkbox, CodeEditor, FileButton, NumberInput, Select, TextInput } from './widgets';
 import { MechEditor, NEW_MECH } from './MechEditor';
 import { isBoard, isPython, modelOf, partDef, PARTS, setProjectComponents, sketchFile } from './library';
-import { layoutOf, placement } from './parts';
+import { layoutOf, placement, thumbOf } from './parts';
 import type { PartDef } from './library';
 import { BenchView } from './render/BenchView';
 import { CircuitView } from './render/CircuitView';
@@ -217,10 +217,14 @@ export function App() {
   useLayoutEffect(() => {
     applyTheme(theme, themePref.accent);
   }, [theme, themePref.accent]);
+  // Palette thumbnails are painted from the theme's CSS, so they are redrawn after it is applied.
+  const [thumbRev, setThumbRev] = useState(0);
   useEffect(() => {
     viewRef.current?.setTheme();
     benchRef.current?.setTheme();
+    setThumbRev((r) => r + 1);
   }, [theme, themePref.accent]);
+  const [peek, setPeek] = useState<{ def: PartDef; top: number; left: number } | null>(null);
   useEffect(() => {
     const mq = systemDarkQuery();
     const onSystemChange = (e: MediaQueryListEvent) => setSystemDark(e.matches);
@@ -710,6 +714,14 @@ export function App() {
     ...[...new Set(PARTS.filter((d) => !d.board).map((d) => d.category[0]))].map((c): [string, PartDef[]] => [title(c), PARTS.filter((d) => !d.board && d.category[0] === c)]),
     ['Project components', project?.components ?? []],
   ];
+  const thumbs = useMemo(
+    () => new Map([...PARTS, ...(project?.components ?? [])].map((d) => [d.id, thumbOf(d.id)])),
+    [thumbRev, project?.components], // thumbRev: the applied theme
+  );
+  const showPeek = (d: PartDef, el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    setPeek({ def: d, top: Math.max(8, Math.min(r.top - 4, window.innerHeight - 220)), left: r.right + 10 });
+  };
 
   const accentInput = /^#[0-9a-f]{6}$/i.test(themePref.accent ?? '')
     ? themePref.accent!
@@ -858,7 +870,7 @@ export function App() {
         className={`${leftOpen ? '' : 'left-closed'} ${rightOpen ? '' : 'right-closed'}`}
         style={{ gridTemplateColumns: `${leftOpen ? `${leftWidth}px 7px ` : ''}minmax(0, 1fr)${rightOpen ? ` 7px ${rightWidth}px` : ''}` }}
       >
-        <nav className="palette" aria-label="Parts">
+        <nav className="palette" aria-label="Parts" onScroll={() => setPeek(null)}>
           <TextInput type="search" placeholder="Search parts…" aria-label="Search parts" value={filter} onChange={(e) => setFilter(e.target.value)} />
           <p className="muted palette-hint">Drag a part onto the bench, or click to add it.</p>
           {groups.map(([label, defs]) => {
@@ -871,13 +883,18 @@ export function App() {
                     <Button
                       key={d.id}
                       className="part"
-                      title={d.name || d.id}
                       disabled={!project}
                       draggable={!!project}
-                      onDragStart={(e) => onPartDragStart(e, d.id)}
+                      aria-describedby={peek?.def === d ? 'part-peek' : undefined}
+                      onDragStart={(e) => (setPeek(null), onPartDragStart(e, d.id))}
                       onClick={() => addPart(d.id)}
+                      onMouseEnter={(e) => showPeek(d, e.currentTarget)}
+                      onFocus={(e) => showPeek(d, e.currentTarget)}
+                      onMouseLeave={() => setPeek(null)}
+                      onBlur={() => setPeek(null)}
                     >
-                      {d.name || d.id.slice(5)}
+                      <img className="part-thumb" src={thumbs.get(d.id)} alt="" draggable={false} />
+                      <span className="part-name">{d.name || d.id.slice(5)}</span>
                     </Button>
                   ))}
                 </details>
@@ -885,6 +902,15 @@ export function App() {
             );
           })}
           <Button className="part new" aria-label="+ New component…" onClick={() => editComponent(NEW_COMPONENT)}><Icon name="plus" />New component…</Button>
+          {peek && (
+            <div id="part-peek" className="part-peek" role="tooltip" style={{ top: peek.top, left: peek.left }}>
+              <img src={thumbs.get(peek.def.id)} alt="" />
+              <strong>{peek.def.name || peek.def.id.slice(5)}</strong>
+              <small>
+                {peek.def.pins.length} pins · {peek.def.category.join(', ')}
+              </small>
+            </div>
+          )}
         </nav>
         <div
           className="resizer left"
@@ -1077,10 +1103,19 @@ export function App() {
                     ),
                   )}
                 {partDef(sel.kind)?.board?.mcu === 'ATmega328P' && (
-                  <label className="field">
+                  <div className="field">
                     Run .hex firmware
-                    <input type="file" accept=".hex" aria-label="Load HEX firmware" onChange={(e) => e.target.files?.[0] && loadHex(sel.id, e.target.files[0])} />
-                  </label>
+                    <FileButton
+                      input={{
+                        className: 'file-overlay',
+                        accept: '.hex',
+                        'aria-label': 'Load HEX firmware',
+                        onChange: (e) => (e.target.files?.[0] && loadHex(sel.id, e.target.files[0]), (e.target.value = '')),
+                      }}
+                    >
+                      Choose .hex…
+                    </FileButton>
+                  </div>
                 )}
                 {['ATmega328P', 'ESP32'].includes(partDef(sel.kind)?.board?.mcu ?? '') && (backend?.flash || capabilities().webSerial) && (
                   <>
@@ -1095,15 +1130,19 @@ export function App() {
                         </Select>
                       </label>
                     )}
-                    <label className="field">
-                      Flash a real board ({partDef(sel.kind)?.board?.mcu === 'ESP32' ? '.bin' : '.hex'})
-                      <input
-                        type="file"
-                        accept={partDef(sel.kind)?.board?.mcu === 'ESP32' ? '.bin' : '.hex'}
-                        aria-label="Flash firmware to a real board"
-                        onChange={(e) => e.target.files?.[0] && flashFile(sel.kind, e.target.files[0])}
-                      />
-                    </label>
+                    <div className="field">
+                      Flash a real board
+                      <FileButton
+                        input={{
+                          className: 'file-overlay',
+                          accept: partDef(sel.kind)?.board?.mcu === 'ESP32' ? '.bin' : '.hex',
+                          'aria-label': 'Flash firmware to a real board',
+                          onChange: (e) => (e.target.files?.[0] && flashFile(sel.kind, e.target.files[0]), (e.target.value = '')),
+                        }}
+                      >
+                        Choose {partDef(sel.kind)?.board?.mcu === 'ESP32' ? '.bin' : '.hex'}…
+                      </FileButton>
+                    </div>
                     {flashing && <p role="status">{flashing}</p>}
                   </>
                 )}

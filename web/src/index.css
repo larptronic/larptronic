@@ -290,7 +290,7 @@ main.left-closed > .palette, main.left-closed > .resizer.left, main.right-closed
   border: 1.5px solid transparent;
   border-radius: 2px;
   box-shadow: none;
-  padding: 4px 7px 4px 21px;
+  padding: 3px 7px 3px 21px;
   font-size: 12.5px;
   line-height: 1.35;
   white-space: nowrap;
@@ -299,6 +299,25 @@ main.left-closed > .palette, main.left-closed > .resizer.left, main.right-closed
   color: var(--text);
   cursor: grab;
 }
+.palette .part:not(.new) { display: flex; align-items: center; gap: 8px; }
+.palette .part-thumb { flex: none; width: 30px; height: 22px; object-fit: contain; pointer-events: none; }
+.palette .part-name { overflow: hidden; text-overflow: ellipsis; }
+.part-peek {
+  position: fixed;
+  z-index: 40;
+  display: grid;
+  gap: 3px;
+  width: 196px;
+  padding: 8px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: 2px;
+  box-shadow: 3px 3px 0 color-mix(in srgb, var(--border) 85%, transparent);
+  pointer-events: none;
+}
+.part-peek img { display: block; width: 100%; height: 128px; object-fit: contain; padding: 8px; box-sizing: border-box; background: var(--canvas); border-radius: 2px; }
+.part-peek strong { font-size: 12.5px; line-height: 1.3; }
+.part-peek small { font-size: 11px; color: var(--muted); }
 .palette .part::before {
   content: '';
   position: absolute;
@@ -432,7 +451,6 @@ aside p { margin: 4px 0; }
 .accent-custom.on { outline: 2px solid var(--text); outline-offset: 1px; }
 .accent-custom:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .field { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 6px 0; font-size: 12.5px; }
-.field input[type=file] { max-width: 170px; font-size: 11px; }
 .field input[type=range] { flex: 1; max-width: 170px; }
 .field select { padding: 4px 7px; }
 .field .select-wrap select { padding-right: 28px; }

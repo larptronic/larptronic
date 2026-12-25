@@ -42,7 +42,10 @@ interface PartNode {
   /** The plane that carries the part's artwork texture. */
   body: THREE.Mesh;
   group: THREE.Group;
-  outline: THREE.LineLoop;
+  /** Rounded frame around the part: diagnostics colour it; selection also shows its corner handles. */
+  outline: THREE.Group;
+  ring: THREE.MeshBasicMaterial;
+  handles: THREE.Group;
   glows: { key: string; mat: THREE.MeshBasicMaterial }[];
   pressed?: THREE.Mesh;
   /** Live screen texture, repainted only when the part's display content changes. */
@@ -183,14 +186,14 @@ export class CircuitView {
         n.screen.paint(d);
         n.screen.tex.needsUpdate = true;
       }
-      (n.outline.material as THREE.LineBasicMaterial).color.set(0x000000);
       n.outline.visible = false;
+      n.handles.visible = false;
     }
     for (const d of [...r.diagnostics].reverse()) {
       const n = this.nodes.get(d.entity.split('.')[0]);
       if (!n) continue;
       n.outline.visible = true;
-      (n.outline.material as THREE.LineBasicMaterial).color.set(d.severity === 'error' ? this.theme.error : this.theme.warning);
+      n.ring.color.set(d.severity === 'error' ? this.theme.error : this.theme.warning);
     }
     this.markSelection();
     this.invalidate();
@@ -199,10 +202,9 @@ export class CircuitView {
   private markSelection() {
     for (const id of this.selected) {
       const n = this.nodes.get(id);
-      if (n && !n.outline.visible) {
-        n.outline.visible = true;
-        (n.outline.material as THREE.LineBasicMaterial).color.set(this.theme.selection);
-      }
+      if (!n) continue;
+      if (!n.outline.visible) n.ring.color.set(this.theme.selection); // a diagnostic keeps its colour
+      n.outline.visible = n.handles.visible = true;
     }
   }
 
@@ -230,10 +232,7 @@ export class CircuitView {
       group.add(m);
       return { key: l.key(part), mat };
     });
-    const o = 3;
-    const pts = [[-o, o], [layout.w + o, o], [layout.w + o, -layout.h - o], [-o, -layout.h - o]].map(([x, y]) => new THREE.Vector3(x, y, 0.2));
-    const outline = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0 }));
-    outline.visible = false;
+    const { outline, ring, handles } = this.selectionFrame(layout.w, layout.h);
     group.add(outline);
     let pressed: THREE.Mesh | undefined;
     if (modelOf(part.kind) === 'button') {
@@ -260,7 +259,44 @@ export class CircuitView {
       group.add(m);
       screen = { tex, paint: (d) => draw(sctx, d), last: '' };
     }
-    return { part, body, group: outer, outline, glows, pressed, screen };
+    return { part, body, group: outer, outline, ring, handles, glows, pressed, screen };
+  }
+
+  /** A rounded frame 4 units outside a w × h part, 2.2 units thick, with square handles on its corners. */
+  private selectionFrame(w: number, h: number) {
+    const [o, t, r] = [4, 2.2, 5];
+    const rounded = (path: THREE.Path, x: number, y: number, rw: number, rh: number, rr: number) => {
+      path.moveTo(x + rr, y);
+      path.lineTo(x + rw - rr, y);
+      path.quadraticCurveTo(x + rw, y, x + rw, y + rr);
+      path.lineTo(x + rw, y + rh - rr);
+      path.quadraticCurveTo(x + rw, y + rh, x + rw - rr, y + rh);
+      path.lineTo(x + rr, y + rh);
+      path.quadraticCurveTo(x, y + rh, x, y + rh - rr);
+      path.lineTo(x, y + rr);
+      path.quadraticCurveTo(x, y, x + rr, y);
+      return path;
+    };
+    // World y is up: the part spans y 0 … −h.
+    const shape = rounded(new THREE.Shape(), -o - t / 2, -h - o - t / 2, w + 2 * o + t, h + 2 * o + t, r + t / 2) as THREE.Shape;
+    shape.holes.push(rounded(new THREE.Path(), -o + t / 2, -h - o + t / 2, w + 2 * o - t, h + 2 * o - t, r - t / 2));
+    const ring = new THREE.MeshBasicMaterial({ color: this.theme.selection, side: THREE.DoubleSide });
+    const outline = new THREE.Group();
+    outline.add(new THREE.Mesh(new THREE.ShapeGeometry(shape, 6), ring));
+    outline.position.z = 0.2;
+    const handles = new THREE.Group();
+    const fill = new THREE.MeshBasicMaterial({ color: this.theme.selection, side: THREE.DoubleSide });
+    const hole = new THREE.MeshBasicMaterial({ color: this.theme.canvas, side: THREE.DoubleSide });
+    for (const [x, y] of [[-o, o], [w + o, o], [w + o, -h - o], [-o, -h - o]]) {
+      const a = new THREE.Mesh(new THREE.PlaneGeometry(7, 7), fill);
+      const b = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 3.6), hole);
+      a.position.set(x, y, 0.01);
+      b.position.set(x, y, 0.02);
+      handles.add(a, b);
+    }
+    outline.add(handles);
+    outline.visible = handles.visible = false;
+    return { outline, ring, handles };
   }
 
   /** Draws a part's artwork at `level` texture pixels per unit; `ready` settles once its SVG is drawn. */

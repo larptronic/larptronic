@@ -724,6 +724,20 @@ export const layoutOf = (kind: string): PartLayout | undefined => {
   return userLayouts.get(def);
 };
 
+/** A part's artwork as an image URL for the palette, in the current theme, with no id label. */
+export function thumbOf(kind: string): string {
+  const l = layoutOf(kind);
+  if (!l) return '';
+  const part: Part = { id: '', kind, x: 0, y: 0 };
+  if (l.svg) return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(l.svg(part))}`;
+  const c = document.createElement('canvas');
+  [c.width, c.height] = [l.w * 2, l.h * 2];
+  const ctx = c.getContext('2d')!;
+  ctx.scale(2, 2);
+  l.draw(ctx, part);
+  return c.toDataURL();
+}
+
 /** Affine map of a part's turn and mirror: local (px, py) → [a·px + b·py + tx, c·px + d·py + ty]. */
 export type Placement = { w: number; h: number; m: [number, number, number, number, number, number] };
 

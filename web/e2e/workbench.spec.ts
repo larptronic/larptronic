@@ -754,3 +754,18 @@ test('zooming past the sharpness threshold keeps parts drawn until the sharper a
   await expect(canvas).toHaveAttribute('data-raster', '6');
   expect(far(await pixel(...board))).toBe(true);
 });
+
+test('the parts palette shows a thumbnail per part and a larger card on hover or focus', async ({ page }) => {
+  await open(page, 'blink');
+  const uno = page.getByRole('navigation', { name: 'Parts' }).getByRole('button', { name: /UNO R3/ });
+  await expect(uno.locator('img.part-thumb')).toHaveAttribute('src', /^data:image\/svg\+xml/);
+  await uno.hover();
+  const card = page.getByRole('tooltip');
+  await expect(card).toContainText('UNO R3');
+  await expect(card).toContainText(/\d+ pins/);
+  await expect(uno).toHaveAttribute('aria-describedby', 'part-peek');
+  await page.mouse.move(600, 400);
+  await expect(card).toHaveCount(0);
+  await uno.focus();
+  await expect(card).toBeVisible();
+});
