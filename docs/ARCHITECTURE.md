@@ -1169,7 +1169,7 @@ Deviations: the IR is serde data (JSON in tests), not postcard bytes yet; sketch
 - Profiles: one planar face per loop (lines, three-point arcs, circles). Nesting depth comes from area and point classification: holes and islands are found by the executor, as the IR leaves them to it.
 - Extrude along the sketch normal (a negative distance goes the other way; `symmetric` splits the distance across both sides) and revolve about the construction line. Each face is swept, then even depths are fused and odd ones cut, in depth order. `new`, `fuse` and `cut` apply the result to the body, and `boolean` folds tool bodies into the target.
 - Volume (`BRepGProp`) and triangle meshes (`BRepMesh`, outward winding, f32 positions in mm).
-- Errors are per feature: OCCT exceptions and failed builders become messages, ops on a missing profile or body say so, and the remaining op kinds report "not supported by the executor yet".
+- Errors are per feature: OCCT exceptions and failed builders become messages, and ops on a missing profile or body say so.
 - `lt cad <timeline.json> [--step out.step] [--stl out.stl]` regenerates a timeline, prints each body's volume and triangle count, and exports all bodies. If a feature fails, nothing is exported.
 - Tests check hand-computed volumes: a plate with a hole and an island, cut and fuse into the current body, full and quarter revolves, a boolean. They also check that the mesh's signed volume matches the B-rep's within 1%. CI installs OCCT with `scripts/occt-dev.sh` and sets `LT_REQUIRE_OCCT`, so the tests cannot pass on the stub.
 
@@ -1177,7 +1177,7 @@ Deviations:
 - System OCCT: Ubuntu's `libocct-*-dev` 7.6.3. Its packages leave out `NCollection_AliasedArray.hxx`, so the script fetches that header from the same OCCT tag into `target/`, checked by SHA-256.
 - No source build yet for macOS/Windows and no Emscripten build. Where OCCT is missing, the crate builds a stub whose every op fails with a message.
 - The ABI is per-op handles driven from Rust, not `execute(program_bytes)`.
-- Not yet in this slice:
+- Not yet in this slice (all but the cache and the app landed later, below):
   - fillet, chamfer and STEP import;
   - `TopoRef` resolution and naming history;
   - a shape cache keyed by input hash;
@@ -1200,6 +1200,24 @@ Deviations:
 - Round trip: a plate with two holes and a revolved ring is exported, imported and fused with a boss. The imported volume matches the exported one within 1e-6 relative, the M1b criterion.
 
 Deviations: no colours, names or assembly structure (`STEPCAFControl`/XDE); several solids in one file come in as one compound body; no healing (`ShapeFix`) of foreign files.
+
+**Naming, fillet and chamfer** done (`occt-bridge`, risk #2):
+- Every shape handle carries a naming map: a key per generated edge, such as `pad: lateral edge of curve 1` or `pad: end cap edge of curve 0`. The profile records which sketch curve each edge came from. Extrude and revolve name the start and end cap edge of each curve (`FirstShape`/`LastShape`) and the lateral edges its vertices swept (`Generated`). A lateral edge where two lines meet carries both curves' keys.
+- Each later operation carries the map on with OCCT's history: the profile-loop booleans, fuse/cut, pattern and mirror copies, fillet and chamfer. A sub-shape becomes its `Modified` images, or is kept if the result still holds it. `IsDeleted` is not used: `BRepFilletAPI_MakeFillet` reports untouched edges as deleted.
+- Fillet and chamfer turn each `TopoRef` into its key and pick the matching edges in the current body. With several matches, such as the two lateral edges of a line, the reference's `centroid` picks the edge with the nearest midpoint. There is no guessing:
+  - no match fails with "reference lost; reselect";
+  - several matches and no centroid fail with "N edges match…";
+  - two matches equally near fail too;
+  - a `cap` reference is a face and fails.
+- OCCT chains the edge to its tangent neighbours, as CAD tools do: a chamfer on an edge that runs into a fillet carries on round it.
+- Test: a block with a hole cut, a fillet on one vertical edge (by curve and centroid) and a chamfer on a top edge, against (r² − πr²/4)·L and d²/2·L. After the sketch is widened from 40 to 50 mm, the same references still pick the same edges and the volumes match again. The error cases are tested too.
+- Links `TKFillet`.
+
+Deviations:
+- Only edges are named: no faces yet (shell, draft and face selections need them), and no vertices.
+- When an edge is split, each piece keeps the key and the centroid picks one piece, not the whole chain.
+- A circle's lateral edge is its seam and cannot be filleted.
+- Keys are strings inside the executor; the UI will need the map back (key → edge) to make references from a pick.
 
 **Wires on the circuit canvas** done:
 - Wires are drawn as 3.5-unit ribbons with an outline in the canvas colour, instead of 1 px lines. A dot marks every wired pin, and a bigger one marks a pin where several wires meet.

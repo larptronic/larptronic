@@ -175,7 +175,9 @@ fn booleans_and_unsupported_ops_report_per_feature() {
     if !available() {
         return;
     }
-    assert_eq!(r.unwrap_err(), ["round: not supported by the executor yet"]);
+    // Each line's lateral edges are its two ends: without a position it fails.
+    let e = r.unwrap_err();
+    assert!(e.len() == 1 && e[0].contains("2 edges match"), "{e:?}");
     assert_eq!(ex.bodies().collect::<Vec<_>>(), ["a"]);
     assert!(close(ex.volume("a").unwrap(), 1750.0));
 }
@@ -315,6 +317,87 @@ fn step_round_trip_keeps_the_volume() {
         "{e:?}"
     );
     std::fs::remove_dir_all(dir).ok();
+}
+
+/// An edge reference: `gen` is the generator JSON, `at` an optional position.
+fn edge(feature: &str, generator: Value, at: Option<[f64; 3]>) -> Value {
+    let mut r = json!({"feature": feature, "generator": generator});
+    if let Some(c) = at {
+        r["centroid"] = json!(c);
+    }
+    r
+}
+
+/// A w×20×10 block with a ⌀6 hole cut through it, then a fillet on the vertical
+/// edge at (w, 0) and a chamfer on the top edge along y = 20 (not tangent to the
+/// fillet, which a chamfer would follow). The rectangle's curves are 0 bottom,
+/// 1 right, 2 top, 3 left.
+fn rounded_block(w: f64, fillet_at: Option<[f64; 3]>) -> (Executor, Result<(), Vec<String>>) {
+    run(vec![
+        ("s1", sketch(&[[0.0, 0.0, w, 20.0]], &[], false)),
+        ("pad", extrude("s1", "10 mm", false, "new")),
+        ("s2", sketch(&[], &[[10.0, 10.0, 3.0]], false)),
+        ("hole", extrude("s2", "10 mm", false, "cut")),
+        (
+            "round",
+            json!({"kind": "fillet", "radius": "2 mm",
+                   "edges": [edge("pad", json!({"kind": "lateral", "curve": 1}), fillet_at)]}),
+        ),
+        (
+            "bevel",
+            json!({"kind": "chamfer", "distance": "1 mm",
+                   "edges": [edge("pad", json!({"kind": "cap_edge", "curve": 2, "end": true}), None)]}),
+        ),
+    ])
+}
+
+#[test]
+fn fillet_and_chamfer_follow_named_edges_through_edits() {
+    // Fillet r on an edge of length L removes (r² − πr²/4)·L; a chamfer d on
+    // length L removes d²/2·L.
+    let expect = |w: f64| w * 200.0 - PI * 90.0 - (4.0 - PI) * 10.0 - 0.5 * w;
+    let (ex, r) = rounded_block(40.0, Some([40.0, 0.0, 5.0]));
+    if !available() {
+        assert!(r.unwrap_err()[0].contains("OpenCascade"));
+        return;
+    }
+    r.unwrap();
+    let v = ex.volume("pad").unwrap();
+    assert!(close(v, expect(40.0)), "{v} vs {}", expect(40.0));
+
+    // The sketch grows: the same references pick the same edges on the new shape.
+    // The stored position still sits nearer the (50, 0) edge than the (50, 20) one.
+    let (ex, r) = rounded_block(50.0, Some([40.0, 0.0, 5.0]));
+    r.unwrap();
+    let v = ex.volume("pad").unwrap();
+    assert!(close(v, expect(50.0)), "{v} vs {}", expect(50.0));
+
+    // A lateral edge of a line has two candidates: without a position it fails.
+    let (_, r) = rounded_block(40.0, None);
+    let e = r.unwrap_err();
+    assert!(
+        e[0].starts_with("round: ") && e[0].contains("2 edges match"),
+        "{e:?}"
+    );
+
+    // A curve the sketch does not have, and a face where an edge is needed.
+    let (_, r) = run(vec![
+        ("s1", sketch(&[[0.0, 0.0, 40.0, 20.0]], &[], false)),
+        ("pad", extrude("s1", "10 mm", false, "new")),
+        (
+            "round",
+            json!({"kind": "fillet", "radius": "2 mm",
+                   "edges": [edge("pad", json!({"kind": "lateral", "curve": 9}), None)]}),
+        ),
+        (
+            "bevel",
+            json!({"kind": "chamfer", "distance": "1 mm",
+                   "edges": [edge("pad", json!({"kind": "cap", "end": true}), None)]}),
+        ),
+    ]);
+    let e = r.unwrap_err();
+    assert!(e[0].contains("reference lost; reselect"), "{e:?}");
+    assert!(e[1].contains("a cap is a face"), "{e:?}");
 }
 
 #[test]
