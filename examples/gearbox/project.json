@@ -1,0 +1,29 @@
+{
+  "format": 1,
+  "name": "gearbox",
+  "parts": [
+    { "id": "psu", "kind": "core/psu-bench-30v10a", "params": { "v": 6.0, "i_lim": 3.0 }, "x": 0.0, "y": 0.0 },
+    { "id": "m1", "kind": "core/dc-gear-motor-tt", "x": 260.0, "y": 20.0 }
+  ],
+  "wires": [
+    { "id": "w1", "a": "psu.+", "b": "m1.1" },
+    { "id": "w2", "a": "psu.-", "b": "m1.2" }
+  ],
+  "mech": {
+    "bodies": [
+      { "id": "frame", "shape": { "box": [0.1, 0.02, 0.04] }, "pos": [0.02, 0.01, 0.0], "mass_kg": 0.3, "fixed": true },
+      { "id": "flywheel", "shape": { "cylinder": { "radius": 0.02, "height": 0.005, "axis": "z" } }, "pos": [0.0, 0.06, -0.008], "mass_kg": 0.2 },
+      { "id": "idler", "shape": { "cylinder": { "radius": 0.015, "height": 0.005, "axis": "z" } }, "pos": [0.02, 0.06, 0.0], "mass_kg": 0.008 },
+      { "id": "wheel", "shape": { "cylinder": { "radius": 0.02, "height": 0.005, "axis": "z" } }, "pos": [0.045, 0.06, 0.008], "mass_kg": 0.015 }
+    ],
+    "joints": [
+      { "id": "input", "a": "frame", "b": "flywheel", "anchor": [0.0, 0.06, -0.008], "axis": [0, 0, 1], "motor": "m1" },
+      { "id": "middle", "a": "frame", "b": "idler", "anchor": [0.02, 0.06, 0.0], "axis": [0, 0, 1] },
+      { "id": "output", "a": "frame", "b": "wheel", "anchor": [0.045, 0.06, 0.008], "axis": [0, 0, 1], "damping": 1.0 }
+    ],
+    "gears": [
+      { "a": "input", "b": "middle", "ratio": -0.3333333 },
+      { "a": "middle", "b": "output", "ratio": -0.25 }
+    ]
+  }
+}

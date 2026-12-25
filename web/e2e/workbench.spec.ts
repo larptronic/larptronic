@@ -380,6 +380,14 @@ test('3D bench: a servo turns a geared arm half as far', async ({ page }) => {
   await expect(page.getByTestId('bench-joints')).toContainText('output -3');
 });
 
+test('3D bench: a two-stage gearbox reports its output speed and torque', async ({ page }) => {
+  await open(page, 'gearbox');
+  await page.getByRole('button', { name: '3D bench' }).click();
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByTestId('bench-joints')).toContainText('output 12.1 rpm');
+  await expect(page.getByTestId('bench-joints')).toContainText('output 1.268 N·m');
+});
+
 test('3D bench: an HC-SR04 ranges the wall and the car brakes', async ({ page }) => {
   await open(page, 'sonar-car');
   await page.getByRole('button', { name: '3D bench' }).click();

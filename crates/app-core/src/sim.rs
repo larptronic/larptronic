@@ -132,6 +132,13 @@ pub struct MechReport {
     pub joints_deg: BTreeMap<String, f64>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub joints_mm: BTreeMap<String, f64>,
+    /// Speed of each joint a motor or a gear mesh turns.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub joints_rpm: BTreeMap<String, f64>,
+    /// Torque each gear mesh delivers to the joint it turns (N·m, positive along its speed's
+    /// axis).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub joints_nm: BTreeMap<String, f64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub contacts: Vec<[String; 2]>,
 }
@@ -1580,6 +1587,19 @@ impl Simulator {
             joints_mm: (def.joints.iter().enumerate())
                 .filter(|&(j, _)| m.world.kind(j) == physics::JointKind::Prismatic)
                 .map(|(j, d)| (d.id.clone(), round_to(f64::from(m.world.angle(j)) * 1e3, 1)))
+                .collect(),
+            joints_rpm: (def.joints.iter().enumerate())
+                .filter(|(j, d)| d.motor.is_some() || m.world.mesh_torque(*j).is_some())
+                .map(|(j, d)| {
+                    let rpm = f64::from(m.world.speed(j)) * 60.0 / core::f64::consts::TAU;
+                    (d.id.clone(), round_to(rpm, 1))
+                })
+                .collect(),
+            joints_nm: (def.joints.iter().enumerate())
+                .filter_map(|(j, d)| {
+                    let t = m.world.mesh_torque(j)?;
+                    Some((d.id.clone(), round_to(f64::from(t), 3)))
+                })
                 .collect(),
             contacts: (m.world.contacts().into_iter())
                 .map(|(a, b)| [def.bodies[a].id.clone(), def.bodies[b].id.clone()])

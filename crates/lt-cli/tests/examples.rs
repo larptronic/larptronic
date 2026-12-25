@@ -1574,6 +1574,56 @@ fn gear_arm_turns_half_as_far_the_other_way_in_both_modes() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("driven through one mesh only"));
 }
 
+#[test]
+fn gearbox_reports_the_hand_computed_output_speed_and_torque() {
+    // TT gear motor (core/dc-gear-motor-tt): r, k, friction, built-in gear; 6 V bench supply.
+    let (r, k, f, g, v) = (4.0, 0.00537, 8e-7, 48.0, 6.0);
+    // Two stages, −1/3 then −1/4, and a brake of 1 N·m per rad/s on the output.
+    let (r1, r2, c) = (-0.3333333, -0.25, 1.0);
+    let ratio: f64 = r1 * r2;
+    // Steady state: the motor's torque at the input, g·(k·i − f·g·ω) with i = (v − k·g·ω)/r,
+    // equals the brake seen through the train, ratio²·c·ω.
+    let w = g * k * v / r / (g * g * k * k / r + g * g * f + ratio * ratio * c);
+    let rpm = |w: f64| w * 60.0 / std::f64::consts::TAU;
+    let rep = run("gearbox", "2s");
+    assert!(codes(&rep).is_empty(), "{:?}", codes(&rep));
+    let m = &rep["mech"];
+    let at = |key: &str, j: &str| m[key][j].as_f64().unwrap();
+    let close = |got: f64, want: f64| (got - want).abs() <= 0.002 * want.abs() + 0.05;
+    for (j, want) in [("input", w), ("middle", r1 * w), ("output", ratio * w)] {
+        assert!(close(at("joints_rpm", j), rpm(want)), "{j}: {m}");
+    }
+    // The output delivers c·ω_out; the middle shaft carries it at the second stage's ratio.
+    let (out, mid) = (c * ratio * w, c * ratio * w * r2);
+    assert!((at("joints_nm", "output") - out).abs() < 2e-3, "{m}");
+    assert!((at("joints_nm", "middle") - mid).abs() < 2e-3, "{m}");
+    let out = Command::new(env!("CARGO_BIN_EXE_lt"))
+        .args([
+            "run",
+            examples().join("gearbox").to_str().unwrap(),
+            "--for",
+            "2s",
+        ])
+        .output()
+        .unwrap();
+    let summary = String::from_utf8_lossy(&out.stdout);
+    assert!(summary.contains(", 12.1 rpm, 1.268 N·m"), "{summary}");
+    // A brake fights a servo's position loop: refused.
+    let bad = variant("gear-arm", "brake", |d| {
+        edit_file(
+            &d.join("project.json"),
+            "\"servo\": \"s1\",",
+            "\"servo\": \"s1\", \"damping\": 0.1,",
+        );
+    });
+    let out = Command::new(env!("CARGO_BIN_EXE_lt"))
+        .args(["run", bad.to_str().unwrap(), "--for", "0.1s"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("without a servo"));
+}
+
 fn battery_avg_ma(r: &serde_json::Value) -> f64 {
     let bat = r["supplies"]
         .as_array()

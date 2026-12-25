@@ -259,9 +259,15 @@ fn run_cmd(args: &[String]) -> Result<(), String> {
                 _ if j.kind == physics::JointKind::Fixed => "rigid".into(),
                 _ => "free".into(),
             };
-            let at = (r.joints_deg.get(&j.id).map(|d| format!(" at {d:.1}°")))
+            let mut at = (r.joints_deg.get(&j.id).map(|d| format!(" at {d:.1}°")))
                 .or_else(|| r.joints_mm.get(&j.id).map(|d| format!(" at {d:.1} mm")))
                 .unwrap_or_default();
+            if let Some(rpm) = r.joints_rpm.get(&j.id) {
+                at += &format!(", {rpm:.1} rpm");
+            }
+            if let Some(nm) = r.joints_nm.get(&j.id) {
+                at += &format!(", {nm:.3} N·m");
+            }
             let kind = serde_json::to_value(j.kind).expect("kind serializes");
             println!(
                 "joint {} ({}): {by}{at}",
