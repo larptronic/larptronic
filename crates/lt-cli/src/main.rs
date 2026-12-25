@@ -5,6 +5,7 @@
 //!   lt pack validate <pack-dir>
 //!   lt pack schema
 //!   lt flash <firmware.hex | app.bin> --port <port> [--baud 115200]   (no args: list ports)
+//!   lt cad <timeline.json>   (regenerates the part on OpenCascade, prints each body's volume)
 
 use app_core::{Stimulus, Timeline};
 use sim_core::PS_PER_MS;
@@ -19,7 +20,8 @@ fn main() -> ExitCode {
         Some("run") => run_cmd(&args[1..]),
         Some("pack") => pack_cmd(&args[1..]),
         Some("flash") => flash_cmd(&args[1..]),
-        _ => Err("usage:\n  lt build <sketch.ino> [-o out.wasm] [--board mega]\n  lt run <project-dir> [--for 2s] [--stim file.json] [--json]\n  lt pack validate <pack-dir>\n  lt pack schema\n  lt flash <firmware.hex | app.bin> --port <port> [--baud 115200]".into()),
+        Some("cad") => cad_cmd(&args[1..]),
+        _ => Err("usage:\n  lt build <sketch.ino> [-o out.wasm] [--board mega]\n  lt run <project-dir> [--for 2s] [--stim file.json] [--json]\n  lt pack validate <pack-dir>\n  lt pack schema\n  lt flash <firmware.hex | app.bin> --port <port> [--baud 115200]\n  lt cad <timeline.json>".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -35,6 +37,32 @@ fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
         .position(|a| a == name)
         .and_then(|i| args.get(i + 1))
         .map(String::as_str)
+}
+
+/// Regenerates a CAD timeline from its first feature and reports the bodies.
+fn cad_cmd(args: &[String]) -> Result<(), String> {
+    let path = args.first().ok_or("usage: lt cad <timeline.json>")?;
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+    let timeline: cad_kernel::Timeline =
+        serde_json::from_str(&text).map_err(|e| format!("{path}: {e}"))?;
+    let report = |errs: Vec<cad_kernel::timeline::FeatureError>| {
+        errs.iter()
+            .map(|e| format!("{}: {}", e.feature, e.message))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let program = timeline.regen_plan(0).map_err(report)?;
+    let mut ex = occt_bridge::Executor::new();
+    let result = ex.run(&program);
+    for body in ex.bodies() {
+        let tris = match ex.mesh(body, 0.1) {
+            Some(Ok(m)) => format!("{} triangles", m.indices.len() / 3),
+            Some(Err(e)) => format!("mesh failed: {e}"),
+            None => String::new(),
+        };
+        println!("{body}: {:.3} mm³, {tris}", ex.volume(body).unwrap_or(0.0));
+    }
+    result.map_err(report)
 }
 
 /// Programs a real board: an Intel HEX into an Uno/Nano bootloader, a `.bin` into an ESP32.

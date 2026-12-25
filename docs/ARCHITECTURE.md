@@ -1162,7 +1162,26 @@ Deviations: no `faer`, no cluster decomposition and a numeric Jacobian: one dens
 - `TopoRef` = feature id + generator (lateral face/edge from a sketch curve, cap, cap edge) + optional centroid fingerprint.
 - Errors are collected per feature: a wrong dimension (length vs angle), a conflicting or unconverged sketch, an open or branched profile, a missing body, a non-construction revolve axis, a bad count. A feature that uses a failed one reports "uses failed feature X".
 
-Deviations: the IR is serde data (JSON in tests), not postcard bytes yet; sketches sit on principal or datum planes only (not on faces); no hole detection inside profiles (left to the executor); patterns and mirrors take whole features, not faces; Sweep/Loft/Shell op variants not reserved yet; nothing evaluates the IR until the OCCT executor lands.
+Deviations: the IR is serde data (JSON in tests), not postcard bytes yet; sketches sit on principal or datum planes only (not on faces); no hole detection inside profiles (left to the executor); patterns and mirrors take whole features, not faces; Sweep/Loft/Shell op variants not reserved yet.
+
+**OCCT executor, first slice** done (crate `occt-bridge`, native only):
+- A C++ executor over OpenCascade 7.6 (`cpp/executor.cpp`) exposes a C ABI of opaque shape handles. The Rust `Executor` walks the `OpProgram` op by op and keeps profiles by sketch feature id and bodies by name, so a later regeneration can send only the ops from the edited feature on.
+- Profiles: one planar face per loop (lines, three-point arcs, circles). Nesting depth comes from area and point classification: holes and islands are found by the executor, as the IR leaves them to it.
+- Extrude along the sketch normal (a negative distance goes the other way; `symmetric` splits the distance across both sides) and revolve about the construction line. Each face is swept, then even depths are fused and odd ones cut, in depth order. `new`, `fuse` and `cut` apply the result to the body, and `boolean` folds tool bodies into the target.
+- Volume (`BRepGProp`) and triangle meshes (`BRepMesh`, outward winding, f32 positions in mm).
+- Errors are per feature: OCCT exceptions and failed builders become messages, ops on a missing profile or body say so, and the remaining op kinds report "not supported by the executor yet".
+- `lt cad <timeline.json>` regenerates a timeline and prints each body's volume and triangle count.
+- Tests check hand-computed volumes: a plate with a hole and an island, cut and fuse into the current body, full and quarter revolves, a boolean. They also check that the mesh's signed volume matches the B-rep's within 1%. CI installs OCCT with `scripts/occt-dev.sh` and sets `LT_REQUIRE_OCCT`, so the tests cannot pass on the stub.
+
+Deviations:
+- System OCCT: Ubuntu's `libocct-*-dev` 7.6.3. Its packages leave out `NCollection_AliasedArray.hxx`, so the script fetches that header from the same OCCT tag into `target/`, checked by SHA-256.
+- No source build yet for macOS/Windows and no Emscripten build. Where OCCT is missing, the crate builds a stub whose every op fails with a message.
+- The ABI is per-op handles driven from Rust, not `execute(program_bytes)`.
+- Not yet in this slice:
+  - fillet, chamfer, patterns, mirror and STEP import;
+  - `TopoRef` resolution and naming history;
+  - export, and a shape cache keyed by input hash;
+  - the desktop app and the 3D view.
 
 **Wires on the circuit canvas** done:
 - Wires are drawn as 3.5-unit ribbons with an outline in the canvas colour, instead of 1 px lines. A dot marks every wired pin, and a bigger one marks a pin where several wires meet.
