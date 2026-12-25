@@ -1,8 +1,9 @@
-// 3D bench (§6.6): the project's rigid bodies at the poses the core reports. Perspective
-// camera with orbit controls; renders on demand (camera moves, new poses), y up, metres.
+// 3D bench (§6.6): the project's rigid bodies at the poses the core reports, or the bodies of
+// a regenerated CAD timeline. Perspective camera with orbit controls; renders on demand
+// (camera moves, new poses), y up, metres.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import type { Mech, MechReport } from '../backend/types';
+import type { CadResult, Mech, MechReport } from '../backend/types';
 
 const COLORS = [0x3b82f6, 0xf59e0b, 0x10b981, 0xef4444, 0x8b5cf6, 0x14b8a6];
 
@@ -74,12 +75,7 @@ export class BenchView {
 
   /** Rebuilds the bodies from the project's definitions, at their start poses. */
   setMech(mech: Mech | undefined) {
-    for (const m of this.bodies.values()) {
-      this.scene.remove(m);
-      m.geometry.dispose();
-      (m.material as THREE.Material).dispose();
-    }
-    this.bodies.clear();
+    this.clear();
     mech?.bodies.forEach((b, i) => {
       const s = b.shape;
       const geo =
@@ -97,13 +93,43 @@ export class BenchView {
       this.scene.add(mesh);
       this.bodies.set(b.id, mesh);
     });
+    this.frameAll(0.1);
+  }
+
+  /** Shows a CAD result's bodies, from mm with z up to the bench's metres with y up. */
+  setCad(cad: CadResult | undefined) {
+    this.clear();
+    cad?.bodies.forEach((b, i) => {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(b.positions, 3));
+      geo.setIndex(b.indices);
+      geo.scale(0.001, 0.001, 0.001).rotateX(-Math.PI / 2);
+      geo.computeVertexNormals();
+      const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: COLORS[i % COLORS.length], roughness: 0.5 }));
+      this.scene.add(mesh);
+      this.bodies.set(b.name, mesh);
+    });
+    this.frameAll(0.01);
+  }
+
+  private clear() {
+    for (const m of this.bodies.values()) {
+      this.scene.remove(m);
+      m.geometry.dispose();
+      (m.material as THREE.Material).dispose();
+    }
+    this.bodies.clear();
+  }
+
+  /** Frames every body, as if at least `minRadius` m across. */
+  private frameAll(minRadius: number) {
     this.select(this.selected);
     // Frame the start poses, looking from the same side as before.
     const box = new THREE.Box3();
     this.bodies.forEach((m) => box.expandByObject(m));
     if (!box.isEmpty()) {
       const c = box.getCenter(new THREE.Vector3());
-      const r = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 0.1);
+      const r = Math.max(box.getSize(new THREE.Vector3()).length() / 2, minRadius);
       this.controls.target.copy(c);
       this.camera.position.copy(c).add(new THREE.Vector3(0.16, 0.13, 0.38).setLength(r * 3.5));
       this.controls.update();
@@ -138,7 +164,7 @@ export class BenchView {
     cancelAnimationFrame(this.frame);
     this.ro.disconnect();
     this.controls.dispose();
-    this.setMech(undefined);
+    this.clear();
     this.grid?.geometry.dispose();
     this.renderer.dispose();
   }

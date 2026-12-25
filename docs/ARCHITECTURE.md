@@ -1177,7 +1177,7 @@ Deviations:
 - System OCCT: Ubuntu's `libocct-*-dev` 7.6.3. Its packages leave out `NCollection_AliasedArray.hxx`, so the script fetches that header from the same OCCT tag into `target/`, checked by SHA-256.
 - No source build yet for macOS/Windows and no Emscripten build. Where OCCT is missing, the crate builds a stub whose every op fails with a message.
 - The ABI is per-op handles driven from Rust, not `execute(program_bytes)`.
-- Not yet in this slice (all but the cache and the app landed later, below):
+- Not yet in this slice (all but the cache landed later, below):
   - fillet, chamfer and STEP import;
   - `TopoRef` resolution and naming history;
   - a shape cache keyed by input hash;
@@ -1218,6 +1218,18 @@ Deviations:
 - When an edge is split, each piece keeps the key and the centroid picks one piece, not the whole chain.
 - A circle's lateral edge is its seam and cannot be filleted.
 - Keys are strings inside the executor; the UI will need the map back (key → edge) to make references from a pick.
+
+**CAD view in the app** done (desktop):
+- A CAD view sits next to Circuit and 3D bench. "Open timeline…" reads a timeline JSON. The desktop app regenerates it with the executor through the `cad_regen` Tauri command and shows each body in the bench's three.js view. The panel lists each body's volume and each failed feature's message.
+- Meshes travel as JSON number arrays (chordal deflection 0.1 mm), in mm with z up. The view scales them to metres with y up, as the bench is.
+- `lt_cli::cad_regen` is the one regeneration path: parse, plan, resolve import paths, run. Both `lt cad` and the Tauri command use it. The command runs it on a blocking thread, as the executor's handles are not `Send`.
+- On the web the panel says regeneration needs the desktop app, as there is no Emscripten build of the executor yet.
+- Checks: an e2e test covers the web message and checks that the circuit's edit toolbar is hidden in the CAD view. The desktop panel was checked by screenshot with mocked Tauri IPC and real meshes from `lt cad`. The desktop app starts under Xvfb with the command registered.
+
+Deviations:
+- View only: no feature tree, no editing, no picking of edges for references.
+- The timeline is a file outside the project: imports resolve against the app's working directory, and nothing is saved with the project.
+- Each open regenerates from scratch (no shape cache yet).
 
 **Wires on the circuit canvas** done:
 - Wires are drawn as 3.5-unit ribbons with an outline in the canvas colour, instead of 1 px lines. A dot marks every wired pin, and a bigger one marks a pin where several wires meet.

@@ -249,6 +249,30 @@ fn project_path(dir: &Path, rel: &str) -> Result<PathBuf, String> {
     Ok(dir.join(p))
 }
 
+/// Regenerates a CAD timeline (JSON) with the OCCT executor: each body's volume
+/// and mesh (mm), and one "feature: message" per failed feature.
+#[tauri::command]
+async fn cad_regen(timeline: String) -> Result<serde_json::Value, String> {
+    // The executor's handles are not Send, so it lives and dies on the blocking thread.
+    tauri::async_runtime::spawn_blocking(move || {
+        // shortcut: imports resolve against the working directory, as the webview gives
+        // no file path; resolve against the project folder once timelines live in it.
+        let (ex, mut errors) = lt_cli::cad_regen(&timeline, Path::new(""))?;
+        let mut bodies = Vec::new();
+        for b in ex.bodies() {
+            match ex.mesh(b, 0.1) {
+                Some(Ok(m)) => bodies.push(serde_json::json!({"name": b, "volume": ex.volume(b),
+                    "positions": m.positions, "indices": m.indices})),
+                Some(Err(e)) => errors.push(format!("{b}: mesh failed: {e}")),
+                None => {}
+            }
+        }
+        Ok(serde_json::json!({"bodies": bodies, "errors": errors}))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 fn write_project(dir: PathBuf, files: BTreeMap<String, Vec<u8>>) -> Result<(), String> {
     for (rel, bytes) in &files {
@@ -304,6 +328,7 @@ fn main() {
         .manage(core)
         .invoke_handler(tauri::generate_handler![
             subscribe,
+            cad_regen,
             load,
             execute,
             history,

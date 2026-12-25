@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Analysis } from './Analysis';
 import { capabilities, createBackend, type SimBackend } from './backend/api';
+import type { CadResult } from './backend/types';
 import type { Command, Firmware, Mech, Part, Project, RunReport, Wire } from './backend/types';
 import { seat } from './breadboard';
 import { ComponentEditor, NEW_COMPONENT } from './ComponentEditor';
@@ -152,7 +153,8 @@ export function App() {
   const viewRef = useRef<CircuitView | null>(null);
   const benchCanvas = useRef<HTMLCanvasElement>(null);
   const benchRef = useRef<BenchView | null>(null);
-  const [view, setView] = useState<'circuit' | 'bench'>('circuit');
+  const [view, setView] = useState<'circuit' | 'bench' | 'cad'>('circuit');
+  const [cad, setCad] = useState<{ name: string; result?: CadResult; error?: string }>();
   const outRef = useRef<HTMLPreElement>(null);
   const [backend, setBackend] = useState<SimBackend | null>(null);
   const [examples, setExamples] = useState<string[]>([]);
@@ -543,18 +545,30 @@ export function App() {
 
   const mech = project?.mech;
   const bench = view === 'bench' && !!mech;
+  const cadView = view === 'cad';
+  // The 3D bench and the CAD view share one canvas and renderer; one shows at a time.
   useEffect(() => {
-    if (!bench || !benchCanvas.current) return;
+    if (!(bench || cadView) || !benchCanvas.current) return;
     const b = new BenchView(benchCanvas.current, setBenchSel);
     benchRef.current = b;
     return () => {
       b.dispose();
       benchRef.current = null;
     };
-  }, [bench]);
-  useEffect(() => benchRef.current?.setMech(mech), [mech, bench]);
-  useEffect(() => benchRef.current?.select(benchSel), [benchSel, bench]);
-  useEffect(() => benchRef.current?.setPoses(report?.mech), [report, mech, bench]);
+  }, [bench, cadView]);
+  useEffect(() => void (bench && benchRef.current?.setMech(mech)), [mech, bench]);
+  useEffect(() => void (cadView && benchRef.current?.setCad(cad?.result)), [cad, cadView]);
+  useEffect(() => benchRef.current?.select(benchSel), [benchSel, bench, cadView]);
+  useEffect(() => void (bench && benchRef.current?.setPoses(report?.mech)), [report, mech, bench]);
+  const openCad = async (file?: File) => {
+    if (!file || !backend?.cad) return;
+    setCad({ name: file.name });
+    try {
+      setCad({ name: file.name, result: await backend.cad(await file.text()) });
+    } catch (e) {
+      setCad({ name: file.name, error: e instanceof Error ? e.message : String(e) });
+    }
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -932,7 +946,31 @@ export function App() {
           onDrop={onStageDrop}
         >
           <canvas ref={canvasRef} className="viewport" data-testid="circuit" />
-          {bench && <canvas ref={benchCanvas} className="viewport bench" data-testid="bench" />}
+          {(bench || cadView) && <canvas ref={benchCanvas} className="viewport bench" data-testid="bench" />}
+          {cadView && (
+            <div className="cad-panel" data-testid="cad-panel">
+              {backend?.cad ? (
+                <>
+                  <FileButton input={{ className: 'file-overlay', accept: '.json,application/json', 'aria-label': 'Open CAD timeline', onChange: (e) => (openCad(e.target.files?.[0]), (e.target.value = '')) }}>
+                    Open timeline…
+                  </FileButton>
+                  {cad && <p className="muted">{cad.name}{!cad.result && !cad.error && ' — regenerating…'}</p>}
+                  {cad?.result?.bodies.map((b) => (
+                    <p key={b.name}>
+                      {b.name}: {b.volume.toFixed(1)} mm³
+                    </p>
+                  ))}
+                  {[...(cad?.result?.errors ?? []), ...(cad?.error ? [cad.error] : [])].map((e) => (
+                    <p key={e} className="cad-error" role="alert">
+                      {e}
+                    </p>
+                  ))}
+                </>
+              ) : (
+                <p>CAD regeneration runs on OpenCascade in the desktop app; the web build cannot run it yet.</p>
+              )}
+            </div>
+          )}
           {dragOver && <div className="drop-hint" aria-hidden="true">Drop to add</div>}
           <Button className="panel-tab left" aria-label={leftOpen ? 'Hide parts panel' : 'Show parts panel'} aria-expanded={leftOpen} title={leftOpen ? 'Hide parts panel' : 'Show parts panel'} onClick={() => togglePanel('left')}>
             <Icon name={leftOpen ? 'chevron-left' : 'chevron-right'} />
@@ -940,7 +978,7 @@ export function App() {
           <Button className="panel-tab right" aria-label={rightOpen ? 'Hide inspector panel' : 'Show inspector panel'} aria-expanded={rightOpen} title={rightOpen ? 'Hide inspector panel' : 'Show inspector panel'} onClick={() => togglePanel('right')}>
             <Icon name={rightOpen ? 'chevron-right' : 'chevron-left'} />
           </Button>
-          {project && !bench && (
+          {project && !bench && !cadView && (
             <div className="canvas-tools" role="toolbar" aria-label="Edit">
               {(
                 [
@@ -960,8 +998,9 @@ export function App() {
           )}
           {project && (
             <div className="views" role="group" aria-label="View">
-              {mech && <Button className={view === 'circuit' ? 'on' : ''} onClick={() => setView('circuit')}>Circuit</Button>}
+              <Button className={view === 'circuit' ? 'on' : ''} onClick={() => setView('circuit')}>Circuit</Button>
               {mech && <Button className={view === 'bench' ? 'on' : ''} onClick={() => setView('bench')}>3D bench</Button>}
+              <Button className={view === 'cad' ? 'on' : ''} onClick={() => setView('cad')}>CAD</Button>
               <Button aria-label={mech ? 'Edit bench…' : '+ 3D bench…'} onClick={() => editMech()}>
                 {!mech && <Icon name="plus" />}
                 {mech ? 'Edit bench…' : '3D bench…'}

@@ -140,3 +140,10 @@ export interface Firmware {
   wasm: Uint8Array;
   script?: string;
 }
+
+/** A regenerated CAD timeline: each body's volume (mm³) and triangle mesh (mm, z up), and
+ *  one "feature: message" per failed feature. */
+export interface CadResult {
+  bodies: { name: string; volume: number; positions: number[]; indices: number[] }[];
+  errors: string[];
+}
