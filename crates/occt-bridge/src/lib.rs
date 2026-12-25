@@ -3,8 +3,8 @@
 //! the edited feature on. Profiles are kept by sketch feature id, bodies by name.
 //!
 //! Profiles, extrude, revolve (new, fuse, cut), boolean, linear and circular
-//! patterns, mirror, volume, triangle meshes, STEP and STL export. Fillet,
-//! chamfer and STEP import report "not supported by the executor yet".
+//! patterns, mirror, STEP import, volume, triangle meshes, STEP and STL export.
+//! Fillet and chamfer report "not supported by the executor yet".
 
 use std::collections::{BTreeMap, HashMap};
 #[cfg(occt)]
@@ -36,6 +36,7 @@ unsafe extern "C" {
     fn lt_clone(h: *const c_void) -> *mut c_void;
     fn lt_transform(h: *const c_void, kind: i32, d: *const f64) -> *mut c_void;
     fn lt_write_step(hs: *const *const c_void, n: i32, path: *const c_char) -> i32;
+    fn lt_read_step(path: *const c_char) -> *mut c_void;
     fn lt_volume(h: *const c_void) -> f64;
     fn lt_mesh(
         h: *const c_void,
@@ -88,6 +89,9 @@ mod stub {
     }
     pub unsafe fn lt_write_step(_: *const *const c_void, _: i32, _: *const c_char) -> i32 {
         -1
+    }
+    pub unsafe fn lt_read_step(_: *const c_char) -> *mut c_void {
+        std::ptr::null_mut()
     }
     pub unsafe fn lt_volume(_: *const c_void) -> f64 {
         0.0
@@ -446,6 +450,14 @@ impl Executor {
             } => self.repeat(body, features, 2, |t, _| {
                 moved(t, 3, &[frame.origin, frame.normal()].concat())
             }),
+            // The path is used as given: callers resolve it against the project folder.
+            Op::ImportStep { feature, path } => {
+                let c = std::ffi::CString::new(path.as_str()).map_err(|e| e.to_string())?;
+                let s = wrap(unsafe { lt_read_step(c.as_ptr()) })
+                    .map_err(|e| format!("{path}: {e}"))?;
+                self.bodies.insert(feature.clone(), s);
+                Ok(())
+            }
             _ => Err("not supported by the executor yet".into()),
         }
     }
