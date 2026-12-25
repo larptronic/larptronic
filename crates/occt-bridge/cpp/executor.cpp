@@ -23,6 +23,7 @@
 #include <Message_PrinterOStream.hxx>
 #include <Interface_Static.hxx>
 #include <Poly_Triangulation.hxx>
+#include <STEPControl_Reader.hxx>
 #include <STEPControl_Writer.hxx>
 #include <Standard_Failure.hxx>
 #include <TopExp_Explorer.hxx>
@@ -98,6 +99,9 @@ template <class F> TopoDS_Shape sweep_all(const Profile &p, F sweep) {
   }
   return acc;
 }
+
+// The STEP translator reports transfer statistics on stdout; keep it quiet.
+void quiet() { Message::DefaultMessenger()->RemovePrinters(STANDARD_TYPE(Message_PrinterOStream)); }
 
 } // namespace
 
@@ -253,14 +257,27 @@ int lt_write_step(const void *const *hs, int n, const char *path) {
     BRep_Builder b;
     b.MakeCompound(all);
     for (int i = 0; i < n; i++) b.Add(all, static_cast<const LtShape *>(hs[i])->shape);
-    // The STEP translator reports transfer statistics on stdout; keep it quiet.
-    Message::DefaultMessenger()->RemovePrinters(STANDARD_TYPE(Message_PrinterOStream));
+    quiet();
     STEPControl_Writer w;
     Interface_Static::SetCVal("write.step.schema", "AP214IS");
     Interface_Static::SetCVal("write.step.unit", "MM");
     if (w.Transfer(all, STEPControl_AsIs) != IFSelect_RetDone) throw Standard_Failure("STEP transfer failed");
     if (w.Write(path) != IFSelect_RetDone) throw Standard_Failure("cannot write the STEP file");
     return 0;
+  });
+}
+
+// Reads every root of a STEP file as one shape, in mm.
+void *lt_read_step(const char *path) {
+  return guard<void *>(nullptr, [&]() -> void * {
+    quiet();
+    STEPControl_Reader r;
+    Interface_Static::SetCVal("xstep.cascade.unit", "MM");
+    if (r.ReadFile(path) != IFSelect_RetDone) throw Standard_Failure("cannot read the STEP file");
+    if (r.TransferRoots() == 0) throw Standard_Failure("the STEP file has no shapes");
+    TopoDS_Shape s = r.OneShape();
+    if (s.IsNull()) throw Standard_Failure("the STEP file has no shapes");
+    return new LtShape{s, {}, false};
   });
 }
 

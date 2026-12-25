@@ -53,7 +53,14 @@ fn cad_cmd(args: &[String]) -> Result<(), String> {
             .collect::<Vec<_>>()
             .join("\n")
     };
-    let program = timeline.regen_plan(0).map_err(report)?;
+    let mut program = timeline.regen_plan(0).map_err(report)?;
+    // Imported files are named relative to the timeline's folder.
+    let base = Path::new(path).parent().unwrap_or(Path::new(""));
+    for op in &mut program.ops {
+        if let cad_kernel::Op::ImportStep { path: p, .. } = op {
+            *p = base.join(&*p).to_string_lossy().into_owned();
+        }
+    }
     let mut ex = occt_bridge::Executor::new();
     let result = ex.run(&program);
     let mut meshes = Vec::new();

@@ -1192,7 +1192,14 @@ Deviations:
 Deviations:
 - Patterns and mirrors repeat whole features, not faces, as the IR already does.
 - Copies are fused or cut one at a time: fine for tens of copies; a large pattern needs one boolean with all copies as tools.
-- STEP export has no colours or names per body yet (needs `STEPCAFControl`), and there is no STEP round-trip test until STEP import lands.
+- STEP export has no colours or names per body yet (needs `STEPCAFControl`).
+
+**STEP import** done (`occt-bridge`):
+- `ImportStep` reads every root of the file with `STEPControl_Reader` (units mm) into one shape, a new body named by the feature, so later features fuse, cut or pattern onto it like any body.
+- The executor opens the path as given; `lt cad` resolves it against the timeline's folder. A missing or unreadable file fails the feature with the path in the message.
+- Round trip: a plate with two holes and a revolved ring is exported, imported and fused with a boss. The imported volume matches the exported one within 1e-6 relative, the M1b criterion.
+
+Deviations: no colours, names or assembly structure (`STEPCAFControl`/XDE); several solids in one file come in as one compound body; no healing (`ShapeFix`) of foreign files.
 
 **Wires on the circuit canvas** done:
 - Wires are drawn as 3.5-unit ribbons with an outline in the canvas colour, instead of 1 px lines. A dot marks every wired pin, and a bigger one marks a pin where several wires meet.

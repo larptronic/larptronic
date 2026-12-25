@@ -262,6 +262,62 @@ fn exports_step_and_stl() {
 }
 
 #[test]
+fn step_round_trip_keeps_the_volume() {
+    // A plate with two holes and a revolved ring fused on: planes, cylinders and a torus-free revolve.
+    let (ex, r) = run(vec![
+        (
+            "s1",
+            sketch(
+                &[[0.0, 0.0, 60.0, 30.0]],
+                &[[15.0, 15.0, 4.0], [45.0, 15.0, 4.0]],
+                false,
+            ),
+        ),
+        ("plate", extrude("s1", "8 mm", false, "new")),
+        ("s2", sketch(&[[5.0, 0.0, 10.0, 10.0]], &[], true)),
+        (
+            "ring",
+            json!({"kind": "revolve", "profile": "s2", "axis": 4, "angle": "360 deg", "op": "fuse"}),
+        ),
+    ]);
+    if !available() {
+        return;
+    }
+    r.unwrap();
+    let v = ex.volume("plate").unwrap();
+    let dir = std::env::temp_dir().join(format!("lt-roundtrip-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let step = dir.join("plate.step");
+    let path = step.to_str().unwrap();
+    ex.write_step(&["plate"], path).unwrap();
+
+    // Imported, it is a body like any other: a boss fuses onto it.
+    let (back, r) = run(vec![
+        ("imp", json!({"kind": "import", "path": path})),
+        ("s3", sketch(&[[50.0, 20.0, 55.0, 25.0]], &[], false)),
+        ("boss", extrude("s3", "-5 mm", false, "fuse")),
+    ]);
+    r.unwrap();
+    let w = back.volume("imp").unwrap();
+    assert!(
+        ((w - 125.0) - v).abs() <= 1e-6 * v,
+        "imported {} vs exported {v}",
+        w - 125.0
+    );
+
+    let (_, r) = run(vec![(
+        "imp",
+        json!({"kind": "import", "path": dir.join("missing.step").to_str().unwrap()}),
+    )]);
+    let e = r.unwrap_err();
+    assert!(
+        e[0].starts_with("imp: ") && e[0].contains("missing.step"),
+        "{e:?}"
+    );
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn kernel_is_linked_where_required() {
     // CI sets LT_REQUIRE_OCCT, so the volume tests above cannot pass on the stub.
     if std::env::var_os("LT_REQUIRE_OCCT").is_some() {
