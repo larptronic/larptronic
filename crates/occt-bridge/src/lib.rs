@@ -3,16 +3,14 @@
 //! the edited feature on. Profiles are kept by sketch feature id, bodies by name.
 //!
 //! Profiles, extrude, revolve (new, fuse, cut), boolean, linear and circular
-//! patterns, mirror, STEP import, volume, triangle meshes, STEP and STL export.
-//! Fillet and chamfer report "not supported by the executor yet".
+//! patterns, mirror, fillet and chamfer on named edges, STEP import, volume,
+//! triangle meshes, STEP and STL export.
 
 use std::collections::{BTreeMap, HashMap};
-#[cfg(occt)]
-use std::ffi::c_char;
-use std::ffi::{CStr, c_void};
+use std::ffi::{CStr, c_char, c_void};
 
 use cad_kernel::Op;
-use cad_kernel::timeline::{BoolOp, FeatureError, OpProgram, Seg};
+use cad_kernel::timeline::{BoolOp, FeatureError, Generator, OpProgram, Seg, TopoRef};
 
 #[cfg(occt)]
 unsafe extern "C" {
@@ -24,13 +22,23 @@ unsafe extern "C" {
         loop_len: *const i32,
         kinds: *const i32,
         data: *const f64,
+        curves: *const i32,
     ) -> *mut c_void;
-    fn lt_extrude(p: *const c_void, d0: f64, d1: f64) -> *mut c_void;
+    fn lt_extrude(p: *const c_void, d0: f64, d1: f64, feature: *const c_char) -> *mut c_void;
     fn lt_revolve(
         p: *const c_void,
         origin: *const f64,
         axis: *const f64,
         angle: f64,
+        feature: *const c_char,
+    ) -> *mut c_void;
+    fn lt_round(
+        h: *const c_void,
+        kind: i32,
+        v: f64,
+        n: i32,
+        keys: *const *const c_char,
+        centroids: *const f64,
     ) -> *mut c_void;
     fn lt_boolean(a: *const c_void, b: *const c_void, op: i32) -> *mut c_void;
     fn lt_clone(h: *const c_void) -> *mut c_void;
@@ -64,10 +72,11 @@ mod stub {
         _: *const i32,
         _: *const i32,
         _: *const f64,
+        _: *const i32,
     ) -> *mut c_void {
         std::ptr::null_mut()
     }
-    pub unsafe fn lt_extrude(_: *const c_void, _: f64, _: f64) -> *mut c_void {
+    pub unsafe fn lt_extrude(_: *const c_void, _: f64, _: f64, _: *const c_char) -> *mut c_void {
         std::ptr::null_mut()
     }
     pub unsafe fn lt_revolve(
@@ -75,6 +84,17 @@ mod stub {
         _: *const f64,
         _: *const f64,
         _: f64,
+        _: *const c_char,
+    ) -> *mut c_void {
+        std::ptr::null_mut()
+    }
+    pub unsafe fn lt_round(
+        _: *const c_void,
+        _: i32,
+        _: f64,
+        _: i32,
+        _: *const *const c_char,
+        _: *const f64,
     ) -> *mut c_void {
         std::ptr::null_mut()
     }
@@ -136,6 +156,27 @@ fn wrap(h: *mut c_void) -> Result<Shape, String> {
     } else {
         Ok(Shape(h))
     }
+}
+
+fn cstr(s: &str) -> Result<std::ffi::CString, String> {
+    std::ffi::CString::new(s).map_err(|e| e.to_string())
+}
+
+/// The executor's naming-map key for an edge reference (see `name_sweep` in executor.cpp).
+fn edge_key(r: &TopoRef) -> Result<String, String> {
+    let what = match r.generator {
+        Generator::Lateral { curve } => format!("lateral edge of curve {curve}"),
+        Generator::CapEdge { curve, end } => {
+            format!(
+                "{} cap edge of curve {curve}",
+                if end { "end" } else { "start" }
+            )
+        }
+        Generator::Cap { .. } => {
+            return Err(format!("{}: a cap is a face, not an edge", r.feature));
+        }
+    };
+    Ok(format!("{}: {what}", r.feature))
 }
 
 /// A moved copy: see `lt_transform` for the kinds.
@@ -261,7 +302,7 @@ impl Executor {
             .iter()
             .map(|b| self.body(b).map(|s| s.0.cast_const()))
             .collect::<Result<Vec<_>, _>>()?;
-        let c = std::ffi::CString::new(path).map_err(|e| e.to_string())?;
+        let c = cstr(path)?;
         if unsafe { lt_write_step(hs.as_ptr(), hs.len() as i32, c.as_ptr()) } < 0 {
             return Err(last_error());
         }
@@ -321,6 +362,31 @@ impl Executor {
         Ok(())
     }
 
+    /// Fillet (kind 1) or chamfer (kind 2) of the referenced edges of `body`.
+    fn round(&mut self, body: &str, edges: &[TopoRef], kind: i32, v: f64) -> Result<(), String> {
+        let keys = edges
+            .iter()
+            .map(|r| edge_key(r).and_then(|k| cstr(&k)))
+            .collect::<Result<Vec<_>, _>>()?;
+        let ptrs: Vec<*const c_char> = keys.iter().map(|k| k.as_ptr()).collect();
+        let cents: Vec<f64> = edges
+            .iter()
+            .flat_map(|r| r.centroid.unwrap_or([f64::NAN; 3]))
+            .collect();
+        let s = wrap(unsafe {
+            lt_round(
+                self.body(body)?.0,
+                kind,
+                v,
+                ptrs.len() as i32,
+                ptrs.as_ptr(),
+                cents.as_ptr(),
+            )
+        })?;
+        self.bodies.insert(body.to_string(), s);
+        Ok(())
+    }
+
     fn op(&mut self, op: &Op) -> Result<(), String> {
         match op {
             Op::Profile {
@@ -329,7 +395,8 @@ impl Executor {
                 loops,
             } => {
                 let f: Vec<f64> = [frame.origin, frame.x, frame.y].concat();
-                let (mut lens, mut kinds, mut data) = (Vec::new(), Vec::new(), Vec::new());
+                let (mut lens, mut kinds, mut data, mut curves) =
+                    (Vec::new(), Vec::new(), Vec::new(), Vec::new());
                 for l in loops {
                     lens.push(l.len() as i32);
                     for s in l {
@@ -353,6 +420,11 @@ impl Executor {
                         };
                         kinds.push(k);
                         data.extend(d);
+                        curves.push(match *s {
+                            Seg::Line { curve, .. }
+                            | Seg::Arc { curve, .. }
+                            | Seg::Circle { curve, .. } => curve as i32,
+                        });
                     }
                 }
                 let p = wrap(unsafe {
@@ -362,6 +434,7 @@ impl Executor {
                         lens.as_ptr(),
                         kinds.as_ptr(),
                         data.as_ptr(),
+                        curves.as_ptr(),
                     )
                 })?;
                 self.profiles.insert(feature.clone(), p);
@@ -385,7 +458,8 @@ impl Executor {
                 } else {
                     (distance.min(0.0), distance.max(0.0))
                 };
-                let s = wrap(unsafe { lt_extrude(p.0, d0, d1) })?;
+                let name = cstr(feature)?;
+                let s = wrap(unsafe { lt_extrude(p.0, d0, d1, name.as_ptr()) })?;
                 self.keep(feature, &s, *op)?;
                 self.place(body, s, *op)
             }
@@ -402,7 +476,10 @@ impl Executor {
                     .profiles
                     .get(profile)
                     .ok_or(format!("uses missing profile {profile}"))?;
-                let s = wrap(unsafe { lt_revolve(p.0, origin.as_ptr(), axis.as_ptr(), *angle) })?;
+                let name = cstr(feature)?;
+                let s = wrap(unsafe {
+                    lt_revolve(p.0, origin.as_ptr(), axis.as_ptr(), *angle, name.as_ptr())
+                })?;
                 self.keep(feature, &s, *op)?;
                 self.place(body, s, *op)
             }
@@ -452,13 +529,24 @@ impl Executor {
             }),
             // The path is used as given: callers resolve it against the project folder.
             Op::ImportStep { feature, path } => {
-                let c = std::ffi::CString::new(path.as_str()).map_err(|e| e.to_string())?;
+                let c = cstr(path)?;
                 let s = wrap(unsafe { lt_read_step(c.as_ptr()) })
                     .map_err(|e| format!("{path}: {e}"))?;
                 self.bodies.insert(feature.clone(), s);
                 Ok(())
             }
-            _ => Err("not supported by the executor yet".into()),
+            Op::Fillet {
+                body,
+                edges,
+                radius,
+                ..
+            } => self.round(body, edges, 1, *radius),
+            Op::Chamfer {
+                body,
+                edges,
+                distance,
+                ..
+            } => self.round(body, edges, 2, *distance),
         }
     }
 }

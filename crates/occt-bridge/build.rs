@@ -16,6 +16,7 @@ const LIBS: &[&str] = &[
     "TKBRep",
     "TKGeomAlgo",
     "TKTopAlgo",
+    "TKFillet",
     "TKPrim",
     "TKBO",
     "TKMesh",
