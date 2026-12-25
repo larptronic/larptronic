@@ -2,12 +2,14 @@
 //! keeps the resulting shapes, so a later regeneration only sends the ops from
 //! the edited feature on. Profiles are kept by sketch feature id, bodies by name.
 //!
-//! First slice: profiles, extrude, revolve (new, fuse, cut), boolean, volume and
-//! triangle meshes. Fillet, chamfer, patterns, mirror and STEP import report
-//! "not supported by the executor yet".
+//! Profiles, extrude, revolve (new, fuse, cut), boolean, linear and circular
+//! patterns, mirror, volume, triangle meshes, STEP and STL export. Fillet,
+//! chamfer and STEP import report "not supported by the executor yet".
 
 use std::collections::{BTreeMap, HashMap};
-use std::ffi::{CStr, c_char, c_void};
+#[cfg(occt)]
+use std::ffi::c_char;
+use std::ffi::{CStr, c_void};
 
 use cad_kernel::Op;
 use cad_kernel::timeline::{BoolOp, FeatureError, OpProgram, Seg};
@@ -31,6 +33,9 @@ unsafe extern "C" {
         angle: f64,
     ) -> *mut c_void;
     fn lt_boolean(a: *const c_void, b: *const c_void, op: i32) -> *mut c_void;
+    fn lt_clone(h: *const c_void) -> *mut c_void;
+    fn lt_transform(h: *const c_void, kind: i32, d: *const f64) -> *mut c_void;
+    fn lt_write_step(hs: *const *const c_void, n: i32, path: *const c_char) -> i32;
     fn lt_volume(h: *const c_void) -> f64;
     fn lt_mesh(
         h: *const c_void,
@@ -46,8 +51,7 @@ unsafe extern "C" {
 #[cfg(not(occt))]
 mod stub {
     use std::ffi::{c_char, c_void};
-    const MSG: &CStr =
-        c"built without OpenCascade: install libocct-modeling-algorithms-dev and rebuild";
+    const MSG: &CStr = c"built without OpenCascade: run scripts/occt-dev.sh and rebuild";
     use std::ffi::CStr;
     pub unsafe fn lt_error() -> *const c_char {
         MSG.as_ptr()
@@ -75,6 +79,15 @@ mod stub {
     }
     pub unsafe fn lt_boolean(_: *const c_void, _: *const c_void, _: i32) -> *mut c_void {
         std::ptr::null_mut()
+    }
+    pub unsafe fn lt_clone(_: *const c_void) -> *mut c_void {
+        std::ptr::null_mut()
+    }
+    pub unsafe fn lt_transform(_: *const c_void, _: i32, _: *const f64) -> *mut c_void {
+        std::ptr::null_mut()
+    }
+    pub unsafe fn lt_write_step(_: *const *const c_void, _: i32, _: *const c_char) -> i32 {
+        -1
     }
     pub unsafe fn lt_volume(_: *const c_void) -> f64 {
         0.0
@@ -107,14 +120,23 @@ impl Drop for Shape {
     }
 }
 
+fn last_error() -> String {
+    unsafe { CStr::from_ptr(lt_error()) }
+        .to_string_lossy()
+        .into_owned()
+}
+
 fn wrap(h: *mut c_void) -> Result<Shape, String> {
     if h.is_null() {
-        Err(unsafe { CStr::from_ptr(lt_error()) }
-            .to_string_lossy()
-            .into_owned())
+        Err(last_error())
     } else {
         Ok(Shape(h))
     }
+}
+
+/// A moved copy: see `lt_transform` for the kinds.
+fn moved(s: &Shape, kind: i32, d: &[f64]) -> Result<Shape, String> {
+    wrap(unsafe { lt_transform(s.0, kind, d.as_ptr()) })
 }
 
 /// A triangle mesh in mm, for the 3D view and STL export.
@@ -124,10 +146,53 @@ pub struct Mesh {
     pub indices: Vec<u32>,
 }
 
+impl Mesh {
+    /// Binary STL of the given meshes as one solid, in mm.
+    pub fn stl<'a>(meshes: impl IntoIterator<Item = &'a Mesh>) -> Vec<u8> {
+        let meshes: Vec<&Mesh> = meshes.into_iter().collect();
+        let n: usize = meshes.iter().map(|m| m.indices.len() / 3).sum();
+        let mut out = vec![0u8; 80];
+        out[..13].copy_from_slice(b"larptronic mm");
+        out.extend((n as u32).to_le_bytes());
+        for m in meshes {
+            let p = |i: u32| {
+                let i = 3 * i as usize;
+                [m.positions[i], m.positions[i + 1], m.positions[i + 2]]
+            };
+            for t in m.indices.chunks(3) {
+                let (a, b, c) = (p(t[0]), p(t[1]), p(t[2]));
+                let (u, v) = (
+                    [b[0] - a[0], b[1] - a[1], b[2] - a[2]],
+                    [c[0] - a[0], c[1] - a[1], c[2] - a[2]],
+                );
+                let nrm = [
+                    u[1] * v[2] - u[2] * v[1],
+                    u[2] * v[0] - u[0] * v[2],
+                    u[0] * v[1] - u[1] * v[0],
+                ];
+                let l = (nrm[0] * nrm[0] + nrm[1] * nrm[1] + nrm[2] * nrm[2]).sqrt();
+                let nrm = if l > 0.0 {
+                    nrm.map(|x| x / l)
+                } else {
+                    [0.0; 3]
+                };
+                for x in [nrm, a, b, c].concat() {
+                    out.extend(x.to_le_bytes());
+                }
+                out.extend([0, 0]);
+            }
+        }
+        out
+    }
+}
+
 #[derive(Default)]
 pub struct Executor {
     profiles: HashMap<String, Shape>,
     bodies: BTreeMap<String, Shape>,
+    /// What each extrude or revolve added to or cut from its body, so patterns
+    /// and mirrors can repeat it. A `new` feature's copies are fused.
+    tools: HashMap<String, (Shape, BoolOp)>,
 }
 
 impl Executor {
@@ -186,10 +251,57 @@ impl Executor {
         Some(Ok(mesh))
     }
 
+    /// Writes the named bodies to one STEP file (AP214, mm).
+    pub fn write_step(&self, bodies: &[&str], path: &str) -> Result<(), String> {
+        let hs = bodies
+            .iter()
+            .map(|b| self.body(b).map(|s| s.0.cast_const()))
+            .collect::<Result<Vec<_>, _>>()?;
+        let c = std::ffi::CString::new(path).map_err(|e| e.to_string())?;
+        if unsafe { lt_write_step(hs.as_ptr(), hs.len() as i32, c.as_ptr()) } < 0 {
+            return Err(last_error());
+        }
+        Ok(())
+    }
+
+    /// Applies `copy(tool, k)` for k in 1..count of every listed feature's tool to `body`.
+    fn repeat(
+        &mut self,
+        body: &str,
+        features: &[String],
+        count: u32,
+        copy: impl Fn(&Shape, u32) -> Result<Shape, String>,
+    ) -> Result<(), String> {
+        let mut copies = Vec::new();
+        for f in features {
+            let (tool, op) = self.tools.get(f).ok_or(format!(
+                "{f} is not an extrude or revolve, so it cannot be repeated"
+            ))?;
+            let op = if *op == BoolOp::New {
+                BoolOp::Fuse
+            } else {
+                *op
+            };
+            for k in 1..count {
+                copies.push((copy(tool, k)?, op));
+            }
+        }
+        for (s, op) in copies {
+            self.place(body, s, op)?;
+        }
+        Ok(())
+    }
+
     fn body(&self, name: &str) -> Result<&Shape, String> {
         self.bodies
             .get(name)
             .ok_or_else(|| format!("uses missing body {name}"))
+    }
+
+    fn keep(&mut self, feature: &str, s: &Shape, op: BoolOp) -> Result<(), String> {
+        let copy = wrap(unsafe { lt_clone(s.0) })?;
+        self.tools.insert(feature.to_string(), (copy, op));
+        Ok(())
     }
 
     /// Applies a new solid to `body` as the op says.
@@ -252,12 +364,12 @@ impl Executor {
                 Ok(())
             }
             Op::Extrude {
+                feature,
                 profile,
                 distance,
                 symmetric,
                 op,
                 body,
-                ..
             } => {
                 let p = self
                     .profiles
@@ -270,22 +382,24 @@ impl Executor {
                     (distance.min(0.0), distance.max(0.0))
                 };
                 let s = wrap(unsafe { lt_extrude(p.0, d0, d1) })?;
+                self.keep(feature, &s, *op)?;
                 self.place(body, s, *op)
             }
             Op::Revolve {
+                feature,
                 profile,
                 origin,
                 axis,
                 angle,
                 op,
                 body,
-                ..
             } => {
                 let p = self
                     .profiles
                     .get(profile)
                     .ok_or(format!("uses missing profile {profile}"))?;
                 let s = wrap(unsafe { lt_revolve(p.0, origin.as_ptr(), axis.as_ptr(), *angle) })?;
+                self.keep(feature, &s, *op)?;
                 self.place(body, s, *op)
             }
             Op::Boolean {
@@ -300,6 +414,38 @@ impl Executor {
                 }
                 Ok(())
             }
+            Op::LinearPattern {
+                body,
+                features,
+                step,
+                count,
+                ..
+            } => self.repeat(body, features, *count, |t, k| {
+                moved(t, 1, &step.map(|x| x * k as f64))
+            }),
+            Op::CircularPattern {
+                body,
+                features,
+                origin,
+                axis,
+                step,
+                count,
+                ..
+            } => self.repeat(body, features, *count, |t, k| {
+                moved(
+                    t,
+                    2,
+                    &[origin.as_slice(), axis, &[step * k as f64]].concat(),
+                )
+            }),
+            Op::Mirror {
+                body,
+                features,
+                frame,
+                ..
+            } => self.repeat(body, features, 2, |t, _| {
+                moved(t, 3, &[frame.origin, frame.normal()].concat())
+            }),
             _ => Err("not supported by the executor yet".into()),
         }
     }

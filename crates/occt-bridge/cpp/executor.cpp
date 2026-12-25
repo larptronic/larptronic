@@ -3,6 +3,7 @@
 // returns null (or a negative value), leaving the message in lt_error().
 
 #include <BRepAlgoAPI_Cut.hxx>
+#include <BRep_Builder.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
@@ -16,10 +17,17 @@
 #include <BRep_Tool.hxx>
 #include <GC_MakeArcOfCircle.hxx>
 #include <GProp_GProps.hxx>
+#include <IFSelect_ReturnStatus.hxx>
+#include <Message.hxx>
+#include <Message_Messenger.hxx>
+#include <Message_PrinterOStream.hxx>
+#include <Interface_Static.hxx>
 #include <Poly_Triangulation.hxx>
+#include <STEPControl_Writer.hxx>
 #include <Standard_Failure.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
+#include <TopoDS_Compound.hxx>
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Shape.hxx>
 #include <gp_Ax2.hxx>
@@ -212,6 +220,47 @@ void *lt_boolean(const void *a, const void *b, int op) {
       r = c.Shape();
     }
     return new LtShape{r, {}, false};
+  });
+}
+
+void *lt_clone(const void *h) { return new LtShape(*static_cast<const LtShape *>(h)); }
+
+// A moved copy of a shape. kind 1: translate by d[0..3]; 2: rotate about the
+// axis through d[0..3] along d[3..6] by d[6] rad; 3: mirror in the plane through
+// d[0..3] with normal d[3..6].
+void *lt_transform(const void *h, int kind, const double *d) {
+  return guard<void *>(nullptr, [&]() -> void * {
+    gp_Pnt o(d[0], d[1], d[2]);
+    gp_Trsf t;
+    if (kind == 1)
+      t.SetTranslation(gp_Vec(d[0], d[1], d[2]));
+    else if (kind == 2)
+      t.SetRotation(gp_Ax1(o, gp_Dir(d[3], d[4], d[5])), d[6]);
+    else if (kind == 3)
+      t.SetMirror(gp_Ax2(o, gp_Dir(d[3], d[4], d[5])));
+    else
+      throw Standard_Failure("unknown transform");
+    BRepBuilderAPI_Transform moved(static_cast<const LtShape *>(h)->shape, t, true);
+    if (!moved.IsDone()) throw Standard_Failure("transform failed");
+    return new LtShape{moved.Shape(), {}, false};
+  });
+}
+
+// Writes the shapes as one STEP AP214 file, units mm. Returns 0, or -1 with lt_error().
+int lt_write_step(const void *const *hs, int n, const char *path) {
+  return guard<int>(-1, [&]() -> int {
+    TopoDS_Compound all;
+    BRep_Builder b;
+    b.MakeCompound(all);
+    for (int i = 0; i < n; i++) b.Add(all, static_cast<const LtShape *>(hs[i])->shape);
+    // The STEP translator reports transfer statistics on stdout; keep it quiet.
+    Message::DefaultMessenger()->RemovePrinters(STANDARD_TYPE(Message_PrinterOStream));
+    STEPControl_Writer w;
+    Interface_Static::SetCVal("write.step.schema", "AP214IS");
+    Interface_Static::SetCVal("write.step.unit", "MM");
+    if (w.Transfer(all, STEPControl_AsIs) != IFSelect_RetDone) throw Standard_Failure("STEP transfer failed");
+    if (w.Write(path) != IFSelect_RetDone) throw Standard_Failure("cannot write the STEP file");
+    return 0;
   });
 }
 

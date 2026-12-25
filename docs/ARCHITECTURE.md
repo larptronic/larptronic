@@ -1170,7 +1170,7 @@ Deviations: the IR is serde data (JSON in tests), not postcard bytes yet; sketch
 - Extrude along the sketch normal (a negative distance goes the other way; `symmetric` splits the distance across both sides) and revolve about the construction line. Each face is swept, then even depths are fused and odd ones cut, in depth order. `new`, `fuse` and `cut` apply the result to the body, and `boolean` folds tool bodies into the target.
 - Volume (`BRepGProp`) and triangle meshes (`BRepMesh`, outward winding, f32 positions in mm).
 - Errors are per feature: OCCT exceptions and failed builders become messages, ops on a missing profile or body say so, and the remaining op kinds report "not supported by the executor yet".
-- `lt cad <timeline.json>` regenerates a timeline and prints each body's volume and triangle count.
+- `lt cad <timeline.json> [--step out.step] [--stl out.stl]` regenerates a timeline, prints each body's volume and triangle count, and exports all bodies. If a feature fails, nothing is exported.
 - Tests check hand-computed volumes: a plate with a hole and an island, cut and fuse into the current body, full and quarter revolves, a boolean. They also check that the mesh's signed volume matches the B-rep's within 1%. CI installs OCCT with `scripts/occt-dev.sh` and sets `LT_REQUIRE_OCCT`, so the tests cannot pass on the stub.
 
 Deviations:
@@ -1178,10 +1178,21 @@ Deviations:
 - No source build yet for macOS/Windows and no Emscripten build. Where OCCT is missing, the crate builds a stub whose every op fails with a message.
 - The ABI is per-op handles driven from Rust, not `execute(program_bytes)`.
 - Not yet in this slice:
-  - fillet, chamfer, patterns, mirror and STEP import;
+  - fillet, chamfer and STEP import;
   - `TopoRef` resolution and naming history;
-  - export, and a shape cache keyed by input hash;
+  - a shape cache keyed by input hash;
   - the desktop app and the 3D view.
+
+**Patterns, mirror and export** done (`occt-bridge`):
+- The executor keeps what each extrude or revolve added to or cut from its body (its tool solid and op). Linear and circular patterns repeat that tool `count − 1` times by the step (translation, or rotation about the axis); a mirror adds one copy reflected in the plane. Each copy gets the feature's own op, so a patterned hole cuts and a patterned boss fuses; copies of a `new` feature are fused. Patterning anything else (a boolean, another pattern) reports that it cannot be repeated.
+- STEP export: OCCT's `STEPControl_Writer`, AP214, mm, all named bodies in one compound. It needs `libocct-data-exchange-dev`, which `scripts/occt-dev.sh` now installs.
+- STL export: our own binary writer over the executor's meshes (`Mesh::stl`), one solid, mm, with facet normals from the winding.
+- Tests: a row of four holes plus a mirrored boss, and four pins in a circular pattern, against hand-computed volumes. A box is exported to STEP (header and a `MANIFOLD_SOLID_BREP`) and to STL, whose triangle count, size and signed volume are checked.
+
+Deviations:
+- Patterns and mirrors repeat whole features, not faces, as the IR already does.
+- Copies are fused or cut one at a time: fine for tens of copies; a large pattern needs one boolean with all copies as tools.
+- STEP export has no colours or names per body yet (needs `STEPCAFControl`), and there is no STEP round-trip test until STEP import lands.
 
 **Wires on the circuit canvas** done:
 - Wires are drawn as 3.5-unit ribbons with an outline in the canvas colour, instead of 1 px lines. A dot marks every wired pin, and a bigger one marks a pin where several wires meet.

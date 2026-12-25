@@ -4,7 +4,7 @@
 # Poly_Triangulation.hxx needs; fetch it from the same OCCT tag into target/.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-sudo apt-get install -y -q libocct-modeling-algorithms-dev libocct-modeling-data-dev libocct-foundation-dev
+sudo apt-get install -y -q libocct-modeling-algorithms-dev libocct-modeling-data-dev libocct-foundation-dev libocct-data-exchange-dev
 if [ ! -e /usr/include/opencascade/NCollection_AliasedArray.hxx ]; then
   mkdir -p target/occt-compat
   f=target/occt-compat/NCollection_AliasedArray.hxx

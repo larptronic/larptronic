@@ -21,7 +21,7 @@ fn main() -> ExitCode {
         Some("pack") => pack_cmd(&args[1..]),
         Some("flash") => flash_cmd(&args[1..]),
         Some("cad") => cad_cmd(&args[1..]),
-        _ => Err("usage:\n  lt build <sketch.ino> [-o out.wasm] [--board mega]\n  lt run <project-dir> [--for 2s] [--stim file.json] [--json]\n  lt pack validate <pack-dir>\n  lt pack schema\n  lt flash <firmware.hex | app.bin> --port <port> [--baud 115200]\n  lt cad <timeline.json>".into()),
+        _ => Err("usage:\n  lt build <sketch.ino> [-o out.wasm] [--board mega]\n  lt run <project-dir> [--for 2s] [--stim file.json] [--json]\n  lt pack validate <pack-dir>\n  lt pack schema\n  lt flash <firmware.hex | app.bin> --port <port> [--baud 115200]\n  lt cad <timeline.json> [--step out.step] [--stl out.stl]".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -41,7 +41,9 @@ fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
 
 /// Regenerates a CAD timeline from its first feature and reports the bodies.
 fn cad_cmd(args: &[String]) -> Result<(), String> {
-    let path = args.first().ok_or("usage: lt cad <timeline.json>")?;
+    let path = args
+        .first()
+        .ok_or("usage: lt cad <timeline.json> [--step out.step] [--stl out.stl]")?;
     let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
     let timeline: cad_kernel::Timeline =
         serde_json::from_str(&text).map_err(|e| format!("{path}: {e}"))?;
@@ -54,15 +56,34 @@ fn cad_cmd(args: &[String]) -> Result<(), String> {
     let program = timeline.regen_plan(0).map_err(report)?;
     let mut ex = occt_bridge::Executor::new();
     let result = ex.run(&program);
+    let mut meshes = Vec::new();
     for body in ex.bodies() {
         let tris = match ex.mesh(body, 0.1) {
-            Some(Ok(m)) => format!("{} triangles", m.indices.len() / 3),
+            Some(Ok(m)) => {
+                let t = format!("{} triangles", m.indices.len() / 3);
+                meshes.push(m);
+                t
+            }
             Some(Err(e)) => format!("mesh failed: {e}"),
             None => String::new(),
         };
         println!("{body}: {:.3} mm³, {tris}", ex.volume(body).unwrap_or(0.0));
     }
-    result.map_err(report)
+    // A failed feature leaves the model incomplete: report it and export nothing.
+    result.map_err(report)?;
+    let bodies: Vec<&str> = ex.bodies().collect();
+    if let Some(out) = flag(args, "--step") {
+        ex.write_step(&bodies, out)?;
+        println!("wrote {out}");
+    }
+    if let Some(out) = flag(args, "--stl") {
+        if meshes.len() != bodies.len() {
+            return Err("cannot write STL: a body failed to mesh".into());
+        }
+        std::fs::write(out, occt_bridge::Mesh::stl(&meshes)).map_err(|e| format!("{out}: {e}"))?;
+        println!("wrote {out}");
+    }
+    Ok(())
 }
 
 /// Programs a real board: an Intel HEX into an Uno/Nano bootloader, a `.bin` into an ESP32.
