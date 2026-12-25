@@ -20,11 +20,24 @@ const LIBS: &[&str] = &[
     "TKBO",
     "TKMesh",
     "TKXSBase",
-    "TKSTEPBase",
-    "TKSTEPAttr",
-    "TKSTEP209",
-    "TKSTEP",
 ];
+/// STEP translator libraries: OCCT 7.8 merged the four `TKSTEP*` into `TKDESTEP`.
+const STEP_LIBS_76: &[&str] = &["TKSTEPBase", "TKSTEPAttr", "TKSTEP209", "TKSTEP"];
+const STEP_LIBS_78: &[&str] = &["TKDE", "TKDESTEP"];
+
+/// (major, minor) from `Standard_Version.hxx`.
+fn occt_version(inc: &std::path::Path) -> Option<(u32, u32)> {
+    let text = std::fs::read_to_string(inc.join("Standard_Version.hxx")).ok()?;
+    let get = |name: &str| {
+        text.lines().find_map(|l| {
+            let mut w = l.split_whitespace();
+            (w.next() == Some("#define") && w.next() == Some(name))
+                .then(|| w.next()?.parse().ok())
+                .flatten()
+        })
+    };
+    Some((get("OCC_VERSION_MAJOR")?, get("OCC_VERSION_MINOR")?))
+}
 
 fn main() {
     println!("cargo:rustc-check-cfg=cfg(occt)");
@@ -69,7 +82,18 @@ fn main() {
     if let Ok(dir) = std::env::var("OCCT_LIB_DIR") {
         println!("cargo:rustc-link-search=native={dir}");
     }
-    for l in LIBS {
+    let version = occt_version(&inc).unwrap_or_else(|| {
+        panic!(
+            "cannot read the OCCT version from {}/Standard_Version.hxx",
+            inc.display()
+        )
+    });
+    let step = if version >= (7, 8) {
+        STEP_LIBS_78
+    } else {
+        STEP_LIBS_76
+    };
+    for l in LIBS.iter().chain(step) {
         println!("cargo:rustc-link-lib=dylib={l}");
     }
     println!("cargo:rustc-cfg=occt");

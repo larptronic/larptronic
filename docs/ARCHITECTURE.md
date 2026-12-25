@@ -1185,7 +1185,7 @@ Deviations:
 
 **Patterns, mirror and export** done (`occt-bridge`):
 - The executor keeps what each extrude or revolve added to or cut from its body (its tool solid and op). Linear and circular patterns repeat that tool `count − 1` times by the step (translation, or rotation about the axis); a mirror adds one copy reflected in the plane. Each copy gets the feature's own op, so a patterned hole cuts and a patterned boss fuses; copies of a `new` feature are fused. Patterning anything else (a boolean, another pattern) reports that it cannot be repeated.
-- STEP export: OCCT's `STEPControl_Writer`, AP214, mm, all named bodies in one compound. It needs `libocct-data-exchange-dev`, which `scripts/occt-dev.sh` now installs.
+- STEP export: OCCT's `STEPControl_Writer`, AP214, mm, all named bodies in one compound. It needs `libocct-data-exchange-dev`, which `scripts/occt-dev.sh` now installs. `build.rs` reads the OCCT version from `Standard_Version.hxx` and links `TKSTEPBase`/`TKSTEPAttr`/`TKSTEP209`/`TKSTEP` before 7.8, `TKDE`/`TKDESTEP` from 7.8 on (e.g. Arch's 7.9); CI only exercises 7.6.
 - STL export: our own binary writer over the executor's meshes (`Mesh::stl`), one solid, mm, with facet normals from the winding.
 - Tests: a row of four holes plus a mirrored boss, and four pins in a circular pattern, against hand-computed volumes. A box is exported to STEP (header and a `MANIFOLD_SOLID_BREP`) and to STL, whose triangle count, size and signed volume are checked.
 
