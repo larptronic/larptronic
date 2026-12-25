@@ -41,6 +41,15 @@ Desktop app (needs the Tauri Linux libraries on Linux, see `.github/workflows/re
 TAURI_APP_PATH=$PWD/src-tauri pnpm --dir web tauri dev
 ```
 
+Installers (in `target/release/bundle/`):
+
+```bash
+TAURI_APP_PATH=$PWD/src-tauri pnpm --dir web tauri build
+```
+
+Tauri runs `beforeDevCommand`/`beforeBuildCommand` in the frontend directory (`web/`, the one with
+`package.json`), wherever the CLI is started from, so they are plain `pnpm dev`/`pnpm build`.
+
 The desktop "Build & run" button compiles sketches with the system `clang++` (wasm32 target + `lld`);
 set `LT_CLANG` to use another compiler. Downloading the toolchain on demand comes later (ADR-014).
 On the web the same button downloads clang/lld compiled to WebAssembly once (~27 MB) and compiles in a worker.
