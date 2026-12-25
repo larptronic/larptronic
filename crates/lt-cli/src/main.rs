@@ -47,7 +47,8 @@ fn cad_cmd(args: &[String]) -> Result<(), String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
     // Imported files are named relative to the timeline's folder.
     let base = Path::new(path).parent().unwrap_or(Path::new(""));
-    let (ex, errors) = lt_cli::cad_regen(&text, base).map_err(|e| format!("{path}: {e}"))?;
+    let mut ex = occt_bridge::Executor::new();
+    let errors = lt_cli::cad_regen(&mut ex, &text, base).map_err(|e| format!("{path}: {e}"))?;
     let mut meshes = Vec::new();
     for body in ex.bodies() {
         let tris = match ex.mesh(body, 0.1) {

@@ -249,15 +249,23 @@ fn project_path(dir: &Path, rel: &str) -> Result<PathBuf, String> {
     Ok(dir.join(p))
 }
 
+/// The CAD executor, kept between regenerations so an edit reruns only from the changed op.
+type Cad = Arc<Mutex<occt_bridge::Executor>>;
+
 /// Regenerates a CAD timeline (JSON) with the OCCT executor: each body's volume
 /// and mesh (mm), and one "feature: message" per failed feature.
 #[tauri::command]
-async fn cad_regen(timeline: String) -> Result<serde_json::Value, String> {
-    // The executor's handles are not Send, so it lives and dies on the blocking thread.
+async fn cad_regen(
+    cad: tauri::State<'_, Cad>,
+    timeline: String,
+) -> Result<serde_json::Value, String> {
+    let cad = cad.inner().clone();
+    // OCCT work is slow next to the UI: run it off the main thread.
     tauri::async_runtime::spawn_blocking(move || {
+        let mut ex = cad.lock().map_err(|e| e.to_string())?;
         // shortcut: imports resolve against the working directory, as the webview gives
         // no file path; resolve against the project folder once timelines live in it.
-        let (ex, mut errors) = lt_cli::cad_regen(&timeline, Path::new(""))?;
+        let mut errors = lt_cli::cad_regen(&mut ex, &timeline, Path::new(""))?;
         let mut bodies = Vec::new();
         for b in ex.bodies() {
             match ex.mesh(b, 0.1) {
@@ -326,6 +334,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(core)
+        .manage(Cad::default())
         .invoke_handler(tauri::generate_handler![
             subscribe,
             cad_regen,

@@ -4878,6 +4878,7 @@ dependencies = [
  "app-core",
  "flasher",
  "lt-cli",
+ "occt-bridge",
  "serde",
  "serde_json",
  "sim-core",

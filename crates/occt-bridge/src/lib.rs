@@ -1,6 +1,8 @@
 //! Geometry executor (§6.2): runs a `cad_kernel` `OpProgram` on OpenCascade and
 //! keeps the resulting shapes, so a later regeneration only sends the ops from
 //! the edited feature on. Profiles are kept by sketch feature id, bodies by name.
+//! `run` keeps the state after every op and starts the next run from the first op
+//! that differs, so callers can always send the whole program.
 //!
 //! Profiles, extrude, revolve (new, fuse, cut), boolean, linear and circular
 //! patterns, mirror, fillet and chamfer on named edges, STEP import, volume,
@@ -138,6 +140,17 @@ pub fn available() -> bool {
 /// An owned OCCT handle (a profile or a shape).
 struct Shape(*mut c_void);
 
+// Handles share OCCT geometry, whose reference counts are atomic; the executor
+// only uses them from one thread at a time (`&mut self`).
+unsafe impl Send for Shape {}
+
+impl Clone for Shape {
+    fn clone(&self) -> Self {
+        // Copying a handle only fails when memory runs out.
+        wrap(unsafe { lt_clone(self.0) }).expect("clone of a shape handle")
+    }
+}
+
 impl Drop for Shape {
     fn drop(&mut self) {
         unsafe { lt_free(self.0) }
@@ -231,13 +244,38 @@ impl Mesh {
     }
 }
 
-#[derive(Default)]
-pub struct Executor {
+#[derive(Clone, Default)]
+struct State {
     profiles: HashMap<String, Shape>,
     bodies: BTreeMap<String, Shape>,
     /// What each extrude or revolve added to or cut from its body, so patterns
     /// and mirrors can repeat it. A `new` feature's copies are fused.
     tools: HashMap<String, (Shape, BoolOp)>,
+}
+
+/// One op of the last run: what it was, its import file's size and time, its
+/// outcome and the state after it.
+struct Done {
+    op: Op,
+    stamp: Option<(u64, std::time::SystemTime)>,
+    result: Result<(), String>,
+    after: State,
+}
+
+#[derive(Default)]
+pub struct Executor {
+    state: State,
+    done: Vec<Done>,
+    reused: usize,
+}
+
+/// Size and time of an imported file, so an edit to it reruns the import.
+fn stamp(op: &Op) -> Option<(u64, std::time::SystemTime)> {
+    let Op::ImportStep { path, .. } = op else {
+        return None;
+    };
+    let m = std::fs::metadata(path).ok()?;
+    Some((m.len(), m.modified().ok()?))
 }
 
 impl Executor {
@@ -246,17 +284,44 @@ impl Executor {
     }
 
     /// Runs the ops in order. A failed op is reported and leaves its body as it
-    /// was; ops that need a missing profile or body report that instead.
+    /// was; ops that need a missing profile or body report that instead. Ops equal
+    /// to the last run's, from the start up to the first change, are not rerun:
+    /// their state and errors are reused.
     pub fn run(&mut self, program: &OpProgram) -> Result<(), Vec<FeatureError>> {
-        let mut errors = Vec::new();
-        for op in &program.ops {
-            if let Err(message) = self.op(op) {
-                errors.push(FeatureError {
-                    feature: feature_of(op).to_string(),
-                    message,
-                });
-            }
+        let same = self
+            .done
+            .iter()
+            .zip(&program.ops)
+            .take_while(|(d, op)| d.op == **op && d.stamp == stamp(op))
+            .count();
+        self.done.truncate(same);
+        self.reused = same;
+        self.state = self
+            .done
+            .last()
+            .map(|d| d.after.clone())
+            .unwrap_or_default();
+        // shortcut: a full state snapshot per op (handle copies, not geometry); keep
+        // only changed entries if timelines reach thousands of ops.
+        for op in &program.ops[same..] {
+            let result = self.state.op(op);
+            self.done.push(Done {
+                op: op.clone(),
+                stamp: stamp(op),
+                result,
+                after: self.state.clone(),
+            });
         }
+        let errors: Vec<FeatureError> = self
+            .done
+            .iter()
+            .filter_map(|d| {
+                d.result.as_ref().err().map(|message| FeatureError {
+                    feature: feature_of(&d.op).to_string(),
+                    message: message.clone(),
+                })
+            })
+            .collect();
         if errors.is_empty() {
             Ok(())
         } else {
@@ -264,18 +329,26 @@ impl Executor {
         }
     }
 
+    /// How many ops at the start of the last run came from the previous one.
+    pub fn reused(&self) -> usize {
+        self.reused
+    }
+
     pub fn bodies(&self) -> impl Iterator<Item = &str> {
-        self.bodies.keys().map(String::as_str)
+        self.state.bodies.keys().map(String::as_str)
     }
 
     /// Volume in mm³.
     pub fn volume(&self, body: &str) -> Option<f64> {
-        self.bodies.get(body).map(|s| unsafe { lt_volume(s.0) })
+        self.state
+            .bodies
+            .get(body)
+            .map(|s| unsafe { lt_volume(s.0) })
     }
 
     /// Triangulates a body with the given chordal deflection in mm.
     pub fn mesh(&self, body: &str, deflection: f64) -> Option<Result<Mesh, String>> {
-        let s = self.bodies.get(body)?;
+        let s = self.state.bodies.get(body)?;
         let (mut pos, mut npos, mut idx) = (std::ptr::null_mut(), 0i64, std::ptr::null_mut());
         let n = unsafe { lt_mesh(s.0, deflection, &mut pos, &mut npos, &mut idx) };
         if n < 0 {
@@ -300,7 +373,7 @@ impl Executor {
     pub fn write_step(&self, bodies: &[&str], path: &str) -> Result<(), String> {
         let hs = bodies
             .iter()
-            .map(|b| self.body(b).map(|s| s.0.cast_const()))
+            .map(|b| self.state.body(b).map(|s| s.0.cast_const()))
             .collect::<Result<Vec<_>, _>>()?;
         let c = cstr(path)?;
         if unsafe { lt_write_step(hs.as_ptr(), hs.len() as i32, c.as_ptr()) } < 0 {
@@ -308,7 +381,9 @@ impl Executor {
         }
         Ok(())
     }
+}
 
+impl State {
     /// Applies `copy(tool, k)` for k in 1..count of every listed feature's tool to `body`.
     fn repeat(
         &mut self,

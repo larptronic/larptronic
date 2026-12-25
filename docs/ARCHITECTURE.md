@@ -1177,7 +1177,7 @@ Deviations:
 - System OCCT: Ubuntu's `libocct-*-dev` 7.6.3. Its packages leave out `NCollection_AliasedArray.hxx`, so the script fetches that header from the same OCCT tag into `target/`, checked by SHA-256.
 - No source build yet for macOS/Windows and no Emscripten build. Where OCCT is missing, the crate builds a stub whose every op fails with a message.
 - The ABI is per-op handles driven from Rust, not `execute(program_bytes)`.
-- Not yet in this slice (all but the cache landed later, below):
+- Not yet in this slice (all landed later, below):
   - fillet, chamfer and STEP import;
   - `TopoRef` resolution and naming history;
   - a shape cache keyed by input hash;
@@ -1229,7 +1229,19 @@ Deviations:
 Deviations:
 - View only: no feature tree, no editing, no picking of edges for references.
 - The timeline is a file outside the project: imports resolve against the app's working directory, and nothing is saved with the project.
-- Each open regenerates from scratch (no shape cache yet).
+- Each open regenerates from scratch (no shape cache yet; see the shape cache below).
+
+**Shape cache** done (`occt-bridge`):
+- After each op, `Executor::run` keeps the op, its outcome and a snapshot of the executor's state (profiles, bodies, pattern tools). The snapshot holds handle copies that share OCCT geometry; no geometry is copied.
+- The next run compares its ops with the kept ones from the start. It restores the state after the last equal op and runs from the first different one, so callers always send the whole program. Errors of reused ops come back as before. For an `import`, the comparison also includes the file's size and modification time, so editing the STEP file reruns the import.
+- An op is equal when its numbers are: an edit that moves nothing (a parameter set to the same value) reruns nothing, and any change upstream reruns everything after it.
+- The desktop app keeps one executor in Tauri state behind a mutex, so reopening a timeline after an edit reruns only from the changed feature. `lt cad` is one-shot and starts empty.
+- Test: change only the last op (one rerun), then the first sketch (no reuse). A failing op's error comes back unchanged when it is reused. Rewriting an imported file reruns the import, and the volumes match a fresh executor.
+
+Deviations:
+- The key is the op's position and content, not `(feature_id, input_hash)`. A feature inserted early reruns everything after it, even ops whose inputs did not change.
+- One snapshot per op: cheap in handles, but memory grows with ops × bodies. `shortcut:` comment in `run`.
+- The 2 s regeneration budget is not measured yet; the test models regenerate in milliseconds.
 
 **Wires on the circuit canvas** done:
 - Wires are drawn as 3.5-unit ribbons with an outline in the canvas colour, instead of 1 px lines. A dot marks every wired pin, and a bigger one marks a pin where several wires meet.
