@@ -1,0 +1,166 @@
+{
+ "params": {
+  "exprs": {
+   "w": "60 mm",
+   "d": "30 mm",
+   "h": "5 mm"
+  }
+ },
+ "features": [
+  {
+   "kind": "sketch",
+   "plane": "xy",
+   "dims": {
+    "5": "w",
+    "6": "d"
+   },
+   "sketch": {
+    "points": [
+     [
+      -30,
+      -15
+     ],
+     [
+      30,
+      -15
+     ],
+     [
+      30,
+      15
+     ],
+     [
+      -30,
+      15
+     ]
+    ],
+    "curves": [
+     {
+      "kind": "line",
+      "a": 0,
+      "b": 1
+     },
+     {
+      "kind": "line",
+      "a": 1,
+      "b": 2
+     },
+     {
+      "kind": "line",
+      "a": 2,
+      "b": 3
+     },
+     {
+      "kind": "line",
+      "a": 3,
+      "b": 0
+     }
+    ],
+    "constraints": [
+     {
+      "kind": "fix",
+      "p": 0,
+      "x": -30,
+      "y": -15
+     },
+     {
+      "kind": "horizontal",
+      "line": 0
+     },
+     {
+      "kind": "vertical",
+      "line": 1
+     },
+     {
+      "kind": "horizontal",
+      "line": 2
+     },
+     {
+      "kind": "vertical",
+      "line": 3
+     },
+     {
+      "kind": "distance",
+      "p": 0,
+      "q": 1,
+      "d": 60
+     },
+     {
+      "kind": "distance",
+      "p": 1,
+      "q": 2,
+      "d": 30
+     }
+    ],
+    "construction": []
+   },
+   "id": "s1"
+  },
+  {
+   "kind": "extrude",
+   "profile": "s1",
+   "distance": "h",
+   "symmetric": false,
+   "op": "new",
+   "id": "pad"
+  },
+  {
+   "kind": "datum_plane",
+   "base": "xy",
+   "offset": "h",
+   "id": "top"
+  },
+  {
+   "kind": "sketch",
+   "plane": {
+    "datum": "top"
+   },
+   "dims": {},
+   "sketch": {
+    "points": [
+     [
+      20,
+      0
+     ]
+    ],
+    "curves": [
+     {
+      "kind": "circle",
+      "center": 0,
+      "r": 4
+     }
+    ],
+    "constraints": [
+     {
+      "kind": "fix",
+      "p": 0,
+      "x": 20,
+      "y": 0
+     },
+     {
+      "kind": "radius",
+      "curve": 0,
+      "r": 4
+     }
+    ],
+    "construction": []
+   },
+   "id": "s2"
+  },
+  {
+   "kind": "extrude",
+   "profile": "s2",
+   "distance": "8 mm",
+   "symmetric": false,
+   "op": "fuse",
+   "id": "boss"
+  },
+  {
+   "kind": "mirror",
+   "features": [
+    "boss"
+   ],
+   "plane": "yz",
+   "id": "twin"
+  }
+ ]
+}

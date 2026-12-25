@@ -1,0 +1,252 @@
+{
+ "params": {
+  "exprs": {
+   "d": "20 mm"
+  }
+ },
+ "features": [
+  {
+   "kind": "sketch",
+   "plane": "xy",
+   "dims": {
+    "5": "10 mm",
+    "6": "d"
+   },
+   "sketch": {
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      10,
+      0
+     ],
+     [
+      10,
+      20
+     ],
+     [
+      0,
+      20
+     ],
+     [
+      0,
+      -50
+     ],
+     [
+      0,
+      50
+     ]
+    ],
+    "curves": [
+     {
+      "kind": "line",
+      "a": 0,
+      "b": 1
+     },
+     {
+      "kind": "line",
+      "a": 1,
+      "b": 2
+     },
+     {
+      "kind": "line",
+      "a": 2,
+      "b": 3
+     },
+     {
+      "kind": "line",
+      "a": 3,
+      "b": 0
+     },
+     {
+      "kind": "line",
+      "a": 4,
+      "b": 5
+     }
+    ],
+    "constraints": [
+     {
+      "kind": "fix",
+      "p": 0,
+      "x": 0,
+      "y": 0
+     },
+     {
+      "kind": "horizontal",
+      "line": 0
+     },
+     {
+      "kind": "vertical",
+      "line": 1
+     },
+     {
+      "kind": "horizontal",
+      "line": 2
+     },
+     {
+      "kind": "vertical",
+      "line": 3
+     },
+     {
+      "kind": "distance",
+      "p": 0,
+      "q": 1,
+      "d": 10
+     },
+     {
+      "kind": "distance",
+      "p": 1,
+      "q": 2,
+      "d": 20
+     },
+     {
+      "kind": "fix",
+      "p": 4,
+      "x": 0,
+      "y": -50
+     },
+     {
+      "kind": "fix",
+      "p": 5,
+      "x": 0,
+      "y": 50
+     }
+    ],
+    "construction": [
+     4
+    ]
+   },
+   "id": "s1"
+  },
+  {
+   "kind": "revolve",
+   "profile": "s1",
+   "axis": 4,
+   "angle": "360 deg",
+   "op": "new",
+   "id": "shaft"
+  },
+  {
+   "kind": "sketch",
+   "plane": "xy",
+   "dims": {},
+   "sketch": {
+    "points": [
+     [
+      8,
+      8
+     ],
+     [
+      10,
+      8
+     ],
+     [
+      10,
+      12
+     ],
+     [
+      8,
+      12
+     ],
+     [
+      0,
+      -50
+     ],
+     [
+      0,
+      50
+     ]
+    ],
+    "curves": [
+     {
+      "kind": "line",
+      "a": 0,
+      "b": 1
+     },
+     {
+      "kind": "line",
+      "a": 1,
+      "b": 2
+     },
+     {
+      "kind": "line",
+      "a": 2,
+      "b": 3
+     },
+     {
+      "kind": "line",
+      "a": 3,
+      "b": 0
+     },
+     {
+      "kind": "line",
+      "a": 4,
+      "b": 5
+     }
+    ],
+    "constraints": [
+     {
+      "kind": "fix",
+      "p": 0,
+      "x": 8,
+      "y": 8
+     },
+     {
+      "kind": "horizontal",
+      "line": 0
+     },
+     {
+      "kind": "vertical",
+      "line": 1
+     },
+     {
+      "kind": "horizontal",
+      "line": 2
+     },
+     {
+      "kind": "vertical",
+      "line": 3
+     },
+     {
+      "kind": "distance",
+      "p": 0,
+      "q": 1,
+      "d": 2
+     },
+     {
+      "kind": "distance",
+      "p": 1,
+      "q": 2,
+      "d": 4
+     },
+     {
+      "kind": "fix",
+      "p": 4,
+      "x": 0,
+      "y": -50
+     },
+     {
+      "kind": "fix",
+      "p": 5,
+      "x": 0,
+      "y": 50
+     }
+    ],
+    "construction": [
+     4
+    ]
+   },
+   "id": "s2"
+  },
+  {
+   "kind": "revolve",
+   "profile": "s2",
+   "axis": 4,
+   "angle": "360 deg",
+   "op": "cut",
+   "id": "groove"
+  }
+ ]
+}

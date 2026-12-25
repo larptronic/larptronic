@@ -1,0 +1,212 @@
+{
+ "01-block.json": {
+  "volume": 8000,
+  "edit": {
+   "w": "50 mm"
+  },
+  "edited_volume": 10000
+ },
+ "02-plate-hole.json": {
+  "volume": 7497.345175,
+  "edit": {
+   "h": "12 mm"
+  },
+  "edited_volume": 8996.814211
+ },
+ "03-hole-row.json": {
+  "volume": 9748.672588,
+  "edit": {
+   "h": "8 mm"
+  },
+  "edited_volume": 15597.87614
+ },
+ "04-blind-hole.json": {
+  "volume": 7886.902664,
+  "edit": {
+   "w": "48 mm"
+  },
+  "edited_volume": 9486.902664
+ },
+ "05-symmetric-pad.json": {
+  "volume": 8000,
+  "edit": {
+   "h": "14 mm"
+  },
+  "edited_volume": 11200
+ },
+ "06-negative-pad.json": {
+  "volume": 8000,
+  "edit": {
+   "d": "25 mm"
+  },
+  "edited_volume": 10000
+ },
+ "07-boss-on-datum.json": {
+  "volume": 8471.238898,
+  "edit": {
+   "h": "15 mm"
+  },
+  "edited_volume": 12471.238898
+ },
+ "08-pocket-on-datum.json": {
+  "volume": 7820,
+  "edit": {
+   "h": "8 mm"
+  },
+  "edited_volume": 6220
+ },
+ "09-ring.json": {
+  "volume": 1884.955592,
+  "edit": {
+   "w": "7 mm"
+  },
+  "edited_volume": 2990.796206
+ },
+ "10-quarter-ring.json": {
+  "volume": 471.238898,
+  "edit": {
+   "d": "12 mm"
+  },
+  "edited_volume": 706.858347
+ },
+ "11-ring-angle.json": {
+  "volume": 942.477796,
+  "edit": {
+   "a": "270 deg"
+  },
+  "edited_volume": 1413.716694
+ },
+ "12-disk-holes.json": {
+  "volume": 13288.936925,
+  "edit": {
+   "h": "7 mm"
+  },
+  "edited_volume": 18604.511695
+ },
+ "13-fillet-corner.json": {
+  "volume": 7991.415927,
+  "edit": {
+   "w": "46 mm"
+  },
+  "edited_volume": 9191.415927
+ },
+ "14-fillet-four.json": {
+  "volume": 7965.663706,
+  "edit": {
+   "d": "24 mm"
+  },
+  "edited_volume": 9565.663706
+ },
+ "15-fillet-top-edge.json": {
+  "volume": 7965.663706,
+  "edit": {
+   "w": "55 mm"
+  },
+  "edited_volume": 10952.787596
+ },
+ "16-chamfer-top-edge.json": {
+  "volume": 7980.0,
+  "edit": {
+   "w": "52 mm"
+  },
+  "edited_volume": 10374.0
+ },
+ "17-chamfer-bottom-edge.json": {
+  "volume": 7977.5,
+  "edit": {
+   "d": "26 mm"
+  },
+  "edited_volume": 10370.75
+ },
+ "18-chamfer-vertical.json": {
+  "volume": 7995.0,
+  "edit": {
+   "h": "13 mm"
+  },
+  "edited_volume": 10393.5
+ },
+ "19-fillet-after-hole.json": {
+  "volume": 7708.672588,
+  "edit": {
+   "w": "45 mm"
+  },
+  "edited_volume": 8708.672588
+ },
+ "20-fillet-split-edge.json": {
+  "volume": 7744.548668,
+  "edit": {
+   "w": "50 mm"
+  },
+  "edited_volume": 9735.964594
+ },
+ "21-mirror-boss.json": {
+  "volume": 9804.247719,
+  "edit": {
+   "w": "70 mm"
+  },
+  "edited_volume": 11304.247719
+ },
+ "22-mirror-hole.json": {
+  "volume": 8717.256661,
+  "edit": {
+   "h": "9 mm"
+  },
+  "edited_volume": 15691.06199
+ },
+ "23-boss-row.json": {
+  "volume": 5224.115008,
+  "edit": {
+   "h": "6 mm"
+  },
+  "edited_volume": 7624.115008
+ },
+ "24-fuse-disjoint.json": {
+  "volume": 12000,
+  "edit": {
+   "w": "45 mm"
+  },
+  "edited_volume": 13000
+ },
+ "25-fuse-overlap.json": {
+  "volume": 9000,
+  "edit": {
+   "w": "45 mm"
+  },
+  "edited_volume": 9500
+ },
+ "26-cut-body.json": {
+  "volume": 7214.601837,
+  "edit": {
+   "h": "12 mm"
+  },
+  "edited_volume": 8657.522204
+ },
+ "27-param-expressions.json": {
+  "volume": 4000,
+  "edit": {
+   "t": "6 mm"
+  },
+  "edited_volume": 5040
+ },
+ "28-grooved-shaft.json": {
+  "volume": 5830.795965,
+  "edit": {
+   "d": "25 mm"
+  },
+  "edited_volume": 7401.592292
+ },
+ "29-island-in-hole.json": {
+  "volume": 6163.274424,
+  "edit": {
+   "h": "9 mm"
+  },
+  "edited_volume": 9244.911636
+ },
+ "30-fillet-and-chamfer.json": {
+  "volume": 7981.415927,
+  "edit": {
+   "w": "47 mm"
+  },
+  "edited_volume": 9381.415927
+ }
+}

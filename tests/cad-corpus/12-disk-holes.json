@@ -1,0 +1,114 @@
+{
+ "params": {
+  "exprs": {
+   "h": "5 mm"
+  }
+ },
+ "features": [
+  {
+   "kind": "sketch",
+   "plane": "xy",
+   "dims": {},
+   "sketch": {
+    "points": [
+     [
+      0,
+      0
+     ]
+    ],
+    "curves": [
+     {
+      "kind": "circle",
+      "center": 0,
+      "r": 30
+     }
+    ],
+    "constraints": [
+     {
+      "kind": "fix",
+      "p": 0,
+      "x": 0,
+      "y": 0
+     },
+     {
+      "kind": "radius",
+      "curve": 0,
+      "r": 30
+     }
+    ],
+    "construction": []
+   },
+   "id": "s1"
+  },
+  {
+   "kind": "extrude",
+   "profile": "s1",
+   "distance": "h",
+   "symmetric": false,
+   "op": "new",
+   "id": "disk"
+  },
+  {
+   "kind": "sketch",
+   "plane": "xy",
+   "dims": {},
+   "sketch": {
+    "points": [
+     [
+      20,
+      0
+     ]
+    ],
+    "curves": [
+     {
+      "kind": "circle",
+      "center": 0,
+      "r": 3
+     }
+    ],
+    "constraints": [
+     {
+      "kind": "fix",
+      "p": 0,
+      "x": 20,
+      "y": 0
+     },
+     {
+      "kind": "radius",
+      "curve": 0,
+      "r": 3
+     }
+    ],
+    "construction": []
+   },
+   "id": "s2"
+  },
+  {
+   "kind": "extrude",
+   "profile": "s2",
+   "distance": "h",
+   "symmetric": false,
+   "op": "cut",
+   "id": "hole"
+  },
+  {
+   "kind": "circular_pattern",
+   "features": [
+    "hole"
+   ],
+   "origin": [
+    0,
+    0,
+    0
+   ],
+   "axis": [
+    0,
+    0,
+    1
+   ],
+   "count": 6,
+   "angle": "360 deg",
+   "id": "ring"
+  }
+ ]
+}
