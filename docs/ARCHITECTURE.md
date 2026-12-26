@@ -1339,6 +1339,22 @@ Deviations:
 - **Not swept, and listed as such:** ball joints, slides without limits and joints in a closed loop.
 - **Range:** a joint's limits count, not its servo's range.
 
+**Drone check** (§6.5, third slice of M1c): `physics::drone::check` works out what the bench's multicopter can do, without flying it.
+- **Description:** `mech.drone` names the battery part, the electronics' watts and the rotors. A rotor has its body, propeller centre, turning direction, propeller diameter, `ct` and `cp`, and the motor's `kv`, `r_ohm`, `i0_a` and `i_max_a`. The drone is everything joined to the rotors' bodies.
+- **Model:** thrust `ct·ρ·n²·D⁴` and torque `cp·ρ·n²·D⁵/2π` (the §6.5 `k_T ω²` and `k_Q ω²`), motor current and voltage from KV, and a lossless ESC. The battery part gives voltage against charge, internal resistance, capacity and Peukert's exponent (§5.5).
+- **Report:** mass, full-throttle thrust and current with battery sag, thrust-to-weight, centre-of-mass offset, propeller clearance, and in hover the throttle, speed, current, power and flight time.
+  - Hover shares the thrust so that the drone stays level and does not turn, so an off-centre load shows up as a harder-working rotor.
+  - Flight time follows the falling voltage down to the cutoff, or until the battery cannot hold the hover.
+- **Warnings:** thrust-to-weight below 2, currents above the battery's or a motor's rating, a centre of mass off by more than 10% of the arm, rotor torques that do not cancel, a hover that is not possible, and less than 5 mm around a propeller.
+- **Use:** "Check drone" on the 3D bench, which draws the propeller discs; `lt drone <project-dir>`.
+- **Reference:** the new example `quad` (0.5 kg, 5-inch propellers, the new part `core/battery-lipo-3s-1500`). A hand calculation at the nominal 11.1 V gives 77.1 W and 11.07 min with Peukert's law; the check gives 77 W and 10.8 min. Without Peukert's law the hand figure is 12.95 min.
+
+Deviations:
+- **No flight yet:** the rotors do not push in the simulation; the test mode (hover, step response, PID) is a later slice.
+- **Outside the circuit:** brushless motors and ESCs are not circuit parts, and the battery's own parameters count, not the solved circuit.
+- **Static air:** sea level, no forward speed, no ESC losses, no interference between propellers.
+- **Clearance:** a propeller is not checked against the body that carries it.
+
 **CAD assemblies, part 1: placement** (§6.4; part 2 below adds joints and the bench):
 - **Format:** an assembly is JSON `{name, parts: [{id, timeline, pos, rot_deg}]}`, held by `cad_kernel::Assembly`.
   - `pos` is where the part's origin goes, in mm.

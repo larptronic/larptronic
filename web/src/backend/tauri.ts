@@ -1,6 +1,6 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import type { SimBackend } from './api';
-import type { Action, CadResult, Collisions, Command, Firmware, Mech, Project, RunReport, UrdfImport } from './types';
+import type { Action, CadResult, Collisions, Command, DroneReport, Firmware, Mech, Project, RunReport, UrdfImport } from './types';
 
 /** Tauri IPC is JSON: bytes travel as number arrays. */
 const wire = (f: Firmware) => ({ wasm: Array.from(f.wasm), script: f.script });
@@ -38,6 +38,10 @@ export class TauriBackend implements SimBackend {
 
   collisions(mech: Mech): Promise<Collisions> {
     return invoke<Collisions>('check_collisions', { mech }).catch((e) => Promise.reject(new Error(String(e))));
+  }
+
+  drone(project: Project): Promise<DroneReport> {
+    return invoke<DroneReport>('check_drone', { project: JSON.stringify(project) }).catch((e) => Promise.reject(new Error(String(e))));
   }
 
   load(project: Project, firmware: Record<string, Firmware>) {

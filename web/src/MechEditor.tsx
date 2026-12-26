@@ -22,13 +22,14 @@ export function mechGroup(mech: Mech | undefined, id: string): string[] {
   return group;
 }
 
-/** `mech` with body `id`'s group and the anchors of its joints moved by (dx, 0, dz) m. */
+/** `mech` with body `id`'s group, the anchors of its joints and its rotors moved by (dx, 0, dz) m. */
 export function moveGroup(mech: Mech, id: string, dx: number, dz: number): Mech {
   const group = mechGroup(mech, id);
   const m: Mech = structuredClone(mech);
   const shift = (p: [number, number, number]) => ((p[0] += dx), (p[2] += dz));
   m.bodies.filter((b) => group.includes(b.id)).forEach((b) => shift(b.pos));
   m.joints?.filter((j) => group.includes(j.a)).forEach((j) => shift(j.anchor));
+  m.drone?.rotors.filter((r) => group.includes(r.body)).forEach((r) => shift(r.pos));
   return m;
 }
 

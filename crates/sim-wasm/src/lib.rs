@@ -49,6 +49,14 @@ pub fn check_collisions(mech_json: &str) -> Result<String, JsError> {
     serde_json::to_string(&found.map_err(js_err)?).map_err(js_err)
 }
 
+/// What a project's drone can do, as a JSON `physics::drone::Report`.
+#[wasm_bindgen(js_name = checkDrone)]
+pub fn check_drone(project_json: &str) -> Result<String, JsError> {
+    let project = Project::from_json(project_json).map_err(js_err)?;
+    let report = app_core::drone::report(&project).map_err(js_err)?;
+    serde_json::to_string(&report).map_err(js_err)
+}
+
 /// Files of a robot to import: its URDF and meshes.
 #[wasm_bindgen]
 #[derive(Default)]

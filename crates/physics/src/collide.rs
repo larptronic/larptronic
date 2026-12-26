@@ -7,7 +7,7 @@
 use crate::{JointDef, JointKind, Mech, World, rotation, v};
 use rapier3d::math::{Pose as Frame, Rotation};
 use rapier3d::parry::query;
-use rapier3d::prelude::Collider;
+use rapier3d::prelude::{Collider, Shape};
 use serde::Serialize;
 
 /// Overlap (m) that counts: parts drawn flush stay clear of it.
@@ -94,14 +94,7 @@ impl Bench<'_> {
         let at = |i: usize, c: &Collider| {
             poses[i] * *c.position_wrt_parent().expect("a body's collider")
         };
-        let (pa, pb) = (at(a, ca), at(b, cb));
-        let found = query::contact(&pa, ca.shape(), &pb, cb.shape(), f32::MAX / 4.0);
-        match found.map_err(|e| e.to_string())? {
-            Some(c) => Ok(c.dist),
-            None => query::distance(&pa, ca.shape(), &pb, cb.shape())
-                .map(|d| d.distance)
-                .map_err(|e| e.to_string()),
-        }
+        gap(&at(a, ca), ca.shape(), &at(b, cb), cb.shape())
     }
 
     /// Upper bound on how fast any point of `b` moves (m per unit of the swept joint) when
@@ -122,6 +115,16 @@ impl Bench<'_> {
                 };
         }
         sum
+    }
+}
+
+/// Distance between two shapes, negative when they overlap.
+pub(crate) fn gap(pa: &Frame, a: &dyn Shape, pb: &Frame, b: &dyn Shape) -> Result<f32, String> {
+    match query::contact(pa, a, pb, b, f32::MAX / 4.0).map_err(|e| e.to_string())? {
+        Some(c) => Ok(c.dist),
+        None => query::distance(pa, a, pb, b)
+            .map(|d| d.distance)
+            .map_err(|e| e.to_string()),
     }
 }
 

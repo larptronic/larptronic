@@ -1,4 +1,4 @@
-import type { Action, CadResult, Collisions, Command, Firmware, Mech, Project, RunReport, UrdfImport } from './types';
+import type { Action, CadResult, Collisions, Command, DroneReport, Firmware, Mech, Project, RunReport, UrdfImport } from './types';
 
 /** Everything the UI may ask of the simulation core (ADR-001). */
 export interface SimBackend {
@@ -31,6 +31,8 @@ export interface SimBackend {
   urdf(files: Record<string, Uint8Array>): Promise<UrdfImport>;
   /** Bodies of a bench that overlap at the start or meet as a joint moves. */
   collisions(mech: Mech): Promise<Collisions>;
+  /** What the project's drone can do: thrust, hover, flight time, faults. */
+  drone(project: Project): Promise<DroneReport>;
   onFrame(cb: (r: RunReport) => void): void;
   onError(cb: (message: string) => void): void;
 }

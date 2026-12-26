@@ -1,8 +1,8 @@
 import type { SimBackend } from './api';
-import type { FromWorker, ToWorker } from './protocol';
+import type { Answer, FromWorker, ToWorker } from './protocol';
 import type { FromCad, ToCad } from './cad.worker';
 import type { FromToolchain, ToToolchain } from './toolchain.worker';
-import type { Action, CadResult, Collisions, Command, Firmware, Mech, Project, RunReport, UrdfImport } from './types';
+import type { Action, CadResult, Collisions, Command, DroneReport, Firmware, Mech, Project, RunReport, UrdfImport } from './types';
 
 type Req = ToWorker extends infer T ? (T extends { id: number } ? Omit<T, 'id'> : never) : never;
 
@@ -11,7 +11,7 @@ export class WasmBackend implements SimBackend {
   private worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
   private nextId = 1;
   private waiting = new Map<number, { resolve: (p: Project) => void; reject: (e: Error) => void }>();
-  private answers = new Map<number, (v: UrdfImport | Collisions) => void>();
+  private answers = new Map<number, (v: Answer) => void>();
   private toolchain: Worker | null = null;
   private builds = new Map<number, { resolve: (w: Uint8Array) => void; reject: (e: Error) => void }>();
   private cadWorker: Worker | null = null;
@@ -119,7 +119,7 @@ export class WasmBackend implements SimBackend {
     });
   }
   /** Asks the worker for something other than the project. */
-  private ask<T extends UrdfImport | Collisions>(msg: Req): Promise<T> {
+  private ask<T extends Answer>(msg: Req): Promise<T> {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       this.answers.set(id, (v) => resolve(v as T));
@@ -132,6 +132,9 @@ export class WasmBackend implements SimBackend {
   }
   collisions(mech: Mech) {
     return this.ask<Collisions>({ type: 'collisions', mech });
+  }
+  drone(project: Project) {
+    return this.ask<DroneReport>({ type: 'drone', project });
   }
   onFrame(cb: (r: RunReport) => void) {
     this.frameCb = cb;

@@ -7,6 +7,7 @@
 //!   lt flash <firmware.hex | app.bin> --port <port> [--baud 115200]   (no args: list ports)
 //!   lt cad <timeline.json>   (regenerates the part on OpenCascade, prints each body's volume)
 //!   lt check <project-dir | bench.json>   (parts of the 3D bench that collide; fails if any do)
+//!   lt drone <project-dir>   (weight, thrust, hover and flight time of the bench's drone)
 //!   lt urdf <robot.urdf> [--mech bench.json]   (a robot as a project's 3D bench section)
 
 use app_core::{Stimulus, Timeline};
@@ -24,8 +25,9 @@ fn main() -> ExitCode {
         Some("flash") => flash_cmd(&args[1..]),
         Some("cad") => cad_cmd(&args[1..]),
         Some("check") => check_cmd(&args[1..]),
+        Some("drone") => drone_cmd(&args[1..]),
         Some("urdf") => urdf_cmd(&args[1..]),
-        _ => Err("usage:\n  lt build <sketch.ino> [-o out.wasm] [--board mega]\n  lt run <project-dir> [--for 2s] [--stim file.json] [--json]\n  lt pack validate <pack-dir>\n  lt pack schema\n  lt flash <firmware.hex | app.bin> --port <port> [--baud 115200]\n  lt cad <timeline.json> [--step out.step] [--stl out.stl] [--dxf out.dxf]\n  lt cad <assembly.json> [--mech bench.json]\n  lt check <project-dir | bench.json>\n  lt urdf <robot.urdf> [--mech bench.json]".into()),
+        _ => Err("usage:\n  lt build <sketch.ino> [-o out.wasm] [--board mega]\n  lt run <project-dir> [--for 2s] [--stim file.json] [--json]\n  lt pack validate <pack-dir>\n  lt pack schema\n  lt flash <firmware.hex | app.bin> --port <port> [--baud 115200]\n  lt cad <timeline.json> [--step out.step] [--stl out.stl] [--dxf out.dxf]\n  lt cad <assembly.json> [--mech bench.json]\n  lt check <project-dir | bench.json>\n  lt drone <project-dir>\n  lt urdf <robot.urdf> [--mech bench.json]".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -176,6 +178,37 @@ fn check_cmd(args: &[String]) -> Result<(), String> {
     match found.overlaps.len() + found.hits.len() {
         0 => println!("no collisions"),
         n => return Err(format!("{n} collision(s)")),
+    }
+    Ok(())
+}
+
+/// Reports what the project's drone can do; warnings are advice, not failures.
+fn drone_cmd(args: &[String]) -> Result<(), String> {
+    let dir = Path::new((args.first()).ok_or("usage: lt drone <project-dir>")?);
+    let project = app_core::Project::from_json(&read(&dir.join("project.json"))?)?;
+    let r = app_core::drone::report(&project)?;
+    println!("mass {:.0} g", r.mass_kg * 1e3);
+    println!(
+        "full throttle: {:.1} N, {:.2} times the weight, {:.1} A",
+        r.thrust_n, r.tw, r.full_a
+    );
+    if let Some(h) = &r.hover {
+        println!(
+            "hover: {:.0}% throttle, {:.0} rpm, {:.1} A at {:.1} V ({:.0} W), {:.1} min",
+            h.throttle * 100.0,
+            h.rpm,
+            h.current_a,
+            h.battery_v,
+            h.power_w,
+            h.flight_min
+        );
+    }
+    println!("centre of mass off by {:.1} mm", r.cg_offset_mm);
+    if let Some(c) = r.clearance_mm {
+        println!("propeller clearance {c:.1} mm");
+    }
+    for w in &r.warnings {
+        println!("warning: {w}");
     }
     Ok(())
 }

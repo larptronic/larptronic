@@ -277,6 +277,12 @@ async fn check_collisions(mech: physics::Mech) -> Result<physics::collide::Check
     physics::collide::check(&mech)
 }
 
+/// What a project's drone (its JSON) can do on its battery.
+#[tauri::command]
+async fn check_drone(project: String) -> Result<physics::drone::Report, String> {
+    app_core::drone::report(&app_core::Project::from_json(&project)?)
+}
+
 /// A picked URDF and its meshes (path → bytes) as a 3D bench.
 #[tauri::command]
 async fn urdf_import(files: BTreeMap<String, Vec<u8>>) -> Result<physics::urdf::Import, String> {
@@ -342,6 +348,7 @@ fn main() {
             cad_regen,
             urdf_import,
             check_collisions,
+            check_drone,
             load,
             execute,
             history,

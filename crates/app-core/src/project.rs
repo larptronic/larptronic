@@ -306,6 +306,9 @@ impl Project {
                         }
                     }
                     m.mounts.retain(|mt| mt.part != id);
+                    if let Some(d) = m.drone.as_mut().filter(|d| named(&d.battery)) {
+                        d.battery = None;
+                    }
                     if *m != old {
                         cmds.push(Command::SetMech { mech: Some(old) });
                     }

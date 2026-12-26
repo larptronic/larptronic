@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Analysis } from './Analysis';
 import { capabilities, createBackend, type SimBackend } from './backend/api';
-import type { CadResult, Collisions } from './backend/types';
+import type { CadResult, Collisions, DroneReport } from './backend/types';
 import type { Command, Firmware, Mech, Part, Project, RunReport, Wire } from './backend/types';
 import { seat } from './breadboard';
 import { ComponentEditor, NEW_COMPONENT } from './ComponentEditor';
@@ -565,7 +565,15 @@ export function App() {
   const collisions = checked && checked.of === mech ? checked.found : null;
   const checkCollisions = () =>
     mech && backend?.collisions(mech).then(
-      (found) => setChecked({ of: mech, found }),
+      (found) => (setFlown(null), setChecked({ of: mech, found })),
+      (e: Error) => setError(e.message),
+    );
+  // The drone check also depends on the battery part, so any edit drops it.
+  const [flown, setFlown] = useState<{ of: Project; report: DroneReport } | null>(null);
+  const drone = flown && flown.of === project ? flown.report : null;
+  const checkDrone = () =>
+    project && backend?.drone(project).then(
+      (report) => (setChecked(null), setFlown({ of: project, report })),
       (e: Error) => setError(e.message),
     );
   const layoutLive = useRef({ mech, saveMech });
@@ -997,6 +1005,21 @@ export function App() {
         >
           <canvas ref={canvasRef} className="viewport" data-testid="circuit" />
           {(bench || cadView) && <canvas ref={benchCanvas} className="viewport bench" data-testid="bench" />}
+          {bench && drone && (
+            <div className="cad-panel" data-testid="drone" role="status">
+              <p>Mass {(drone.mass_kg * 1e3).toFixed(0)} g</p>
+              <p>Full throttle: {drone.thrust_n.toFixed(1)} N, {drone.tw.toFixed(2)} times the weight, {drone.full_a.toFixed(1)} A</p>
+              {drone.hover && (
+                <p>
+                  Hover: {(drone.hover.throttle * 100).toFixed(0)}% throttle, {drone.hover.rpm.toFixed(0)} rpm, {drone.hover.current_a.toFixed(1)} A at {drone.hover.battery_v.toFixed(1)} V, {drone.hover.flight_min.toFixed(1)} min
+                </p>
+              )}
+              <p>Centre of mass off by {drone.cg_offset_mm.toFixed(1)} mm</p>
+              {drone.clearance_mm !== null && <p>Propeller clearance {drone.clearance_mm.toFixed(1)} mm</p>}
+              {drone.warnings.map((w) => <p key={w} className="cad-error">{w}</p>)}
+              <Button onClick={() => setFlown(null)}>Close</Button>
+            </div>
+          )}
           {bench && collisions && (
             <div className="cad-panel" data-testid="collisions" role="status">
               {collisions.overlaps.length + collisions.hits.length === 0 && <p>No collisions.</p>}
@@ -1077,8 +1100,14 @@ export function App() {
                   Check collisions
                 </Button>
               )}
+              {bench && mech?.drone && (
+                <Button title="Thrust, hover current and flight time of the bench's drone" onClick={checkDrone}>
+                  Check drone
+                </Button>
+              )}
               {bench && top && layoutInfo && <span className="muted" data-testid="layout-info">{layoutInfo}</span>}
-              {bench && report?.mech && (() => {
+              {/* A wrapped status line would cover an open report. */}
+              {bench && report?.mech && !drone && !collisions && (() => {
                 const status = [
                   ...Object.entries(report.mech.joints_deg).map(([j, d]) => `${j} ${d.toFixed(1)}°`),
                   ...Object.entries(report.mech.joints_mm ?? {}).map(([j, d]) => `${j} ${d.toFixed(1)} mm`),

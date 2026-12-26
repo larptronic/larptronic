@@ -435,6 +435,24 @@ test('3D bench: the collision check names the bodies that meet, until the bench 
   await expect(page.getByTestId('collisions')).toContainText('No collisions.');
 });
 
+test('3D bench: the drone check reports the quad, and an edit drops the report', async ({ page }) => {
+  await open(page, 'quad');
+  await page.getByRole('button', { name: '3D bench', exact: true }).click();
+  await page.getByRole('button', { name: 'Check drone' }).click();
+  const report = page.getByTestId('drone');
+  await expect(report).toContainText('4.96 times the weight');
+  await expect(report).toContainText('Hover: 39% throttle, 10744 rpm, 6.2 A at 12.5 V, 10.8 min');
+  await page.getByRole('button', { name: 'Edit bench…' }).click();
+  const json = page.getByLabel('Bench JSON');
+  const mech = JSON.parse(await json.inputValue());
+  mech.bodies.find((b: { id: string }) => b.id === 'pack').mass_kg = 1;
+  await json.fill(JSON.stringify(mech));
+  await page.getByRole('button', { name: 'Save bench' }).click();
+  await expect(report).toBeHidden();
+  await page.getByRole('button', { name: 'Check drone' }).click();
+  await expect(report).toContainText('below 2 it climbs and corrects poorly');
+});
+
 test('3D bench top view: dragging places a body with its joints, shift+click measures', async ({ page }) => {
   await open(page, 'gearbox');
   await page.getByRole('button', { name: '3D bench' }).click();

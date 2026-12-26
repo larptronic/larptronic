@@ -52,12 +52,30 @@ export interface Mech {
   mounts?: { part: string; body?: string; joint?: string }[];
   /** Joint `b` turns `ratio` times as far as joint `a` (negative: the other way). */
   gears?: { a: string; b: string; ratio: number }[];
+  /** A multicopter: its battery part and its motors with their propellers (`pos` in the world, pushing up). */
+  drone?: {
+    battery?: string;
+    load_w?: number;
+    rotors: { id: string; body: string; pos: [number, number, number]; cw?: boolean; prop_m: number; ct: number; cp: number; kv: number; r_ohm: number; i0_a?: number; i_max_a?: number }[];
+  };
 }
 
 /** An imported URDF: its bench, and what the import left out or changed. */
 export interface UrdfImport {
   mech: Mech;
   notes: string[];
+}
+
+/** Drone check: `hover` is null when it cannot hover level, `clearance_mm` when nothing is near a propeller. */
+export interface DroneReport {
+  mass_kg: number;
+  thrust_n: number;
+  full_a: number;
+  tw: number;
+  hover: { throttle: number; rpm: number; current_a: number; power_w: number; battery_v: number; flight_min: number } | null;
+  cg_offset_mm: number;
+  clearance_mm: number | null;
+  warnings: string[];
 }
 
 /** Collision check of a bench: overlaps where bodies start, pairs that meet as one joint
