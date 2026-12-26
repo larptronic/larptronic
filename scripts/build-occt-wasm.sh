@@ -8,7 +8,9 @@ WORK=${WORK:-$HOME/wasm-deps}
 OUT=${OUT:-$WORK/occt-wasm}
 mkdir -p "$WORK" && cd "$WORK"
 if [ ! -d occt-src ]; then
-  curl -sSL -o occt.tar.gz "https://github.com/Open-Cascade-SAS/OCCT/archive/refs/tags/V$VER.tar.gz"
+  curl -fsSL -o occt.tar.gz "https://github.com/Open-Cascade-SAS/OCCT/archive/refs/tags/V$VER.tar.gz"
+  # The build ships in the Pages app: pin the sources (V7_6_3; update with OCCT_VER).
+  echo "${OCCT_SHA256:-3f95808e2c5060c5b5001770b5e42c7d9a849b23d925272bc70a5a2377413aa9}  occt.tar.gz" | sha256sum -c -
   mkdir occt-src && tar xzf occt.tar.gz -C occt-src --strip-components=1
 fi
 # Wasm exceptions: OCCT reports modelling failures as C++ exceptions the executor catches.

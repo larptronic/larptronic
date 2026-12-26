@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 
 /** The view starts centred on world (330,140) at zoom 1.2. */
@@ -776,6 +777,16 @@ test('the parts palette shows a thumbnail per part and a larger card on hover or
   await expect(card).toHaveCount(0);
   await uno.focus();
   await expect(card).toBeVisible();
+});
+
+test('the CAD view regenerates a timeline with the web OpenCascade module', async ({ page }) => {
+  // CI builds the module (.github/actions/cad-wasm); a local web build may not have it.
+  test.skip(!existsSync('dist/cad/cad.wasm'), 'no CAD module in this build (scripts/build-cad-wasm.sh)');
+  await page.goto('/');
+  await page.getByRole('button', { name: 'CAD', exact: true }).click();
+  await page.getByLabel('Open CAD timeline').setInputFiles('../tests/cad-corpus/20-fillet-split-edge.json');
+  await expect(page.getByTestId('cad-panel')).toContainText('pad: 7744.5 mm³', { timeout: 30_000 });
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
 test('the CAD view says when the web build has no CAD module', async ({ page }) => {
