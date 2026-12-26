@@ -36,8 +36,13 @@ pub fn regen(ex: &mut Executor, text: &str, base: &Path) -> Result<Vec<String>, 
 }
 
 /// `regen`, then what the CAD view shows: `{bodies: [{name, volume, positions,
-/// indices}], errors}`, meshes in mm; a body that fails to mesh is an error.
+/// indices}], errors}`, meshes in mm; a body that fails to mesh is an error. An assembly
+/// (`cad_kernel::Assembly`, timelines inline) names its bodies `<part>/<body>`, placed.
 pub fn regen_view(ex: &mut Executor, text: &str, base: &Path) -> Result<serde_json::Value, String> {
+    let doc: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    if doc.get("parts").is_some() {
+        return assembly_view(ex, doc, base);
+    }
     let mut errors = regen(ex, text, base)?;
     let mut bodies = Vec::new();
     for b in ex.bodies() {
@@ -46,6 +51,64 @@ pub fn regen_view(ex: &mut Executor, text: &str, base: &Path) -> Result<serde_js
                 "positions": m.positions, "indices": m.indices})),
             Some(Err(e)) => errors.push(format!("{b}: mesh failed: {e}")),
             None => {}
+        }
+    }
+    Ok(serde_json::json!({"bodies": bodies, "errors": errors}))
+}
+
+fn assembly_view(
+    ex: &mut Executor,
+    doc: serde_json::Value,
+    base: &Path,
+) -> Result<serde_json::Value, String> {
+    let asm: cad_kernel::Assembly = serde_json::from_value(doc).map_err(|e| e.to_string())?;
+    asm.check()?;
+    let (mut bodies, mut errors) = (Vec::new(), Vec::new());
+    let mut done = vec![false; asm.parts.len()];
+    for i in 0..asm.parts.len() {
+        if done[i] {
+            continue;
+        }
+        // Instances of one timeline regenerate once.
+        let same: Vec<&cad_kernel::Instance> = (i..asm.parts.len())
+            .filter(|&j| asm.parts[j].timeline == asm.parts[i].timeline)
+            .map(|j| {
+                done[j] = true;
+                &asm.parts[j]
+            })
+            .collect();
+        let ids = same
+            .iter()
+            .map(|p| p.id.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let text = serde_json::to_string(&asm.parts[i].timeline).map_err(|e| e.to_string())?;
+        // A part whose timeline does not plan is reported; the other parts still show.
+        match regen(ex, &text, base) {
+            Ok(errs) => errors.extend(errs.iter().map(|e| format!("{ids}: {e}"))),
+            Err(e) => {
+                errors.push(format!("{ids}: {e}"));
+                continue;
+            }
+        }
+        for b in ex.bodies() {
+            match ex.mesh(b, 0.1) {
+                Some(Ok(m)) => {
+                    for p in &same {
+                        let positions: Vec<f32> = m
+                            .positions
+                            .chunks(3)
+                            .flat_map(|v| {
+                                p.place([v[0], v[1], v[2]].map(f64::from)).map(|x| x as f32)
+                            })
+                            .collect();
+                        bodies.push(serde_json::json!({"name": format!("{}/{b}", p.id),
+                            "volume": ex.volume(b), "positions": positions, "indices": m.indices}));
+                    }
+                }
+                Some(Err(e)) => errors.push(format!("{ids}: {b}: mesh failed: {e}")),
+                None => {}
+            }
         }
     }
     Ok(serde_json::json!({"bodies": bodies, "errors": errors}))
