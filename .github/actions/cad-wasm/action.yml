@@ -1,0 +1,30 @@
+name: Web CAD module
+description: >
+  Builds target/cad-wasm (crates/cad-wasm) with Emscripten. OCCT's static build takes about
+  25 minutes, so it is cached by emsdk version and build script.
+inputs:
+  emsdk:
+    description: emsdk version; part of the OCCT cache key.
+    default: 7.0.5
+runs:
+  using: composite
+  steps:
+    - name: emsdk and the Rust Emscripten target
+      shell: bash
+      run: |
+        git clone -q --depth 1 https://github.com/emscripten-core/emsdk.git "$HOME/emsdk"
+        "$HOME/emsdk/emsdk" install ${{ inputs.emsdk }} > /dev/null
+        "$HOME/emsdk/emsdk" activate ${{ inputs.emsdk }} > /dev/null
+        rustup target add wasm32-unknown-emscripten
+    - id: occt
+      uses: actions/cache@v4
+      with:
+        path: ~/wasm-deps/occt-wasm
+        key: occt-wasm-${{ inputs.emsdk }}-${{ hashFiles('scripts/build-occt-wasm.sh') }}
+    - name: OCCT with Emscripten (cache miss)
+      if: steps.occt.outputs.cache-hit != 'true'
+      shell: bash
+      run: source "$HOME/emsdk/emsdk_env.sh" > /dev/null && ./scripts/build-occt-wasm.sh
+    - name: CAD module
+      shell: bash
+      run: source "$HOME/emsdk/emsdk_env.sh" > /dev/null && ./scripts/build-cad-wasm.sh

@@ -734,12 +734,17 @@ flowchart LR
   CI --> R5["golden traces + cross-target determinism hash"]
   Main["push to main"] --> Pages["pages.yml: build wasm + web (base=/repo/) → upload-pages-artifact → deploy-pages"]
   Tag["tag v*"] --> Rel["release.yml: tauri-action matrix (win, macOS arm64+x64, linux) → draft GitHub Release + updater latest.json"]
-  Manual["workflow_dispatch / OCCT or LLVM version bump"] --> Deps["deps-wasm.yml: build OCCT Emscripten module and clang-wasm bundle → versioned release assets with checksums"]
+  Manual["workflow_dispatch / LLVM version bump"] --> Deps["deps-wasm.yml: build clang-wasm bundle → versioned release assets with checksums"]
 ```
 
 ### 9.2 Details
 
-- **Heavy third-party WASM artifacts** (OCCT module, clang-wasm bundle) are built by `deps-wasm.yml` only when their pinned version changes and published as release assets; `pages.yml` downloads them by pinned version + SHA-256. This keeps normal CI under ~15 min.
+- **Heavy third-party WASM artifacts** (clang-wasm bundle) are built by `deps-wasm.yml` only when their pinned version changes and published as release assets; `pages.yml` downloads them by pinned version + SHA-256. This keeps normal CI under ~15 min.
+- **OCCT for the web** (M1b deviation from the release-asset plan): the composite action `.github/actions/cad-wasm` builds OCCT with Emscripten into an `actions/cache` keyed by emsdk version and `scripts/build-occt-wasm.sh`, then builds the CAD module from the commit's own executor. `ci.yml` (`core` and `web`) and `pages.yml` use it.
+  - The module has to follow `cad-kernel` and `occt-bridge` on every commit, so only OCCT can be prebuilt.
+  - A cache needs no token, no release and no extra workflow, and a pull request that changes the OCCT build tests its own.
+  - Cost: about 25 minutes when the key is new or the cache was evicted (7 days unused), paid by each job that misses at the same time. On a hit, emsdk and the module add about 3 minutes per job.
+  - Upgrade to a release asset if the evictions start to hurt.
 - **Native OCCT**: built from source by `occt-bridge`'s build script (CMake), cached with `actions/cache` keyed on `(OCCT version, target triple, compiler)` + `sccache`. First build ~30–45 min per platform ⚠.
 - **Rust caching**: `Swatinem/rust-cache`; **pnpm**: `actions/setup-node` with `cache: pnpm`; Playwright browsers cached by version.
 - **WASM build**: `cargo build -p sim-wasm --target wasm32-unknown-unknown --release` → `wasm-bindgen --target web` (CLI version pinned to the crate version, checked in CI) → `wasm-opt -O3` → brotli size check.
@@ -1277,14 +1282,18 @@ Deviations:
   - each body's volume (to 1e-3 mm³) and triangle count against `lt cad`.
 
   30/30 pass, at 1–60 ms per part in Node.
-- **In the app:** `WasmBackend.cad` runs a module worker (`cad.worker.ts`) that imports `<base>/cad/cad.mjs` on the first regeneration. `scripts/build-web.sh` copies the module there when `target/cad-wasm` exists. Without it the worker reports "This web build has no CAD module…", which the e2e test checks by blocking the file. With the module, the CAD view regenerates a corpus part in Chromium.
+- **In the app:** `WasmBackend.cad` runs a module worker (`cad.worker.ts`) that imports `<base>/cad/cad.mjs` on the first regeneration. `scripts/build-web.sh` copies the module there when `target/cad-wasm` exists.
+  - Without it the worker reports "This web build has no CAD module…"; an e2e test checks this by blocking the file.
+  - With it, an e2e test regenerates a corpus part in Chromium. The test skips when the local build has no module.
+- **CI:** `.github/actions/cad-wasm` (§9.2) builds the module in the `core` and `web` jobs and in Pages.
+  - `core` runs the native vs web corpus comparison against its own `lt`.
+  - `web` runs the browser test.
+  - The Pages app ships the module.
+  - The OCCT tarball is checked against a pinned SHA-256.
 
 Deviations:
-- CI neither builds nor runs the module, and the Pages build ships without it.
-  - Building needs emsdk and about 20 minutes of OCCT. The plan is the `deps-wasm.yml` release asset of §9: build on an OCCT version bump, with Pages downloading it by version and SHA-256.
-  - Until then the native vs web comparison is a manual script.
 - No STEP import on the web: the module has no file system yet, so imports fail with their path.
-- Built with this emsdk (7.0.5) and `rustc` 1.97; nothing pins them yet.
+- emsdk is pinned (7.0.5); `rustc` is CI's stable, so a stable that breaks the Emscripten target shows up as a red `core`/`web` job.
 - Checks: an e2e test covers the web message and checks that the circuit's edit toolbar is hidden in the CAD view. The desktop panel was checked by screenshot with mocked Tauri IPC and real meshes from `lt cad`. The desktop app starts under Xvfb with the command registered.
 
 Deviations:

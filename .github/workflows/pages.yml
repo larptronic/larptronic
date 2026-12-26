@@ -34,6 +34,7 @@ jobs:
           node-version: 22
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
+      - uses: ./.github/actions/cad-wasm
       - run: ./scripts/build-micropython.sh && ./scripts/build-web.sh
       - working-directory: web
         env:

@@ -36,6 +36,9 @@ jobs:
           node scripts/determinism.mjs target/pkg-node target/release/lt
       - name: Performance budgets (ARCHITECTURE.md §7.7)
         run: node scripts/perf.mjs target/pkg-node target/release/lt
+      - uses: ./.github/actions/cad-wasm
+      - name: CAD corpus, native vs web module
+        run: node scripts/cad-wasm-corpus.mjs target/cad-wasm target/release/lt
       - name: Part packs (schema v1)
         run: |
           target/release/lt pack validate packs/core
@@ -61,6 +64,7 @@ jobs:
           node-version: 22
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
+      - uses: ./.github/actions/cad-wasm
       - run: ./scripts/build-micropython.sh && ./scripts/build-web.sh
       - working-directory: web
         run: |
