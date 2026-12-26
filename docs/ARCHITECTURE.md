@@ -23,7 +23,7 @@ Reading guide: §1 frames the problem, §2–§9 are the design, §10–§11 cov
 
 ### 1.2 Top risks (summary; full table with mitigations in §11.4)
 
-1. **OCCT in WASM**: bundle size (est. 10–30 MB), build complexity, Emscripten toolchain drift. ⚠ Unverified size for our trimmed module set.
+1. **OCCT in WASM**: bundle size, build complexity, Emscripten toolchain drift. Measured in M1b: 3.45 MB brotli (13.9 MB raw) for the modelling and STEP toolkits plus the executor (see "Web CAD module").
 2. **Topological naming** in the parametric CAD timeline (the classic FreeCAD problem).
 3. **ESP32 fast-mode fidelity**: it is the only ESP32 path in Phase 1, so FreeRTOS tasks, dual-core semantics and Wi-Fi APIs must be modeled at API level (§4.3).
 4. **Fast-mode fidelity gap**: sketches/libraries that poke registers directly (FastLED, IRremote, `PORTB |=`).
@@ -616,7 +616,7 @@ dockview layout serialized into the project (optional) and user prefs. Panels: P
 | Uno accurate-mode RTF | ≥ 5× desktop, ≥ 2× web |
 | Web cold start to interactive (no CAD, no toolchain) | ≤ 3 s on mid laptop, cache empty, ≤ 1 s warm |
 | Core WASM size | ≤ 4 MB brotli |
-| CAD worker (OCCT) | lazy; ≤ 20 MB brotli ⚠ to verify in M0 |
+| CAD worker (OCCT) | lazy; ≤ 20 MB brotli (3.45 MB measured in M1b) |
 | Toolchain bundle (clang + sysroot + HAL + curated libs) | lazy; ≤ 60 MB brotli, cached in Cache Storage |
 | Sketch regen | ≤ 2 ms per drag event (200 entities) |
 | Feature regen | ≤ 500 ms for a 50-feature part (desktop), ≤ 1.5 s web |
@@ -1196,7 +1196,7 @@ Deviations: the IR is serde data (JSON in tests), not postcard bytes yet; sketch
 
 Deviations:
 - System OCCT: Ubuntu's `libocct-*-dev` 7.6.3. Its packages leave out `NCollection_AliasedArray.hxx`, so the script fetches that header from the same OCCT tag into `target/`, checked by SHA-256.
-- No source build yet for macOS/Windows and no Emscripten build. Where OCCT is missing, the crate builds a stub whose every op fails with a message.
+- No source build yet for macOS/Windows; the Emscripten build is described under "Web CAD module". Where OCCT is missing, the crate builds a stub whose every op fails with a message.
 - The ABI is per-op handles driven from Rust, not `execute(program_bytes)`.
 - Not yet in this slice (all landed later, below):
   - fillet, chamfer and STEP import;
@@ -1253,7 +1253,38 @@ Deviations:
 - A CAD view sits next to Circuit and 3D bench. "Open timeline…" reads a timeline JSON. The desktop app regenerates it with the executor through the `cad_regen` Tauri command and shows each body in the bench's three.js view. The panel lists each body's volume and each failed feature's message.
 - Meshes travel as JSON number arrays (chordal deflection 0.1 mm), in mm with z up. The view scales them to metres with y up, as the bench is.
 - `lt_cli::cad_regen` is the one regeneration path: parse, plan, resolve import paths, run. Both `lt cad` and the Tauri command use it. The command runs it on a blocking thread, as the executor's handles are not `Send`.
-- On the web the panel says regeneration needs the desktop app, as there is no Emscripten build of the executor yet.
+- On the web it runs the Emscripten module (see "Web CAD module") when the build includes it, else it says the build has none.
+
+**Web CAD module** (M1b criterion "corpus regenerates identically native vs web"):
+- **OCCT build:** `scripts/build-occt-wasm.sh` builds OCCT 7.6.3, the version CI's native build uses, with Emscripten.
+  - It is static and holds only the 19 toolkits the executor needs, as the closure of their `EXTERNLIB` lists.
+  - It is built with wasm exceptions, because modelling failures arrive as C++ exceptions.
+  - It takes about 20 minutes on 4 cores.
+- **Executor module:** `crates/cad-wasm` is the same Rust executor and C++ code as the desktop app, built for `wasm32-unknown-emscripten`.
+  - `occt-bridge/build.rs` links the static toolkits there.
+  - `scripts/build-cad-wasm.sh` writes `target/cad-wasm/cad.{mjs,wasm}`, an ES module factory.
+  - It exports `lt_cad_regen(timeline JSON) → result JSON`, the CAD view's `{bodies, errors}`. That is `occt_bridge::regen_view`, which now also backs the Tauri command.
+  - One executor lives across calls, so edits reuse the shape cache.
+- **Pitfalls found on the way:**
+  - OCCT's CMake defines `OCC_CONVERT_SIGNALS` on Unix, which puts `setjmp` inside `try` blocks. This Emscripten (7.0.5) then emits a module that wasm-opt rejects ("popping from empty stack"), so the build undefines it; wasm has no POSIX signals to convert anyway.
+  - Emscripten's default 64 KB stack overflows silently into the heap in OCCT's intersectors: the first cut crashed in `free`. The module links with `STACK_SIZE=8MB`.
+  - `emcc` links as C, so the module adds `-lc++ -lc++abi`.
+- **Size:** 13.9 MB raw, 4.9 MB gzip and 3.45 MB brotli for the `.wasm`, against the 20 MB budget; the `.mjs` is 70 kB.
+- **Native vs web:** `node scripts/cad-wasm-corpus.mjs target/cad-wasm target/release/lt` regenerates the whole corpus in the module and checks four things for each part:
+  - the hand-computed volume (1e-6 relative);
+  - the edited volume;
+  - no errors;
+  - each body's volume (to 1e-3 mm³) and triangle count against `lt cad`.
+
+  30/30 pass, at 1–60 ms per part in Node.
+- **In the app:** `WasmBackend.cad` runs a module worker (`cad.worker.ts`) that imports `<base>/cad/cad.mjs` on the first regeneration. `scripts/build-web.sh` copies the module there when `target/cad-wasm` exists. Without it the worker reports "This web build has no CAD module…", which the e2e test checks by blocking the file. With the module, the CAD view regenerates a corpus part in Chromium.
+
+Deviations:
+- CI neither builds nor runs the module, and the Pages build ships without it.
+  - Building needs emsdk and about 20 minutes of OCCT. The plan is the `deps-wasm.yml` release asset of §9: build on an OCCT version bump, with Pages downloading it by version and SHA-256.
+  - Until then the native vs web comparison is a manual script.
+- No STEP import on the web: the module has no file system yet, so imports fail with their path.
+- Built with this emsdk (7.0.5) and `rustc` 1.97; nothing pins them yet.
 - Checks: an e2e test covers the web message and checks that the circuit's edit toolbar is hidden in the CAD view. The desktop panel was checked by screenshot with mocked Tauri IPC and real meshes from `lt cad`. The desktop app starts under Xvfb with the command registered.
 
 Deviations:

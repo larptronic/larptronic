@@ -265,17 +265,7 @@ async fn cad_regen(
         let mut ex = cad.lock().map_err(|e| e.to_string())?;
         // shortcut: imports resolve against the working directory, as the webview gives
         // no file path; resolve against the project folder once timelines live in it.
-        let mut errors = lt_cli::cad_regen(&mut ex, &timeline, Path::new(""))?;
-        let mut bodies = Vec::new();
-        for b in ex.bodies() {
-            match ex.mesh(b, 0.1) {
-                Some(Ok(m)) => bodies.push(serde_json::json!({"name": b, "volume": ex.volume(b),
-                    "positions": m.positions, "indices": m.indices})),
-                Some(Err(e)) => errors.push(format!("{b}: mesh failed: {e}")),
-                None => {}
-            }
-        }
-        Ok(serde_json::json!({"bodies": bodies, "errors": errors}))
+        occt_bridge::regen_view(&mut ex, &timeline, Path::new(""))
     })
     .await
     .map_err(|e| e.to_string())?

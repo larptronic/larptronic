@@ -10,9 +10,46 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::{CStr, c_char, c_void};
+use std::path::Path;
 
 use cad_kernel::Op;
 use cad_kernel::timeline::{BoolOp, FeatureError, Generator, OpProgram, Seg, TopoRef};
+
+/// Regenerates a CAD timeline (JSON) on `ex`, which reuses what it kept from its
+/// last run up to the first changed op. Import paths are resolved against `base`.
+/// Returns one "feature: message" per failed feature; a timeline that does not
+/// parse or plan is an error.
+pub fn regen(ex: &mut Executor, text: &str, base: &Path) -> Result<Vec<String>, String> {
+    let report = |errs: Vec<FeatureError>| {
+        errs.iter()
+            .map(|e| format!("{}: {}", e.feature, e.message))
+            .collect::<Vec<_>>()
+    };
+    let timeline: cad_kernel::Timeline = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    let mut program = timeline.regen_plan(0).map_err(|e| report(e).join("\n"))?;
+    for op in &mut program.ops {
+        if let Op::ImportStep { path: p, .. } = op {
+            *p = base.join(&*p).to_string_lossy().into_owned();
+        }
+    }
+    Ok(ex.run(&program).err().map(report).unwrap_or_default())
+}
+
+/// `regen`, then what the CAD view shows: `{bodies: [{name, volume, positions,
+/// indices}], errors}`, meshes in mm; a body that fails to mesh is an error.
+pub fn regen_view(ex: &mut Executor, text: &str, base: &Path) -> Result<serde_json::Value, String> {
+    let mut errors = regen(ex, text, base)?;
+    let mut bodies = Vec::new();
+    for b in ex.bodies() {
+        match ex.mesh(b, 0.1) {
+            Some(Ok(m)) => bodies.push(serde_json::json!({"name": b, "volume": ex.volume(b),
+                "positions": m.positions, "indices": m.indices})),
+            Some(Err(e)) => errors.push(format!("{b}: mesh failed: {e}")),
+            None => {}
+        }
+    }
+    Ok(serde_json::json!({"bodies": bodies, "errors": errors}))
+}
 
 #[cfg(occt)]
 unsafe extern "C" {
