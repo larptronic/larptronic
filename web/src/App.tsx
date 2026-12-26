@@ -7,7 +7,7 @@ import { seat } from './breadboard';
 import { ComponentEditor, NEW_COMPONENT } from './ComponentEditor';
 import { Icon } from './icons';
 import { Button, Checkbox, CodeEditor, FileButton, NumberInput, Select, TextInput } from './widgets';
-import { MechEditor, NEW_MECH } from './MechEditor';
+import { MechEditor, mechGroup, moveGroup, NEW_MECH } from './MechEditor';
 import { isBoard, isPython, modelOf, partDef, PARTS, setProjectComponents, sketchFile } from './library';
 import { layoutOf, placement, thumbOf } from './parts';
 import type { PartDef } from './library';
@@ -546,10 +546,19 @@ export function App() {
   const mech = project?.mech;
   const bench = view === 'bench' && !!mech;
   const cadView = view === 'cad';
+  // Flat layout of the bench (top view): its readout, and what the long-lived view calls back.
+  const [top, setTop] = useState(false);
+  const [layoutInfo, setLayoutInfo] = useState<string | null>(null);
+  const layoutLive = useRef({ mech, saveMech });
+  layoutLive.current = { mech, saveMech };
   // The 3D bench and the CAD view share one canvas and renderer; one shows at a time.
   useEffect(() => {
     if (!(bench || cadView) || !benchCanvas.current) return;
-    const b = new BenchView(benchCanvas.current, setBenchSel);
+    const b = new BenchView(benchCanvas.current, setBenchSel, {
+      group: (id) => mechGroup(layoutLive.current.mech, id),
+      moved: (id, dx, dz) => layoutLive.current.mech && layoutLive.current.saveMech(moveGroup(layoutLive.current.mech, id, dx, dz)),
+      info: setLayoutInfo,
+    });
     benchRef.current = b;
     return () => {
       b.dispose();
@@ -557,6 +566,7 @@ export function App() {
     };
   }, [bench, cadView]);
   useEffect(() => void (bench && benchRef.current?.setMech(mech)), [mech, bench]);
+  useEffect(() => benchRef.current?.setTop(bench && top), [top, bench, cadView]);
   useEffect(() => void (cadView && benchRef.current?.setCad(cad?.result)), [cad, cadView]);
   useEffect(() => benchRef.current?.select(benchSel), [benchSel, bench, cadView]);
   useEffect(() => void (bench && benchRef.current?.setPoses(report?.mech)), [report, mech, bench]);
@@ -1025,6 +1035,12 @@ export function App() {
                 {!mech && <Icon name="plus" />}
                 {mech ? 'Edit bench…' : '3D bench…'}
               </Button>
+              {bench && (
+                <Button className={top ? 'on' : ''} aria-pressed={top} title="Flat layout seen from above: drag a body to place it, shift+click two points to measure" onClick={() => setTop(!top)}>
+                  Top view
+                </Button>
+              )}
+              {bench && top && layoutInfo && <span className="muted" data-testid="layout-info">{layoutInfo}</span>}
               {bench && report?.mech && (() => {
                 const status = [
                   ...Object.entries(report.mech.joints_deg).map(([j, d]) => `${j} ${d.toFixed(1)}°`),

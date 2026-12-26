@@ -11,6 +11,27 @@ export const NEW_MECH: Mech = {
   bodies: [{ id: 'ground', shape: { box: [1, 0.02, 1] }, pos: [0, -0.01, 0], fixed: true }],
 };
 
+/** Body `id` and every body joined to it: what moves together when it is placed. */
+export function mechGroup(mech: Mech | undefined, id: string): string[] {
+  const group = [id];
+  for (let i = 0; i < group.length; i++)
+    for (const j of mech?.joints ?? []) {
+      const other = j.a === group[i] ? j.b : j.b === group[i] ? j.a : undefined;
+      if (other !== undefined && !group.includes(other)) group.push(other);
+    }
+  return group;
+}
+
+/** `mech` with body `id`'s group and the anchors of its joints moved by (dx, 0, dz) m. */
+export function moveGroup(mech: Mech, id: string, dx: number, dz: number): Mech {
+  const group = mechGroup(mech, id);
+  const m: Mech = structuredClone(mech);
+  const shift = (p: [number, number, number]) => ((p[0] += dx), (p[2] += dz));
+  m.bodies.filter((b) => group.includes(b.id)).forEach((b) => shift(b.pos));
+  m.joints?.filter((j) => group.includes(j.a)).forEach((j) => shift(j.anchor));
+  return m;
+}
+
 /** First of `base`, `base2`, `base3`… not in `ids`. */
 const fresh = (base: string, ids: string[]) => {
   let n = 1;

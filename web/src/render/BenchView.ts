@@ -1,11 +1,15 @@
 // 3D bench (§6.6): the project's rigid bodies at the poses the core reports, or the bodies of
 // a regenerated CAD timeline. Perspective camera with orbit controls; renders on demand
-// (camera moves, new poses), y up, metres.
+// (camera moves, new poses), y up, metres. The flat layout is the same scene seen from above
+// through an orthographic camera: drag a body to place it, shift+click two points to measure.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { CadResult, Mech, MechReport } from '../backend/types';
 
 const COLORS = [0x3b82f6, 0xf59e0b, 0x10b981, 0xef4444, 0x8b5cf6, 0x14b8a6];
+/** Flat layout: half the view's height at zoom 1, in m. */
+const TOP_HALF = 0.15;
+const mm = (m: number) => (m * 1000).toFixed(1);
 
 export class BenchView {
   private renderer: THREE.WebGLRenderer;
@@ -18,11 +22,26 @@ export class BenchView {
   private selected: string | null = null;
   private down: [number, number] | null = null;
   private grid: THREE.GridHelper | null = null;
+  // Flat layout: camera and pan/zoom controls looking down y, screen up = −z.
+  private ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.001, 20);
+  private topControls: OrbitControls;
+  private top = false;
+  private drag: { id: string; group: string[]; from: THREE.Vector3; plane: THREE.Plane; starts: THREE.Vector3[]; d: [number, number] } | null = null;
+  private marks: THREE.Vector3[] = [];
+  private ruler: THREE.Line | null = null;
 
-  /** `pick` gets the id of a body clicked (not dragged to orbit), or null for empty space. */
+  /** `pick` gets the id of a body clicked (not dragged to orbit), or null for empty space. In
+   *  the flat layout, `group(id)` names the bodies that move with `id`, `moved` gets a drag's
+   *  snapped offset (m, along x and z) and `info` a readout (position while dragging, a
+   *  measured distance; null clears it). */
   constructor(
     private canvas: HTMLCanvasElement,
     pick: (id: string | null) => void = () => {},
+    private layout: { group: (id: string) => string[]; moved: (id: string, dx: number, dz: number) => void; info: (text: string | null) => void } = {
+      group: (id) => [id],
+      moved: () => {},
+      info: () => {},
+    },
   ) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     this.renderer.setPixelRatio(window.devicePixelRatio);
@@ -38,17 +57,108 @@ export class BenchView {
     this.ro = new ResizeObserver(() => this.invalidate());
     this.ro.observe(canvas);
     this.controls.update();
-    canvas.addEventListener('pointerdown', (e) => (this.down = [e.clientX, e.clientY]));
+    this.ortho.up.set(0, 0, -1);
+    this.ortho.position.set(0, 5, 0);
+    this.topControls = new OrbitControls(this.ortho, canvas);
+    this.topControls.enableRotate = false;
+    this.topControls.enabled = false;
+    this.topControls.addEventListener('change', () => this.invalidate());
+    canvas.addEventListener('pointerdown', (e) => {
+      this.down = [e.clientX, e.clientY];
+      if (!this.top || e.shiftKey) return;
+      const hit = this.cast(e).intersectObjects([...this.bodies.values()])[0];
+      const id = hit && [...this.bodies].find(([, m]) => m === hit.object)?.[0];
+      if (!hit || !id) return;
+      const group = this.layout.group(id).filter((g) => this.bodies.has(g));
+      const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -hit.point.y);
+      this.drag = { id, group, from: hit.point.clone(), plane, starts: group.map((g) => this.bodies.get(g)!.position.clone()), d: [0, 0] };
+      this.topControls.enabled = false;
+      canvas.setPointerCapture(e.pointerId);
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      const g = this.drag;
+      const p = g && this.cast(e).ray.intersectPlane(g.plane, new THREE.Vector3());
+      if (!g || !p) return;
+      // Snapped to 1 mm.
+      g.d = [Math.round((p.x - g.from.x) * 1000) / 1000, Math.round((p.z - g.from.z) * 1000) / 1000];
+      g.group.forEach((id, i) => this.bodies.get(id)!.position.copy(g.starts[i]).add(new THREE.Vector3(g.d[0], 0, g.d[1])));
+      const at = this.bodies.get(g.id)!.position;
+      this.layout.info(`${g.id}: x ${mm(at.x)}, z ${mm(at.z)} mm`);
+      this.invalidate();
+    });
     canvas.addEventListener('pointerup', (e) => {
       const d = this.down;
       this.down = null;
+      const g = this.drag;
+      if (g) {
+        this.drag = null;
+        this.topControls.enabled = this.top;
+        if (g.d[0] || g.d[1]) return this.layout.moved(g.id, g.d[0], g.d[1]);
+      }
       if (!d || Math.hypot(e.clientX - d[0], e.clientY - d[1]) > 4) return;
-      const r = canvas.getBoundingClientRect();
-      const ray = new THREE.Raycaster();
-      ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), this.camera);
-      const hit = ray.intersectObjects([...this.bodies.values()])[0]?.object;
-      pick([...this.bodies].find(([, m]) => m === hit)?.[0] ?? null);
+      const ray = this.cast(e);
+      const hit = ray.intersectObjects([...this.bodies.values()])[0];
+      if (this.top && e.shiftKey) {
+        const p = hit?.point ?? ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
+        if (p) this.measure(p);
+        return;
+      }
+      pick([...this.bodies].find(([, m]) => m === hit?.object)?.[0] ?? null);
     });
+  }
+
+  private cast(e: PointerEvent) {
+    const r = this.canvas.getBoundingClientRect();
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), this.top ? this.ortho : this.camera);
+    return ray;
+  }
+
+  /** Two marks make a ruler and a distance; a third starts over. */
+  private measure(p: THREE.Vector3) {
+    if (this.marks.length === 2) this.clearRuler();
+    this.marks.push(p.clone());
+    if (this.marks.length === 2) {
+      const [a, b] = this.marks;
+      // Drawn over the bodies (no depth test), as a plan's dimension line.
+      const geo = new THREE.BufferGeometry().setFromPoints([a, b]);
+      this.ruler = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0xef4444, depthTest: false }));
+      this.ruler.renderOrder = 1;
+      this.scene.add(this.ruler);
+      const dx = b.x - a.x, dz = b.z - a.z;
+      this.layout.info(`${mm(Math.hypot(dx, dz))} mm (Δx ${mm(dx)}, Δz ${mm(dz)})`);
+    } else this.layout.info('shift+click the second point');
+    this.invalidate();
+  }
+
+  private clearRuler() {
+    this.marks = [];
+    if (!this.ruler) return;
+    this.scene.remove(this.ruler);
+    this.ruler.geometry.dispose();
+    (this.ruler.material as THREE.Material).dispose();
+    this.ruler = null;
+  }
+
+  /** Switches between the 3D view and the flat layout seen from above. */
+  setTop(on: boolean) {
+    this.top = on;
+    this.controls.enabled = !on;
+    this.topControls.enabled = on;
+    this.clearRuler();
+    this.layout.info(null);
+    if (on) {
+      const box = new THREE.Box3();
+      this.bodies.forEach((m) => box.expandByObject(m));
+      const c = box.isEmpty() ? this.controls.target.clone() : box.getCenter(new THREE.Vector3());
+      const size = box.isEmpty() ? new THREE.Vector3(0.2, 0, 0.2) : box.getSize(new THREE.Vector3());
+      this.topControls.target.set(c.x, 0, c.z);
+      this.ortho.position.set(c.x, 5, c.z);
+      this.ortho.zoom = TOP_HALF / (Math.max(size.x, size.z, 0.04) * 0.75);
+      this.ortho.updateProjectionMatrix();
+      this.topControls.update();
+    }
+    this.invalidate();
   }
 
   /** Follows the active CSS theme for background and grid colors. */
@@ -75,6 +185,7 @@ export class BenchView {
 
   /** Rebuilds the bodies from the project's definitions, at their start poses. */
   setMech(mech: Mech | undefined) {
+    const ids = [...this.bodies.keys()].join();
     this.clear();
     mech?.bodies.forEach((b, i) => {
       const s = b.shape;
@@ -95,7 +206,9 @@ export class BenchView {
       this.scene.add(mesh);
       this.bodies.set(b.id, mesh);
     });
-    this.frameAll(0.1);
+    // A placement edit keeps the view where it is; a new bench is framed.
+    if (ids !== mech?.bodies.map((b) => b.id).join()) this.frameAll(0.1);
+    else this.select(this.selected);
   }
 
   /** Shows a CAD result's bodies, from mm with z up to the bench's metres with y up. */
@@ -158,7 +271,9 @@ export class BenchView {
       this.renderer.setSize(w, h, false);
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
-      this.renderer.render(this.scene, this.camera);
+      Object.assign(this.ortho, { left: (-TOP_HALF * w) / h, right: (TOP_HALF * w) / h, top: TOP_HALF, bottom: -TOP_HALF });
+      this.ortho.updateProjectionMatrix();
+      this.renderer.render(this.scene, this.top ? this.ortho : this.camera);
     });
   }
 
@@ -166,6 +281,8 @@ export class BenchView {
     cancelAnimationFrame(this.frame);
     this.ro.disconnect();
     this.controls.dispose();
+    this.topControls.dispose();
+    this.clearRuler();
     this.clear();
     this.grid?.geometry.dispose();
     this.renderer.dispose();
