@@ -1295,7 +1295,7 @@ Deviations:
 - No STEP import on the web: the module has no file system yet, so imports fail with their path.
 - emsdk is pinned (7.0.5); `rustc` is CI's stable, so a stable that breaks the Emscripten target shows up as a red `core`/`web` job.
 
-**CAD assemblies, part 1: placement** (§6.4):
+**CAD assemblies, part 1: placement** (§6.4; part 2 below adds joints and the bench):
 - **Format:** an assembly is JSON `{name, parts: [{id, timeline, pos, rot_deg}]}`, held by `cad_kernel::Assembly`.
   - `pos` is where the part's origin goes, in mm.
   - `rot_deg` uses the bench's convention: intrinsic Euler angles about x, then y, then z, so `R = Rx·Ry·Rz`.
@@ -1313,8 +1313,31 @@ Deviations:
   - The `occt-bridge` test checks each placed body's volume and bounding box against the hand-worked placement.
   - There is an `lt cad` test and two e2e tests: placement in Chromium with the web module, and the missing-file alert.
 
-Deviations (part 2 brings joints and the bench):
-- **Placement only:** no joints, no mates solved kinematically, no export to the 3D bench yet.
+**CAD assemblies, part 2: joints and the 3D bench**:
+- **Joints:** an assembly's `joints` are 3D bench joints (`physics::JointDef`: kind, limits, `servo`, `motor`, `damping`…). Their `anchor` (mm) and `axis` are in assembly space. `Assembly::check` requires `a` and `b` to name parts; the physics checks the rest when the bench is built.
+- **Part fields:** a part can set `fixed` and `density_kg_m3`; the default density is PLA, 1240 kg/m³.
+- **`mech` output:** when an assembly regenerates without errors, `regen_view` adds `mech`, the assembly as a project's 3D bench section.
+  - There is one body per part. Its parts' meshes are moved into the bench frame: CAD (x, y, z) in mm becomes (x, z, −y) / 1000 in m with y up, the same mapping the CAD view draws with.
+  - Each body is centred on its bounding box, with mass = volume × density.
+  - Joints are moved into the same frame.
+- **Mesh shape:** the physics has a new `Shape::Mesh {positions, indices}` (m, around the body's centre).
+  - The bench shows the mesh itself; Rapier collides with its convex hull and takes inertia from it through the collider's mass.
+  - `inertia_about`, used by gear trains, counts a mesh as its bounding box.
+  - The physics rejects positions that do not come in threes, an index out of range, and a flat mesh (zero size on an axis).
+- **Using it:**
+  - `lt cad hinge.json --mech bench.json` writes the section.
+  - The CAD view's "Send to 3D bench" sets it as the project's bench through the undoable `setMech` command.
+- **Tests:**
+  - `tests/cad-assembly/hinge.json` is a fixed plate and a lid plate on a hinge along x. The test checks the lid's mass (12 cm³ of PLA), its centre and the hinge in the bench frame.
+  - On the bench, the lid swings down with its centre held 20.5 mm from the hinge line.
+  - There is also a physics test (a mesh cube resting on the floor at its half height), an `lt cad --mech` test, and an e2e test (send to bench, then undo).
+
+Deviations:
+- **No mates:** joints and placement are given; no mates are solved kinematically (§6.4).
+- **Convex hulls:** a concave part collides as its hull, so a U-shaped part is solid.
+- **Jointed parts pass through each other:** the physics turns off contacts between jointed bodies, so the hinge's lid swings through the base.
+- **Meshes in the project:** they are stored in `project.json` at the CAD view's deflection (0.1 mm), so a filleted part adds thousands of numbers.
+- **Joints need anchors in mm:** a joint keeps the bench's fields; only `anchor` and `axis` change frame, and `limits_mm` is already in mm.
 - **No export:** `lt cad` refuses `--step`, `--stl` and `--dxf` on an assembly; that needs a placed-shape op in the executor.
 - **Interleaved timelines:** two different timelines run alternately through one executor, so each regeneration of an assembly re-runs every distinct timeline from its first op.
 - **Imports:** STEP imports inside a part's timeline resolve against the assembly's folder.

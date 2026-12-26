@@ -1,5 +1,6 @@
-//! Assemblies: CAD parts (timelines) placed in one space. Each instance carries its timeline
-//! inline; `lt cad` and the app fill in timelines named by file before parsing.
+//! Assemblies: CAD parts (timelines) placed in one space, and the joints between them. Each
+//! instance carries its timeline inline; `lt cad` and the app fill in timelines named by file
+//! before parsing.
 
 use crate::timeline::{Timeline, Vec3};
 use serde::{Deserialize, Serialize};
@@ -9,6 +10,10 @@ pub struct Assembly {
     #[serde(default)]
     pub name: String,
     pub parts: Vec<Instance>,
+    /// 3D bench joints (`physics::JointDef`) between parts, with `anchor` (mm) and `axis` in
+    /// assembly space; the bench export moves them into its frame.
+    #[serde(default)]
+    pub joints: Vec<serde_json::Map<String, serde_json::Value>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -22,6 +27,16 @@ pub struct Instance {
     /// 3D bench's `rot_deg` convention).
     #[serde(default)]
     pub rot_deg: Vec3,
+    /// Held by the bench (does not move).
+    #[serde(default)]
+    pub fixed: bool,
+    /// For the bench's mass: volume × density (default PLA).
+    #[serde(default = "pla")]
+    pub density_kg_m3: f64,
+}
+
+fn pla() -> f64 {
+    1240.0
 }
 
 impl Assembly {
@@ -39,6 +54,17 @@ impl Assembly {
             }
             if p.pos.iter().chain(&p.rot_deg).any(|v| !v.is_finite()) {
                 return Err(format!("{}: pos and rot_deg must be finite", p.id));
+            }
+            if !(p.density_kg_m3.is_finite() && p.density_kg_m3 > 0.0) {
+                return Err(format!("{}: density_kg_m3 must be > 0", p.id));
+            }
+        }
+        for (i, j) in self.joints.iter().enumerate() {
+            for end in ["a", "b"] {
+                let part = j.get(end).and_then(|v| v.as_str());
+                if !part.is_some_and(|id| self.parts.iter().any(|p| p.id == id)) {
+                    return Err(format!("joint {i}: `{end}` must name a part"));
+                }
             }
         }
         Ok(())
@@ -75,6 +101,8 @@ mod tests {
             timeline,
             pos,
             rot_deg,
+            fixed: false,
+            density_kg_m3: pla(),
         }
     }
 
@@ -104,8 +132,13 @@ mod tests {
         let mut a = Assembly {
             name: String::new(),
             parts: vec![inst([0.0; 3], [0.0; 3])],
+            joints: vec![],
         };
         assert!(a.check().is_ok());
+        a.joints
+            .push(serde_json::from_str(r#"{"a": "a", "b": "nope"}"#).unwrap());
+        assert!(a.check().unwrap_err().contains("`b` must name a part"));
+        a.joints.clear();
         a.parts.push(a.parts[0].clone());
         assert!(a.check().unwrap_err().contains("duplicate"));
         a.parts[1].id = "b/c".into();

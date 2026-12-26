@@ -979,6 +979,11 @@ export function App() {
                   {b.name}: {b.volume.toFixed(1)} mm³
                 </p>
               ))}
+              {cad?.result?.mech && (
+                <Button onClick={() => cad.result?.mech && saveMech(cad.result.mech)} title="Replace the project's 3D bench with this assembly (undo restores it)">
+                  Send to 3D bench
+                </Button>
+              )}
               {[...(cad?.result?.errors ?? []), ...(cad?.error ? [cad.error] : [])].map((e) => (
                 <p key={e} className="cad-error" role="alert">
                   {e}

@@ -37,7 +37,8 @@ pub fn regen(ex: &mut Executor, text: &str, base: &Path) -> Result<Vec<String>, 
 
 /// `regen`, then what the CAD view shows: `{bodies: [{name, volume, positions,
 /// indices}], errors}`, meshes in mm; a body that fails to mesh is an error. An assembly
-/// (`cad_kernel::Assembly`, timelines inline) names its bodies `<part>/<body>`, placed.
+/// (`cad_kernel::Assembly`, timelines inline) names its bodies `<part>/<body>`, placed, and
+/// when nothing failed adds `mech`, the assembly as a 3D bench.
 pub fn regen_view(ex: &mut Executor, text: &str, base: &Path) -> Result<serde_json::Value, String> {
     let doc: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
     if doc.get("parts").is_some() {
@@ -111,7 +112,92 @@ fn assembly_view(
             }
         }
     }
-    Ok(serde_json::json!({"bodies": bodies, "errors": errors}))
+    let mut view = serde_json::json!({"bodies": bodies, "errors": errors});
+    if errors.is_empty() {
+        view["mech"] = bench(&asm, &bodies);
+    }
+    Ok(view)
+}
+
+/// The assembly as a 3D bench (`physics::Mech`): one body per part, its bodies' meshes moved
+/// into the bench's frame (m, y up: CAD (x, y, z) mm → (x, z, −y) / 1000) around their
+/// bounding-box centre, mass from volume × density; joints moved the same way.
+fn bench(asm: &cad_kernel::Assembly, bodies: &[serde_json::Value]) -> serde_json::Value {
+    let to_bench = |p: [f64; 3]| [p[0], p[2], -p[1]];
+    let mut out = Vec::new();
+    for part in &asm.parts {
+        let prefix = format!("{}/", part.id);
+        let (mut pts, mut indices, mut volume) = (Vec::<[f64; 3]>::new(), Vec::<u64>::new(), 0.0);
+        for b in bodies
+            .iter()
+            .filter(|b| b["name"].as_str().is_some_and(|n| n.starts_with(&prefix)))
+        {
+            let base = pts.len() as u64;
+            let p: Vec<f64> = b["positions"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|v| v.as_f64())
+                .collect();
+            pts.extend(
+                p.chunks(3)
+                    .map(|v| to_bench([v[0], v[1], v[2]].map(|x| x / 1000.0))),
+            );
+            indices.extend(
+                b["indices"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|i| i.as_u64())
+                    .map(|i| i + base),
+            );
+            volume += b["volume"].as_f64().unwrap_or(0.0);
+        }
+        if pts.is_empty() {
+            continue;
+        }
+        let centre: [f64; 3] = std::array::from_fn(|k| {
+            let (lo, hi) = pts
+                .iter()
+                .fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p[k]), b.max(p[k])));
+            (lo + hi) / 2.0
+        });
+        let positions: Vec<f32> = pts
+            .iter()
+            .flat_map(|p| (0..3).map(move |k| (p[k] - centre[k]) as f32))
+            .collect();
+        out.push(
+            serde_json::json!({"id": part.id, "pos": centre.map(|x| x as f32),
+            "shape": {"mesh": {"positions": positions, "indices": indices}},
+            "mass_kg": volume * 1e-9 * part.density_kg_m3, "fixed": part.fixed}),
+        );
+    }
+    let joints: Vec<serde_json::Value> = asm
+        .joints
+        .iter()
+        .map(|j| {
+            let mut j = j.clone();
+            let vec3 = |v: &serde_json::Value| -> Option<[f64; 3]> {
+                let a = v.as_array()?;
+                Some([
+                    a.first()?.as_f64()?,
+                    a.get(1)?.as_f64()?,
+                    a.get(2)?.as_f64()?,
+                ])
+            };
+            if let Some(a) = j.get("anchor").and_then(vec3) {
+                j.insert(
+                    "anchor".into(),
+                    serde_json::json!(to_bench(a.map(|x| x / 1000.0))),
+                );
+            }
+            if let Some(a) = j.get("axis").and_then(vec3) {
+                j.insert("axis".into(), serde_json::json!(to_bench(a)));
+            }
+            serde_json::Value::Object(j)
+        })
+        .collect();
+    serde_json::json!({"bodies": out, "joints": joints})
 }
 
 #[cfg(occt)]

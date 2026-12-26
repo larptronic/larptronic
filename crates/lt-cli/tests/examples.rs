@@ -2025,3 +2025,28 @@ fn lt_cad_reads_an_assemblys_timeline_files() {
         assert!(text.contains(line), "{text}");
     }
 }
+
+#[test]
+fn lt_cad_writes_an_assembly_as_a_bench() {
+    if !occt_bridge::available() {
+        return;
+    }
+    let asm = examples().join("../tests/cad-assembly/hinge.json");
+    let out = std::env::temp_dir().join(format!("lt-hinge-{}.json", std::process::id()));
+    let status = Command::new(env!("CARGO_BIN_EXE_lt"))
+        .args([
+            "cad",
+            asm.to_str().unwrap(),
+            "--mech",
+            out.to_str().unwrap(),
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let mech: physics::Mech =
+        serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
+    std::fs::remove_file(&out).unwrap();
+    let ids: Vec<&str> = mech.bodies.iter().map(|b| b.id.as_str()).collect();
+    assert_eq!(ids, ["base", "lid"]);
+    assert_eq!(mech.joints[0].id, "hinge");
+}

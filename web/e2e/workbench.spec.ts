@@ -801,6 +801,20 @@ test('the CAD view places an assembly picked with its timelines', async ({ page 
   await expect(panel).toContainText('beam/pad: 3000.0 mm³');
 });
 
+test('an assembly with a hinge goes to the 3D bench, and undo takes it back', async ({ page }) => {
+  test.skip(!existsSync('dist/cad/cad.wasm'), 'no CAD module in this build (scripts/build-cad-wasm.sh)');
+  await page.goto('/');
+  await page.getByRole('button', { name: 'CAD', exact: true }).click();
+  await page.getByLabel('Open CAD timeline').setInputFiles(['../tests/cad-assembly/hinge.json', '../tests/cad-assembly/plate.json']);
+  await expect(page.getByTestId('cad-panel')).toContainText('lid/pad: 12000.0 mm³', { timeout: 30_000 });
+  await page.getByRole('button', { name: 'Send to 3D bench' }).click();
+  const bench = page.getByRole('button', { name: '3D bench', exact: true });
+  await expect(bench).toHaveClass(/on/);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(bench).toHaveCount(0);
+});
+
 test('the CAD view asks for the timeline files an assembly names', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'CAD', exact: true }).click();
