@@ -271,6 +271,12 @@ async fn cad_regen(
     .map_err(|e| e.to_string())?
 }
 
+/// Which parts of a 3D bench overlap at the start or meet as a joint moves.
+#[tauri::command]
+async fn check_collisions(mech: physics::Mech) -> Result<physics::collide::Check, String> {
+    physics::collide::check(&mech)
+}
+
 /// A picked URDF and its meshes (path → bytes) as a 3D bench.
 #[tauri::command]
 async fn urdf_import(files: BTreeMap<String, Vec<u8>>) -> Result<physics::urdf::Import, String> {
@@ -335,6 +341,7 @@ fn main() {
             subscribe,
             cad_regen,
             urdf_import,
+            check_collisions,
             load,
             execute,
             history,

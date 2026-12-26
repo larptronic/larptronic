@@ -418,6 +418,23 @@ test('3D bench: a URDF arm is imported, driven by a servo and undone', async ({ 
   await expect(json).not.toHaveValue(/cover/);
 });
 
+test('3D bench: the collision check names the bodies that meet, until the bench changes', async ({ page }) => {
+  await open(page, 'servo-arm');
+  await page.getByRole('button', { name: '3D bench', exact: true }).click();
+  await page.getByRole('button', { name: 'Check collisions' }).click();
+  // The upper arm rides 2.5 mm over a base that reaches 30 mm out: they meet at atan(2.5/30).
+  await expect(page.getByTestId('collisions')).toContainText('shoulder at -4.9°: base meets upper');
+  await page.getByRole('button', { name: 'Edit bench…' }).click();
+  const json = page.getByLabel('Bench JSON');
+  const mech = JSON.parse(await json.inputValue());
+  mech.joints[0].limits_deg = [-4, 90];
+  await json.fill(JSON.stringify(mech));
+  await page.getByRole('button', { name: 'Save bench' }).click();
+  await expect(page.getByTestId('collisions')).toBeHidden();
+  await page.getByRole('button', { name: 'Check collisions' }).click();
+  await expect(page.getByTestId('collisions')).toContainText('No collisions.');
+});
+
 test('3D bench top view: dragging places a body with its joints, shift+click measures', async ({ page }) => {
   await open(page, 'gearbox');
   await page.getByRole('button', { name: '3D bench' }).click();

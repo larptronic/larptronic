@@ -1170,6 +1170,24 @@ fn servo_arm_follows_the_pots_in_both_modes() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("`pot2` is not a servo"));
 }
 
+#[test]
+fn lt_check_fails_on_a_bench_whose_parts_collide() {
+    let check = |example: &str| {
+        let out = Command::new(env!("CARGO_BIN_EXE_lt"))
+            .args(["check", &format!("../../examples/{example}")])
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stdout).into_owned();
+        (out.status.success(), said)
+    };
+    let (ok, said) = check("servo-arm");
+    assert!(
+        !ok && said.contains("shoulder at -4.9°: base meets upper"),
+        "{said}"
+    );
+    assert_eq!(check("robot-car"), (true, "no collisions\n".into()));
+}
+
 /// The reference URDF arm in place of servo-arm's: the sketch asks for ±90°, past both joints'
 /// limits, and they hold.
 #[test]

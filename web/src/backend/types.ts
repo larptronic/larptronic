@@ -60,6 +60,14 @@ export interface UrdfImport {
   notes: string[];
 }
 
+/** Collision check of a bench: overlaps where bodies start, pairs that meet as one joint
+ *  moves (`at`: ° or, for a slide, mm), and joints that could not be swept. */
+export interface Collisions {
+  overlaps: { a: string; b: string; depth_mm: number }[];
+  hits: { joint: string; a: string; b: string; at: number; slide: boolean }[];
+  skipped: string[];
+}
+
 /** Body poses (position, quaternion x y z w), hinge angles, slide travels and touching pairs at the end of the run. */
 export interface MechReport {
   bodies: Record<string, { pos: [number, number, number]; quat: [number, number, number, number] }>;
