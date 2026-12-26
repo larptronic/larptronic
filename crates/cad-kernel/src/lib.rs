@@ -3,6 +3,7 @@
 //! Pure Rust and deterministic (libm, no threads, no clock), so native and wasm32
 //! give the same results.
 
+pub mod dxf;
 pub mod params;
 pub mod sketch;
 pub mod timeline;

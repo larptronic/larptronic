@@ -21,7 +21,7 @@ fn main() -> ExitCode {
         Some("pack") => pack_cmd(&args[1..]),
         Some("flash") => flash_cmd(&args[1..]),
         Some("cad") => cad_cmd(&args[1..]),
-        _ => Err("usage:\n  lt build <sketch.ino> [-o out.wasm] [--board mega]\n  lt run <project-dir> [--for 2s] [--stim file.json] [--json]\n  lt pack validate <pack-dir>\n  lt pack schema\n  lt flash <firmware.hex | app.bin> --port <port> [--baud 115200]\n  lt cad <timeline.json> [--step out.step] [--stl out.stl]".into()),
+        _ => Err("usage:\n  lt build <sketch.ino> [-o out.wasm] [--board mega]\n  lt run <project-dir> [--for 2s] [--stim file.json] [--json]\n  lt pack validate <pack-dir>\n  lt pack schema\n  lt flash <firmware.hex | app.bin> --port <port> [--baud 115200]\n  lt cad <timeline.json> [--step out.step] [--stl out.stl] [--dxf out.dxf]".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -43,10 +43,24 @@ fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
 fn cad_cmd(args: &[String]) -> Result<(), String> {
     let path = args
         .first()
-        .ok_or("usage: lt cad <timeline.json> [--step out.step] [--stl out.stl]")?;
+        .ok_or("usage: lt cad <timeline.json> [--step out.step] [--stl out.stl] [--dxf out.dxf]")?;
     let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
     // Imported files are named relative to the timeline's folder.
     let base = Path::new(path).parent().unwrap_or(Path::new(""));
+    // Sketches need no solids: written first, so this works without OpenCascade too.
+    if let Some(out) = flag(args, "--dxf") {
+        let t: cad_kernel::Timeline =
+            serde_json::from_str(&text).map_err(|e| format!("{path}: {e}"))?;
+        let plan = t.regen_plan(0).map_err(|errs| {
+            let lines: Vec<_> = errs
+                .iter()
+                .map(|e| format!("{}: {}", e.feature, e.message))
+                .collect();
+            lines.join("\n")
+        })?;
+        std::fs::write(out, cad_kernel::dxf::sketches(&plan)).map_err(|e| format!("{out}: {e}"))?;
+        println!("wrote {out}");
+    }
     let mut ex = occt_bridge::Executor::new();
     let errors = lt_cli::cad_regen(&mut ex, &text, base).map_err(|e| format!("{path}: {e}"))?;
     let mut meshes = Vec::new();
