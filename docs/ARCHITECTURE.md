@@ -1308,6 +1308,22 @@ Deviations:
 - **Plan view only:** no rotation and no height changes in the flat layout, and no snapping to other bodies.
 - **Groups follow joints:** a body joined to the bench's ground moves the ground with it; to move one body alone, remove its joint first.
 
+**URDF import** (§6.5, first slice of M1c): `physics::urdf` turns a robot description into the project's `mech`.
+- **Links** become bodies, z up turned to y up. A link takes its collision shapes, or its visual ones if it has none. One primitive stays a primitive; several shapes, or a mesh, become one mesh.
+  - `<inertial>` gives the mass and the new `BodyDef.inertia` (centre of mass and tensor), which Rapier and the servo loop use. A tensor that is not positive definite falls back to the shape's own inertia, with a note.
+  - An empty frame glued to its parent (`tool0`, `world`) is folded into it. An empty link on a moving joint gets a 5 mm ball.
+- **Joints:** revolute, continuous, prismatic, fixed and floating, with their limits. A joint that cannot be at 0 starts at its nearest limit, with a note. `mimic` between hinges becomes a gear pair.
+- **The root** stands fixed on the bench, with everything glued to it; a wheeled robot needs `fixed` set to false.
+- **Meshes:** STL, binary or ASCII, with `scale`. The app matches each URI to the picked or zipped file whose path ends most like it. The CLI looks for `package://` in the folders above the URDF.
+- **Use:** "Import URDF…" in the bench editor fills in the JSON and lists the notes. The user adds each joint's `servo` or `motor`, then saves (undoable). On the command line: `lt urdf robot.urdf [--mech bench.json]`.
+- **Tests:** `tests/urdf/demo_arm` is an original two-hinge arm. Driven by servo-arm's sketch to ±90°, it stops at its limits of 60° and −80°. An e2e test imports it from a zip.
+
+Deviations:
+- **Parser:** `roxmltree` with an in-house reader instead of `urdf-rs`: one small dependency, no file access of its own, so the same code runs in the browser.
+- **Formats:** no OBJ, glTF or COLLADA meshes, no xacro (expand it first), no planar joints, no URDF export.
+- **Left out:** `effort`, `velocity`, `dynamics` and `mimic` offsets (the servo or motor part sets torque and speed), and limits of ±180° or more.
+- **Collisions:** a link collides as its convex hull. Bodies joined directly do not collide.
+
 **CAD assemblies, part 1: placement** (§6.4; part 2 below adds joints and the bench):
 - **Format:** an assembly is JSON `{name, parts: [{id, timeline, pos, rot_deg}]}`, held by `cad_kernel::Assembly`.
   - `pos` is where the part's origin goes, in mm.

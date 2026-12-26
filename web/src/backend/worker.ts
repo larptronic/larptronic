@@ -1,5 +1,5 @@
 // Core worker: owns the document (undo log) and the simulation; drives virtual time.
-import init, { Doc, Sim } from '../pkg/sim_wasm.js';
+import init, { Doc, Sim, Urdf } from '../pkg/sim_wasm.js';
 import type { FromWorker, ToWorker } from './protocol';
 import type { Firmware, Project } from './types';
 
@@ -63,6 +63,15 @@ onmessage = async (ev: MessageEvent<ToWorker>) => {
         doc!.execute(JSON.stringify(m.cmd));
         reset();
         return post({ type: 'reply', id: m.id, project: project() });
+      case 'urdf': {
+        const robot = new Urdf();
+        try {
+          for (const [path, bytes] of Object.entries(m.files)) robot.add(path, bytes);
+          return post({ type: 'urdf', id: m.id, robot: JSON.parse(robot.import()) });
+        } finally {
+          robot.free();
+        }
+      }
       case 'undo':
       case 'redo':
         if (m.type === 'undo' ? doc!.undo() : doc!.redo()) reset();

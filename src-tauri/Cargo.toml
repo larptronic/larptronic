@@ -12,6 +12,7 @@ app-core.workspace = true
 sim-core.workspace = true
 lt-cli = { path = "../crates/lt-cli" }
 occt-bridge.workspace = true
+physics.workspace = true
 flasher.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -6,6 +6,7 @@
 //!   lt pack schema
 //!   lt flash <firmware.hex | app.bin> --port <port> [--baud 115200]   (no args: list ports)
 //!   lt cad <timeline.json>   (regenerates the part on OpenCascade, prints each body's volume)
+//!   lt urdf <robot.urdf> [--mech bench.json]   (a robot as a project's 3D bench section)
 
 use app_core::{Stimulus, Timeline};
 use sim_core::PS_PER_MS;
@@ -21,7 +22,8 @@ fn main() -> ExitCode {
         Some("pack") => pack_cmd(&args[1..]),
         Some("flash") => flash_cmd(&args[1..]),
         Some("cad") => cad_cmd(&args[1..]),
-        _ => Err("usage:\n  lt build <sketch.ino> [-o out.wasm] [--board mega]\n  lt run <project-dir> [--for 2s] [--stim file.json] [--json]\n  lt pack validate <pack-dir>\n  lt pack schema\n  lt flash <firmware.hex | app.bin> --port <port> [--baud 115200]\n  lt cad <timeline.json> [--step out.step] [--stl out.stl] [--dxf out.dxf]\n  lt cad <assembly.json> [--mech bench.json]".into()),
+        Some("urdf") => urdf_cmd(&args[1..]),
+        _ => Err("usage:\n  lt build <sketch.ino> [-o out.wasm] [--board mega]\n  lt run <project-dir> [--for 2s] [--stim file.json] [--json]\n  lt pack validate <pack-dir>\n  lt pack schema\n  lt flash <firmware.hex | app.bin> --port <port> [--baud 115200]\n  lt cad <timeline.json> [--step out.step] [--stl out.stl] [--dxf out.dxf]\n  lt cad <assembly.json> [--mech bench.json]\n  lt urdf <robot.urdf> [--mech bench.json]".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -141,6 +143,43 @@ fn cad_assembly(mut doc: serde_json::Value, base: &Path, args: &[String]) -> Res
     }
     if let Some(out) = flag(args, "--mech") {
         std::fs::write(out, view["mech"].to_string()).map_err(|e| format!("{out}: {e}"))?;
+        println!("wrote {out}");
+    }
+    Ok(())
+}
+
+/// Imports a robot. `package://name/…` is looked for in the folders above the URDF: in the
+/// package's own (`name`) and next to it.
+fn urdf_cmd(args: &[String]) -> Result<(), String> {
+    let path = (args.first()).ok_or("usage: lt urdf <robot.urdf> [--mech bench.json]")?;
+    let text = read(Path::new(path))?;
+    let full = std::fs::canonicalize(path).map_err(|e| format!("{path}: {e}"))?;
+    let base = full.parent().unwrap_or(Path::new("/"));
+    let robot = physics::urdf::import(&text, &mut |uri| {
+        let Some(at) = uri.strip_prefix("package://") else {
+            return std::fs::read(base.join(uri.strip_prefix("file://").unwrap_or(uri))).ok();
+        };
+        let (package, rest) = at.split_once('/')?;
+        base.ancestors().find_map(|dir| {
+            let own = dir.file_name().is_some_and(|n| n == package);
+            let own = own.then(|| std::fs::read(dir.join(rest)).ok()).flatten();
+            own.or_else(|| std::fs::read(dir.join(at)).ok())
+        })
+    })
+    .map_err(|e| format!("{path}: {e}"))?;
+    for b in &robot.mech.bodies {
+        let held = if b.fixed { ", fixed" } else { "" };
+        println!("body {}: {} kg{held}", b.id, b.mass_kg);
+    }
+    for j in &robot.mech.joints {
+        println!("joint {}: {:?}, {} → {}", j.id, j.kind, j.a, j.b);
+    }
+    for n in &robot.notes {
+        println!("note: {n}");
+    }
+    if let Some(out) = flag(args, "--mech") {
+        let json = serde_json::to_string(&robot.mech).map_err(|e| e.to_string())?;
+        std::fs::write(out, json).map_err(|e| format!("{out}: {e}"))?;
         println!("wrote {out}");
     }
     Ok(())

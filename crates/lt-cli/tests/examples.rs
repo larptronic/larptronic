@@ -1170,6 +1170,49 @@ fn servo_arm_follows_the_pots_in_both_modes() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("`pot2` is not a servo"));
 }
 
+/// The reference URDF arm in place of servo-arm's: the sketch asks for ±90°, past both joints'
+/// limits, and they hold.
+#[test]
+fn an_imported_urdf_arm_stays_within_its_limits() {
+    let dir = variant("servo-arm", "urdf", |d| {
+        let out = d.join("bench.json");
+        let urdf = "../../tests/urdf/demo_arm/urdf/arm.urdf";
+        let run = Command::new(env!("CARGO_BIN_EXE_lt"))
+            .args(["urdf", urdf, "--mech", out.to_str().unwrap()])
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&run.stdout);
+        assert!(run.status.success(), "{run:?}");
+        assert!(
+            said.contains("joint shoulder: Revolute, base → upper"),
+            "{said}"
+        );
+        // Every link is described well enough, and the empty tool frame weighs nothing.
+        assert!(!said.contains("note:"), "{said}");
+        let read = |p: &std::path::Path| -> serde_json::Value {
+            serde_json::from_slice(&std::fs::read(p).unwrap()).unwrap()
+        };
+        let (mut mech, file) = (read(&out), d.join("project.json"));
+        for (j, servo) in [(0, "s1"), (1, "s2")] {
+            mech["joints"][j]["servo"] = servo.into();
+        }
+        let mut project = read(&file);
+        project["mech"] = mech;
+        std::fs::write(file, project.to_string()).unwrap();
+    });
+    // Before the pots move (0.3 s) the arm is held straight out, at the URDF's zero (the
+    // sketch's `map` gives 89°, so it dips a degree per joint).
+    let start = run_dir(&dir, "0.25s");
+    let cover = &start["mech"]["bodies"]["cover"]["pos"];
+    for (k, want) in [0.16, 0.089, 0.0].into_iter().enumerate() {
+        assert!((cover[k].as_f64().unwrap() - want).abs() < 7e-3, "{cover}");
+    }
+    let end = run_dir(&dir, "1.5s");
+    let deg = |j: &str| end["mech"]["joints_deg"][j].as_f64().unwrap();
+    assert!((deg("shoulder") - 60.0).abs() < 1.5, "{}", end["mech"]);
+    assert!((deg("elbow") + 80.0).abs() < 1.5, "{}", end["mech"]);
+}
+
 #[test]
 fn robot_car_drives_and_spins_in_both_modes() {
     let fast = run("robot-car", "1s");

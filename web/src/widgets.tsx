@@ -57,7 +57,8 @@ export const CodeEditor = forwardRef<
 >(function CodeEditor({ className = '', language = 'cpp', value, defaultValue, onChange, onScroll, ...props }, ref) {
   const [inner, setInner] = useState(String(defaultValue ?? ''));
   const code = value !== undefined ? String(value) : inner;
-  const tokens = useMemo(() => tokenize(code, language), [code, language]);
+  // Uncoloured past 100 kB (a bench with meshes): a span per number would freeze the page.
+  const tokens = useMemo(() => (code.length > 100_000 ? [{ type: 'plain' as const, value: code }] : tokenize(code, language)), [code, language]);
   return (
     <div className={`code-editor ${className}`.trim()}>
       <pre className="code-highlight" aria-hidden="true"><code>{tokens.map((t, i) => (t.type === 'plain' ? t.value : <span key={i} className={`tok-${t.type}`}>{t.value}</span>))}</code></pre>

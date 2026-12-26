@@ -1,0 +1,75 @@
+<?xml version="1.0"?>
+<!-- Reference arm for the URDF import tests, drawn for larptronic: two hinges, a mesh upper
+     arm, a cover glued to the forearm and an empty tool frame. Metres, z up. -->
+<robot name="demo_arm">
+  <link name="world"/>
+  <joint name="stand" type="fixed">
+    <parent link="world"/>
+    <child link="base"/>
+  </joint>
+  <link name="base">
+    <collision>
+      <origin xyz="0 0 0.01"/>
+      <geometry><cylinder radius="0.04" length="0.02"/></geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.02 0 0.045"/>
+      <geometry><box size="0.02 0.03 0.05"/></geometry>
+    </collision>
+  </link>
+  <joint name="shoulder" type="revolute">
+    <origin xyz="0 0 0.08"/>
+    <parent link="base"/>
+    <child link="upper"/>
+    <axis xyz="0 -1 0"/>
+    <limit lower="-0.7853981633974483" upper="1.0471975511965976" effort="0.18" velocity="10"/>
+  </joint>
+  <link name="upper">
+    <inertial>
+      <origin xyz="0.045 0 0"/>
+      <mass value="0.03"/>
+      <inertia ixx="1.4e-6" iyy="2.5e-5" izz="2.6e-5" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+    <visual>
+      <geometry><mesh filename="package://demo_arm/meshes/upper.stl" scale="0.001 0.001 0.001"/></geometry>
+    </visual>
+  </link>
+  <joint name="elbow" type="revolute">
+    <origin xyz="0.1 0 0"/>
+    <parent link="upper"/>
+    <child link="fore"/>
+    <axis xyz="0 -1 0"/>
+    <limit lower="-1.3962634015954636" upper="1.3962634015954636" effort="0.18" velocity="10"/>
+  </joint>
+  <link name="fore">
+    <inertial>
+      <origin xyz="0.04 0 0"/>
+      <mass value="0.015"/>
+      <inertia ixx="5e-7" iyy="8e-6" izz="8e-6" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+    <collision>
+      <origin xyz="0.04 0 0"/>
+      <geometry><box size="0.08 0.012 0.01"/></geometry>
+    </collision>
+  </link>
+  <joint name="glue" type="fixed">
+    <origin xyz="0.06 0 0.009"/>
+    <parent link="fore"/>
+    <child link="cover"/>
+  </joint>
+  <link name="cover">
+    <inertial>
+      <mass value="0.002"/>
+      <inertia ixx="4e-8" iyy="8e-8" izz="1e-7" ixy="0" ixz="0" iyz="0"/>
+    </inertial>
+    <visual>
+      <geometry><box size="0.02 0.012 0.008"/></geometry>
+    </visual>
+  </link>
+  <joint name="tip" type="fixed">
+    <origin xyz="0.08 0 0"/>
+    <parent link="fore"/>
+    <child link="tool0"/>
+  </joint>
+  <link name="tool0"/>
+</robot>
