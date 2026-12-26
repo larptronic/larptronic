@@ -21,7 +21,7 @@ fn main() -> ExitCode {
         Some("pack") => pack_cmd(&args[1..]),
         Some("flash") => flash_cmd(&args[1..]),
         Some("cad") => cad_cmd(&args[1..]),
-        _ => Err("usage:\n  lt build <sketch.ino> [-o out.wasm] [--board mega]\n  lt run <project-dir> [--for 2s] [--stim file.json] [--json]\n  lt pack validate <pack-dir>\n  lt pack schema\n  lt flash <firmware.hex | app.bin> --port <port> [--baud 115200]\n  lt cad <timeline.json> [--step out.step] [--stl out.stl] [--dxf out.dxf]".into()),
+        _ => Err("usage:\n  lt build <sketch.ino> [-o out.wasm] [--board mega]\n  lt run <project-dir> [--for 2s] [--stim file.json] [--json]\n  lt pack validate <pack-dir>\n  lt pack schema\n  lt flash <firmware.hex | app.bin> --port <port> [--baud 115200]\n  lt cad <timeline.json> [--step out.step] [--stl out.stl] [--dxf out.dxf]\n  lt cad <assembly.json> [--mech bench.json]".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -100,7 +100,7 @@ fn cad_cmd(args: &[String]) -> Result<(), String> {
 }
 
 /// An assembly: timelines named by file (relative to the assembly) are read in, then the
-/// placed bodies are reported.
+/// placed bodies are reported; `--mech` writes the assembly as a project's 3D bench section.
 fn cad_assembly(mut doc: serde_json::Value, base: &Path, args: &[String]) -> Result<(), String> {
     // shortcut: no export of assemblies, add it with a placed-shape op in the executor.
     if ["--step", "--stl", "--dxf"]
@@ -136,11 +136,14 @@ fn cad_assembly(mut doc: serde_json::Value, base: &Path, args: &[String]) -> Res
         .flatten()
         .filter_map(|e| e.as_str())
         .collect();
-    if errors.is_empty() {
-        Ok(())
-    } else {
-        Err(errors.join("\n"))
+    if !errors.is_empty() {
+        return Err(errors.join("\n"));
     }
+    if let Some(out) = flag(args, "--mech") {
+        std::fs::write(out, view["mech"].to_string()).map_err(|e| format!("{out}: {e}"))?;
+        println!("wrote {out}");
+    }
+    Ok(())
 }
 
 /// Programs a real board: an Intel HEX into an Uno/Nano bootloader, a `.bin` into an ESP32.

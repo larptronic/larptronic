@@ -1,0 +1,10 @@
+{
+  "name": "hinge",
+  "parts": [
+    { "id": "base", "timeline": "plate.json", "fixed": true },
+    { "id": "lid", "timeline": "plate.json", "pos": [0, 41, 0] }
+  ],
+  "joints": [
+    { "id": "hinge", "a": "base", "b": "lid", "anchor": [30, 40.5, 2.5], "axis": [1, 0, 0] }
+  ]
+}

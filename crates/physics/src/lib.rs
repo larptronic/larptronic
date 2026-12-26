@@ -56,7 +56,7 @@ fn default_gravity() -> [f32; 3] {
     [0.0, -9.81, 0.0]
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Shape {
     /// Full size along x, y, z.
@@ -71,6 +71,36 @@ pub enum Shape {
     Ball {
         radius: f32,
     },
+    /// A triangle mesh (a CAD part), in m around the body's centre: shown as is, colliding
+    /// as its convex hull.
+    Mesh {
+        positions: Vec<f32>,
+        indices: Vec<u32>,
+    },
+}
+
+impl Shape {
+    /// Full size along the body's x, y, z (a mesh: its bounding box).
+    fn extents(&self) -> [f32; 3] {
+        match self {
+            Shape::Box(d) => *d,
+            Shape::Cylinder {
+                radius,
+                height,
+                axis,
+            } => match axis {
+                Axis::X => [*height, 2.0 * radius, 2.0 * radius],
+                Axis::Y => [2.0 * radius, *height, 2.0 * radius],
+                Axis::Z => [2.0 * radius, 2.0 * radius, *height],
+            },
+            Shape::Ball { radius } => [2.0 * radius; 3],
+            Shape::Mesh { positions, .. } => std::array::from_fn(|k| {
+                let axis = positions.iter().skip(k).step_by(3);
+                let (lo, hi) = axis.fold((f32::MAX, f32::MIN), |(a, b), &p| (a.min(p), b.max(p)));
+                hi - lo
+            }),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -282,7 +312,7 @@ fn inertia_about(b: &BodyDef, anchor: Vector, axis: Vector) -> f32 {
     let r = v(b.pos) - anchor;
     let perp = r - axis * r.dot(axis);
     let axis = rotation(b).inverse() * axis;
-    let [ix, iy, iz] = match b.shape {
+    let [ix, iy, iz] = match &b.shape {
         Shape::Box([x, y, z]) => {
             [y * y + z * z, x * x + z * z, x * x + y * y].map(|s| m * s / 12.0)
         }
@@ -299,6 +329,12 @@ fn inertia_about(b: &BodyDef, anchor: Vector, axis: Vector) -> f32 {
             }
         }
         Shape::Ball { radius: r } => [0.4 * m * r * r; 3],
+        // shortcut: a mesh counts as its bounding box; use its hull's inertia when gear trains
+        // drive CAD parts whose shape is far from a box.
+        Shape::Mesh { .. } => {
+            let [x, y, z] = b.shape.extents();
+            [y * y + z * z, x * x + z * z, x * x + y * y].map(|s| m * s / 12.0)
+        }
     };
     axis.x * axis.x * ix + axis.y * axis.y * iy + axis.z * axis.z * iz + m * perp.length_squared()
 }
@@ -315,7 +351,7 @@ impl World {
             } else {
                 RigidBodyBuilder::dynamic()
             };
-            let col = match b.shape {
+            let col = match &b.shape {
                 Shape::Box([x, y, z]) => ColliderBuilder::cuboid(x / 2.0, y / 2.0, z / 2.0),
                 Shape::Cylinder {
                     radius,
@@ -328,15 +364,25 @@ impl World {
                         Axis::Y => Vector::ZERO,
                         Axis::Z => Vector::new(core::f32::consts::FRAC_PI_2, 0.0, 0.0),
                     };
-                    ColliderBuilder::cylinder(height / 2.0, radius).rotation(turn)
+                    ColliderBuilder::cylinder(height / 2.0, *radius).rotation(turn)
                 }
-                Shape::Ball { radius } => ColliderBuilder::ball(radius),
+                Shape::Ball { radius } => ColliderBuilder::ball(*radius),
+                Shape::Mesh { positions, indices } => {
+                    if positions.len() % 3 != 0 {
+                        return Err(format!("body `{}`: mesh positions come in threes", b.id));
+                    }
+                    let points: Vec<Vector> = positions
+                        .chunks(3)
+                        .map(|p| Vector::new(p[0], p[1], p[2]))
+                        .collect();
+                    if indices.iter().any(|&i| i as usize >= points.len()) {
+                        return Err(format!("body `{}`: mesh index out of range", b.id));
+                    }
+                    ColliderBuilder::convex_hull(&points)
+                        .ok_or_else(|| format!("body `{}`: mesh has no volume", b.id))?
+                }
             };
-            let dims = match b.shape {
-                Shape::Box(d) => d.to_vec(),
-                Shape::Cylinder { radius, height, .. } => vec![radius, height],
-                Shape::Ball { radius } => vec![radius],
-            };
+            let dims = b.shape.extents();
             let positive = |x: f32| x.is_finite() && x > 0.0;
             if !positive(b.mass_kg) || !dims.into_iter().all(positive) {
                 return Err(format!("body `{}`: mass and sizes must be > 0", b.id));
@@ -1028,6 +1074,33 @@ mod tests {
             w.step();
         }
         assert_eq!(w.contacts(), vec![(0, 1)]);
+    }
+
+    #[test]
+    fn a_mesh_body_collides_as_its_hull() {
+        // A 2 cm cube given as a mesh (8 corners, 12 triangles) rests on the floor at y = 1 cm.
+        let c = 0.01;
+        let mut positions = vec![];
+        for i in 0..8 {
+            positions.extend([i & 1, i >> 1 & 1, i >> 2 & 1].map(|b| if b == 1 { c } else { -c }));
+        }
+        let indices = vec![
+            0, 1, 3, 0, 3, 2, 4, 6, 7, 4, 7, 5, 0, 4, 5, 0, 5, 1, 2, 3, 7, 2, 7, 6, 0, 2, 6, 0, 6,
+            4, 1, 5, 7, 1, 7, 3,
+        ];
+        let mesh = serde_json::json!({"mesh": {"positions": positions, "indices": indices}});
+        let mut w = world(&format!(
+            r#"{{"bodies":[{{"id":"floor","shape":{{"box":[0.2,0.02,0.2]}},"pos":[0,-0.01,0],"fixed":true}},
+              {{"id":"cube","shape":{mesh},"pos":[0,0.05,0]}}]}}"#
+        ));
+        for _ in 0..600 {
+            w.step();
+        }
+        let y = w.pose(1).pos[1];
+        assert!((y - c).abs() < 1e-3, "{y}");
+        let flat = r#"{"bodies":[{"id":"f","shape":{"mesh":{"positions":[0,0,0,1,0,0,0,1,0],"indices":[0,1,2]}},"pos":[0,0,0]}]}"#;
+        let m: Mech = serde_json::from_str(flat).unwrap();
+        assert!(World::new(&m).err().unwrap().contains("sizes must be > 0"));
     }
 
     #[test]

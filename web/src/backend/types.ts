@@ -42,7 +42,7 @@ export interface Project {
   mech?: Mech;
 }
 
-export type Shape = { box: [number, number, number] } | { cylinder: { radius: number; height: number; axis?: 'x' | 'y' | 'z' } } | { ball: { radius: number } };
+export type Shape = { box: [number, number, number] } | { cylinder: { radius: number; height: number; axis?: 'x' | 'y' | 'z' } } | { ball: { radius: number } } | { mesh: { positions: number[]; indices: number[] } };
 
 export interface Mech {
   gravity?: [number, number, number];
@@ -143,9 +143,11 @@ export interface Firmware {
   script?: string;
 }
 
-/** A regenerated CAD timeline: each body's volume (mm³) and triangle mesh (mm, z up), and
- *  one "feature: message" per failed feature. */
+/** A regenerated CAD timeline or assembly: each body's volume (mm³) and triangle mesh (mm,
+ *  z up), one "feature: message" per failed feature, and for an assembly that regenerated
+ *  cleanly the 3D bench it makes. */
 export interface CadResult {
   bodies: { name: string; volume: number; positions: number[]; indices: number[] }[];
   errors: string[];
+  mech?: Mech;
 }
