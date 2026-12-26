@@ -1208,6 +1208,15 @@ Deviations:
 - The executor keeps what each extrude or revolve added to or cut from its body (its tool solid and op). Linear and circular patterns repeat that tool `count − 1` times by the step (translation, or rotation about the axis); a mirror adds one copy reflected in the plane. Each copy gets the feature's own op, so a patterned hole cuts and a patterned boss fuses; copies of a `new` feature are fused. Patterning anything else (a boolean, another pattern) reports that it cannot be repeated.
 - STEP export: OCCT's `STEPControl_Writer`, AP214, mm, all named bodies in one compound. It needs `libocct-data-exchange-dev`, which `scripts/occt-dev.sh` now installs. `build.rs` reads the OCCT version from `Standard_Version.hxx` and links `TKSTEPBase`/`TKSTEPAttr`/`TKSTEP209`/`TKSTEP` before 7.8, `TKDE`/`TKDESTEP` from 7.8 on (e.g. Arch's 7.9); CI only exercises 7.6.
 - STL export: our own binary writer over the executor's meshes (`Mesh::stl`), one solid, mm, with facet normals from the winding.
+- DXF export (`lt cad <timeline> --dxf out.dxf`, `cad_kernel::dxf::sketches`): every sketch's solved profile as ASCII DXF R12, with LINE, ARC and CIRCLE entities.
+  - Coordinates are the sketch plane's (u, v) in mm, with `$INSUNITS` = 4 (mm), and each sketch goes on a layer named by its feature id. Construction curves are left out, as in the profile.
+  - Arcs are written counter-clockwise: a clockwise arc swaps its ends.
+  - It comes from the plan, not the solids, so it needs no OpenCascade and is written before the solids are built.
+  - It uses our own writer, about 40 lines; the `dxf` crate was not needed for three entity types.
+  - Checks: a unit test of the angles and layers, an `lt cad` test on a corpus part, and ezdxf reading the corpus sketches and a slot with arcs with no audit errors (not in CI).
+  - Deviations:
+    - sketches only: no planar faces or projected views of the solids, which need OCCT sections or HLR;
+    - the CLI only: the app exports neither STEP, STL nor DXF yet.
 - Tests: a row of four holes plus a mirrored boss, and four pins in a circular pattern, against hand-computed volumes. A box is exported to STEP (header and a `MANIFOLD_SOLID_BREP`) and to STL, whose triangle count, size and signed volume are checked.
 
 Deviations:

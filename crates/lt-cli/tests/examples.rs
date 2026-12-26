@@ -1977,3 +1977,26 @@ fn accurate_builds_fall_back_to_arduino_cli() {
         "{err}"
     );
 }
+
+#[test]
+fn lt_cad_writes_the_sketches_as_dxf() {
+    let part = examples().join("../tests/cad-corpus/29-island-in-hole.json");
+    let out = std::env::temp_dir().join(format!("lt-island-{}.dxf", std::process::id()));
+    // Written from the sketches before any solid is built, so it works without OpenCascade.
+    Command::new(env!("CARGO_BIN_EXE_lt"))
+        .args([
+            "cad",
+            part.to_str().unwrap(),
+            "--dxf",
+            out.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    let dxf = std::fs::read_to_string(&out).unwrap();
+    std::fs::remove_file(&out).unwrap();
+    // A 40 × 30 rectangle, the hole (r 8) and the island in it (r 3), all on layer s1.
+    assert_eq!(dxf.matches("\nLINE\n8\ns1\n").count(), 4, "{dxf}");
+    assert_eq!(dxf.matches("\nCIRCLE\n8\ns1\n").count(), 2, "{dxf}");
+    assert!(dxf.contains("\n10\n20\n20\n15\n30\n0\n40\n8\n"), "{dxf}");
+    assert!(dxf.ends_with("0\nENDSEC\n0\nEOF\n"));
+}
