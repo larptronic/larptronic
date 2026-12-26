@@ -33,4 +33,8 @@ done
 (IFS=,; echo "[${names[*]}]") > "$out/index.json"
 # MicroPython interpreter for Python boards (scripts/build-micropython.sh).
 cp toolchain/micropython/micropython.wasm web/public/micropython.wasm
+# The web CAD module (scripts/build-cad-wasm.sh), when built: without it the CAD view
+# says the web build cannot regenerate.
+rm -rf web/public/cad
+if [ -f target/cad-wasm/cad.wasm ]; then cp -r target/cad-wasm web/public/cad; fi
 echo "web assets ready: $(cat "$out/index.json")"

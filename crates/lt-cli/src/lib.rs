@@ -62,30 +62,6 @@ pub fn load_project(dir: &Path) -> Result<(Project, BTreeMap<String, Firmware>),
 }
 
 /// Default toolchain location for development checkouts; packaged apps pass their resource dir.
-/// Regenerates a CAD timeline (JSON) on `ex`, which reuses what it kept from its
-/// last run up to the first changed op. Import paths are resolved against `base`.
-/// Returns one "feature: message" per failed feature; a timeline that does not
-/// parse or plan is an error.
-pub fn cad_regen(
-    ex: &mut occt_bridge::Executor,
-    text: &str,
-    base: &Path,
-) -> Result<Vec<String>, String> {
-    let report = |errs: Vec<cad_kernel::timeline::FeatureError>| {
-        errs.iter()
-            .map(|e| format!("{}: {}", e.feature, e.message))
-            .collect::<Vec<_>>()
-    };
-    let timeline: cad_kernel::Timeline = serde_json::from_str(text).map_err(|e| e.to_string())?;
-    let mut program = timeline.regen_plan(0).map_err(|e| report(e).join("\n"))?;
-    for op in &mut program.ops {
-        if let cad_kernel::Op::ImportStep { path: p, .. } = op {
-            *p = base.join(&*p).to_string_lossy().into_owned();
-        }
-    }
-    Ok(ex.run(&program).err().map(report).unwrap_or_default())
-}
-
 pub fn dev_toolchain_dir() -> PathBuf {
     std::env::var_os("LT_TOOLCHAIN")
         .map(PathBuf::from)

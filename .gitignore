@@ -16,3 +16,4 @@ web/node_modules/
 src-tauri/gen/
 toolchain/micropython/micropython.wasm
 web/public/micropython.wasm
+web/public/cad/

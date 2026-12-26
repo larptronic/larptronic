@@ -949,26 +949,20 @@ export function App() {
           {(bench || cadView) && <canvas ref={benchCanvas} className="viewport bench" data-testid="bench" />}
           {cadView && (
             <div className="cad-panel" data-testid="cad-panel">
-              {backend?.cad ? (
-                <>
-                  <FileButton input={{ className: 'file-overlay', accept: '.json,application/json', 'aria-label': 'Open CAD timeline', onChange: (e) => (openCad(e.target.files?.[0]), (e.target.value = '')) }}>
-                    Open timeline…
-                  </FileButton>
-                  {cad && <p className="muted">{cad.name}{!cad.result && !cad.error && ' — regenerating…'}</p>}
-                  {cad?.result?.bodies.map((b) => (
-                    <p key={b.name}>
-                      {b.name}: {b.volume.toFixed(1)} mm³
-                    </p>
-                  ))}
-                  {[...(cad?.result?.errors ?? []), ...(cad?.error ? [cad.error] : [])].map((e) => (
-                    <p key={e} className="cad-error" role="alert">
-                      {e}
-                    </p>
-                  ))}
-                </>
-              ) : (
-                <p>CAD regeneration runs on OpenCascade in the desktop app; the web build cannot run it yet.</p>
-              )}
+              <FileButton input={{ className: 'file-overlay', accept: '.json,application/json', 'aria-label': 'Open CAD timeline', onChange: (e) => (openCad(e.target.files?.[0]), (e.target.value = '')) }}>
+                Open timeline…
+              </FileButton>
+              {cad && <p className="muted">{cad.name}{!cad.result && !cad.error && ' — regenerating…'}</p>}
+              {cad?.result?.bodies.map((b) => (
+                <p key={b.name}>
+                  {b.name}: {b.volume.toFixed(1)} mm³
+                </p>
+              ))}
+              {[...(cad?.result?.errors ?? []), ...(cad?.error ? [cad.error] : [])].map((e) => (
+                <p key={e} className="cad-error" role="alert">
+                  {e}
+                </p>
+              ))}
             </div>
           )}
           {dragOver && <div className="drop-hint" aria-hidden="true">Drop to add</div>}

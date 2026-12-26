@@ -24,7 +24,8 @@ export interface SimBackend {
   ports?(): Promise<string[]>;
   /** Programs a real board on `port`: Intel HEX into an Uno/Nano bootloader, or an ESP32 `.bin`. */
   flash?(port: string, image: Uint8Array, esp32: boolean): Promise<void>;
-  /** Regenerates a CAD timeline (its JSON) on the OpenCascade executor (desktop only). */
+  /** Regenerates a CAD timeline (its JSON) on the OpenCascade executor: native on the
+   *  desktop, the Emscripten module on the web when the build includes it. */
   cad?(timeline: string): Promise<CadResult>;
   onFrame(cb: (r: RunReport) => void): void;
   onError(cb: (message: string) => void): void;

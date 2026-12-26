@@ -62,7 +62,7 @@ fn cad_cmd(args: &[String]) -> Result<(), String> {
         println!("wrote {out}");
     }
     let mut ex = occt_bridge::Executor::new();
-    let errors = lt_cli::cad_regen(&mut ex, &text, base).map_err(|e| format!("{path}: {e}"))?;
+    let errors = occt_bridge::regen(&mut ex, &text, base).map_err(|e| format!("{path}: {e}"))?;
     let mut meshes = Vec::new();
     for body in ex.bodies() {
         let tris = match ex.mesh(body, 0.1) {

@@ -2,8 +2,10 @@
 //! `OCCT_INCLUDE_DIR`, default /usr/include/opencascade; libraries in
 //! `OCCT_LIB_DIR` or the system path). Without OCCT the crate builds a stub
 //! whose every op fails with a message, unless `LT_REQUIRE_OCCT` is set (CI).
+//! For the web (target wasm32-unknown-emscripten) it links the static OCCT that
+//! `scripts/build-occt-wasm.sh` builds, with wasm exceptions.
 //! shortcut: uses a system OCCT (Ubuntu's libocct-*-dev 7.6); build OCCT from
-//! source for macOS/Windows installers and Emscripten for the web.
+//! source for macOS/Windows installers.
 
 use std::path::PathBuf;
 
@@ -72,14 +74,19 @@ fn main() {
         println!("cargo:warning={why}: the CAD executor is a stub");
         return;
     }
-    cc::Build::new()
-        .cpp(true)
+    let web = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("emscripten");
+    let mut cpp = cc::Build::new();
+    cpp.cpp(true)
         .std("c++17")
         .include(&inc)
         .include(&compat)
         .warnings(false)
-        .file("cpp/executor.cpp")
-        .compile("lt_occt");
+        .file("cpp/executor.cpp");
+    if web {
+        // OCCT reports failures as C++ exceptions; the whole module must agree on how.
+        cpp.flag("-fwasm-exceptions");
+    }
+    cpp.compile("lt_occt");
     if let Ok(dir) = std::env::var("OCCT_LIB_DIR") {
         println!("cargo:rustc-link-search=native={dir}");
     }
@@ -94,8 +101,14 @@ fn main() {
     } else {
         STEP_LIBS_76
     };
-    for l in LIBS.iter().chain(step) {
-        println!("cargo:rustc-link-lib=dylib={l}");
+    // Static toolkits need the ones they use after them, and TKFillet uses TKBool and
+    // TKShHealing, which the shared libraries bring along.
+    let extra: &[&str] = if web { &["TKBool", "TKShHealing"] } else { &[] };
+    for l in LIBS.iter().chain(step).chain(extra) {
+        println!(
+            "cargo:rustc-link-lib={}={l}",
+            if web { "static" } else { "dylib" }
+        );
     }
     println!("cargo:rustc-cfg=occt");
 }

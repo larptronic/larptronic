@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 cad-kernel.workspace = true
+serde_json.workspace = true
 
 [build-dependencies]
 cc = "1"
