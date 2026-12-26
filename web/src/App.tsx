@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Analysis } from './Analysis';
 import { capabilities, createBackend, type SimBackend } from './backend/api';
-import type { CadResult } from './backend/types';
+import type { CadResult, Collisions } from './backend/types';
 import type { Command, Firmware, Mech, Part, Project, RunReport, Wire } from './backend/types';
 import { seat } from './breadboard';
 import { ComponentEditor, NEW_COMPONENT } from './ComponentEditor';
@@ -560,6 +560,14 @@ export function App() {
   // Flat layout of the bench (top view): its readout, and what the long-lived view calls back.
   const [top, setTop] = useState(false);
   const [layoutInfo, setLayoutInfo] = useState<string | null>(null);
+  // The bench's last collision check, dropped once the bench changes.
+  const [checked, setChecked] = useState<{ of: Mech; found: Collisions } | null>(null);
+  const collisions = checked && checked.of === mech ? checked.found : null;
+  const checkCollisions = () =>
+    mech && backend?.collisions(mech).then(
+      (found) => setChecked({ of: mech, found }),
+      (e: Error) => setError(e.message),
+    );
   const layoutLive = useRef({ mech, saveMech });
   layoutLive.current = { mech, saveMech };
   // The 3D bench and the CAD view share one canvas and renderer; one shows at a time.
@@ -989,6 +997,19 @@ export function App() {
         >
           <canvas ref={canvasRef} className="viewport" data-testid="circuit" />
           {(bench || cadView) && <canvas ref={benchCanvas} className="viewport bench" data-testid="bench" />}
+          {bench && collisions && (
+            <div className="cad-panel" data-testid="collisions" role="status">
+              {collisions.overlaps.length + collisions.hits.length === 0 && <p>No collisions.</p>}
+              {collisions.overlaps.map((o) => (
+                <p key={`${o.a} ${o.b}`}>{o.a} and {o.b} overlap by {o.depth_mm.toFixed(1)} mm</p>
+              ))}
+              {collisions.hits.map((h) => (
+                <p key={`${h.joint} ${h.a} ${h.b} ${h.at}`}>{h.joint} at {h.at.toFixed(1)}{h.slide ? ' mm' : '°'}: {h.a} meets {h.b}</p>
+              ))}
+              {collisions.skipped.map((s) => <p key={s} className="muted">Not checked: {s}</p>)}
+              <Button onClick={() => setChecked(null)}>Close</Button>
+            </div>
+          )}
           {cadView && (
             <div className="cad-panel" data-testid="cad-panel">
               <FileButton input={{ className: 'file-overlay', accept: '.json,application/json', 'aria-label': 'Open CAD timeline', multiple: true, onChange: (e) => (openCad([...(e.target.files ?? [])]), (e.target.value = '')) }}>
@@ -1049,6 +1070,11 @@ export function App() {
               {bench && (
                 <Button className={top ? 'on' : ''} aria-pressed={top} title="Flat layout seen from above: drag a body to place it, shift+click two points to measure" onClick={() => setTop(!top)}>
                   Top view
+                </Button>
+              )}
+              {bench && (
+                <Button title="Find bodies that overlap at the start, or meet as a joint goes through its travel" onClick={checkCollisions}>
+                  Check collisions
                 </Button>
               )}
               {bench && top && layoutInfo && <span className="muted" data-testid="layout-info">{layoutInfo}</span>}

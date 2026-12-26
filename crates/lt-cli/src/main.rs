@@ -6,6 +6,7 @@
 //!   lt pack schema
 //!   lt flash <firmware.hex | app.bin> --port <port> [--baud 115200]   (no args: list ports)
 //!   lt cad <timeline.json>   (regenerates the part on OpenCascade, prints each body's volume)
+//!   lt check <project-dir | bench.json>   (parts of the 3D bench that collide; fails if any do)
 //!   lt urdf <robot.urdf> [--mech bench.json]   (a robot as a project's 3D bench section)
 
 use app_core::{Stimulus, Timeline};
@@ -22,8 +23,9 @@ fn main() -> ExitCode {
         Some("pack") => pack_cmd(&args[1..]),
         Some("flash") => flash_cmd(&args[1..]),
         Some("cad") => cad_cmd(&args[1..]),
+        Some("check") => check_cmd(&args[1..]),
         Some("urdf") => urdf_cmd(&args[1..]),
-        _ => Err("usage:\n  lt build <sketch.ino> [-o out.wasm] [--board mega]\n  lt run <project-dir> [--for 2s] [--stim file.json] [--json]\n  lt pack validate <pack-dir>\n  lt pack schema\n  lt flash <firmware.hex | app.bin> --port <port> [--baud 115200]\n  lt cad <timeline.json> [--step out.step] [--stl out.stl] [--dxf out.dxf]\n  lt cad <assembly.json> [--mech bench.json]\n  lt urdf <robot.urdf> [--mech bench.json]".into()),
+        _ => Err("usage:\n  lt build <sketch.ino> [-o out.wasm] [--board mega]\n  lt run <project-dir> [--for 2s] [--stim file.json] [--json]\n  lt pack validate <pack-dir>\n  lt pack schema\n  lt flash <firmware.hex | app.bin> --port <port> [--baud 115200]\n  lt cad <timeline.json> [--step out.step] [--stl out.stl] [--dxf out.dxf]\n  lt cad <assembly.json> [--mech bench.json]\n  lt check <project-dir | bench.json>\n  lt urdf <robot.urdf> [--mech bench.json]".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -144,6 +146,36 @@ fn cad_assembly(mut doc: serde_json::Value, base: &Path, args: &[String]) -> Res
     if let Some(out) = flag(args, "--mech") {
         std::fs::write(out, view["mech"].to_string()).map_err(|e| format!("{out}: {e}"))?;
         println!("wrote {out}");
+    }
+    Ok(())
+}
+
+/// Reports the parts of a 3D bench that overlap at the start or meet as a joint moves.
+fn check_cmd(args: &[String]) -> Result<(), String> {
+    let path = Path::new((args.first()).ok_or("usage: lt check <project-dir | bench.json>")?);
+    let shown = path.display();
+    let mech = if path.is_dir() {
+        app_core::Project::from_json(&read(&path.join("project.json"))?)
+            .map_err(|e| format!("{shown}: {e}"))?
+            .mech
+            .ok_or_else(|| format!("{shown}: the project has no 3D bench"))?
+    } else {
+        serde_json::from_str(&read(path)?).map_err(|e| format!("{shown}: {e}"))?
+    };
+    let found = physics::collide::check(&mech)?;
+    for o in &found.overlaps {
+        println!("{} and {} overlap by {:.1} mm", o.a, o.b, o.depth_mm);
+    }
+    for h in &found.hits {
+        let unit = if h.slide { " mm" } else { "°" };
+        println!("{} at {:.1}{unit}: {} meets {}", h.joint, h.at, h.a, h.b);
+    }
+    for s in &found.skipped {
+        println!("not checked: {s}");
+    }
+    match found.overlaps.len() + found.hits.len() {
+        0 => println!("no collisions"),
+        n => return Err(format!("{n} collision(s)")),
     }
     Ok(())
 }

@@ -1324,6 +1324,21 @@ Deviations:
 - **Left out:** `effort`, `velocity`, `dynamics` and `mimic` offsets (the servo or motor part sets torque and speed), and limits of ±180° or more.
 - **Collisions:** a link collides as its convex hull. Bodies joined directly do not collide.
 
+**Collision check** (§6.5, second slice of M1c): `physics::collide::check` examines a bench without running it.
+- **Static:** pairs of bodies more than 0.1 mm inside each other in the start pose, with the depth. Flush parts do not count.
+- **Swept:** each hinge or slide goes alone through its travel (a hinge without limits, a full turn), with the gear train behind it. For each pair of bodies and direction, it reports the position nearest the start where they meet.
+  - Steps follow the distance left and a bound on the pair's speed (conservative advancement), so a thin wall is not jumped over.
+- **Self-collision:** a robot's own bodies are checked like any others. Bodies glued by fixed joints count as one part. Parts that a joint connects are checked only if they start apart, since most overlap at the pivot.
+- **Use:** "Check collisions" on the 3D bench lists the findings until the bench changes. `lt check <project-dir | bench.json>` prints them and fails if there are any.
+- **Tests:** seeded cases with positions known by hand: an overlap, a 0.2 mm wall, a folding lid, a slide, a gear pair and a closed loop.
+- **Found in the examples:** servo-arm's upper arm meets the base at −4.9°, gear-arm's arm meets its base at 136.6°, and the line followers' tape lies 0.3 mm inside the ground.
+
+Deviations:
+- **One joint at a time:** poses that need several joints moved together are not sampled.
+- **Convex hulls, no decomposition:** a concave mesh counts as its hull, as in the simulation, and can give false hits.
+- **Not swept, and listed as such:** ball joints, slides without limits and joints in a closed loop.
+- **Range:** a joint's limits count, not its servo's range.
+
 **CAD assemblies, part 1: placement** (§6.4; part 2 below adds joints and the bench):
 - **Format:** an assembly is JSON `{name, parts: [{id, timeline, pos, rot_deg}]}`, held by `cad_kernel::Assembly`.
   - `pos` is where the part's origin goes, in mm.

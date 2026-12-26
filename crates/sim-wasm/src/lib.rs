@@ -42,6 +42,13 @@ impl Doc {
     }
 }
 
+/// Collisions of a 3D bench (JSON `Mech`), as a JSON `physics::collide::Check`.
+#[wasm_bindgen(js_name = checkCollisions)]
+pub fn check_collisions(mech_json: &str) -> Result<String, JsError> {
+    let found = physics::collide::check(&serde_json::from_str(mech_json).map_err(js_err)?);
+    serde_json::to_string(&found.map_err(js_err)?).map_err(js_err)
+}
+
 /// Files of a robot to import: its URDF and meshes.
 #[wasm_bindgen]
 #[derive(Default)]

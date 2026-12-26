@@ -2,6 +2,7 @@
 //! by servos, fixed-step integration with Rapier in its cross-platform deterministic mode, so
 //! native and wasm32 runs give identical poses. Units: m, kg, rad, N·m; y is up.
 
+pub mod collide;
 pub mod urdf;
 
 use rapier3d::math::Pose as Frame;
