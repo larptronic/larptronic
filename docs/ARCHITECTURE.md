@@ -1295,6 +1295,19 @@ Deviations:
 - No STEP import on the web: the module has no file system yet, so imports fail with their path.
 - emsdk is pinned (7.0.5); `rustc` is CI's stable, so a stable that breaks the Emscripten target shows up as a red `core`/`web` job.
 
+**Flat layout** (§6.6, M1b): the 3D bench's "Top view" button shows the same scene from above.
+- **View:** an orthographic camera looks down y with −z up the screen, the bench's 1 cm grid underneath. It pans and zooms only, and opens framing the bodies.
+- **Placing:** dragging a body moves it in x and z, snapped to 1 mm, with its position read out while dragging.
+  - On release, the app writes the new start positions through the undoable `setMech`.
+  - The body moves with every body joined to it (`mechGroup`: the joint graph's component, a fixed frame included), and those joints' anchors move by the same step (`moveGroup`). A joint therefore keeps its geometry, and a robot moves as one piece.
+  - A placement edit keeps the camera where it is; only a bench with other bodies is framed again.
+- **Measuring:** shift+click two points (on a body or on the floor plane) draws a dimension line over the bodies and reads out the distance and its Δx and Δz in mm. A third click starts over.
+- **Test:** an e2e test on the gearbox drags the frame. It checks that the frame, a wheel and a joint anchor moved by one snapped step while heights stayed the same, then measures two points.
+
+Deviations:
+- **Plan view only:** no rotation and no height changes in the flat layout, and no snapping to other bodies.
+- **Groups follow joints:** a body joined to the bench's ground moves the ground with it; to move one body alone, remove its joint first.
+
 **CAD assemblies, part 1: placement** (§6.4; part 2 below adds joints and the bench):
 - **Format:** an assembly is JSON `{name, parts: [{id, timeline, pos, rot_deg}]}`, held by `cad_kernel::Assembly`.
   - `pos` is where the part's origin goes, in mm.

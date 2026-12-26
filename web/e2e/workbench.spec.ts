@@ -389,6 +389,40 @@ test('3D bench: a two-stage gearbox reports its output speed and torque', async 
   await expect(page.getByTestId('bench-joints')).toContainText('output 1.268 N·m');
 });
 
+test('3D bench top view: dragging places a body with its joints, shift+click measures', async ({ page }) => {
+  await open(page, 'gearbox');
+  await page.getByRole('button', { name: '3D bench' }).click();
+  await page.getByRole('button', { name: 'Top view' }).click();
+  await expect(page.getByRole('button', { name: 'Top view' })).toHaveAttribute('aria-pressed', 'true');
+  const box = (await page.getByTestId('bench').boundingBox())!;
+  const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
+  // The view frames the gearbox: its middle is on the frame, which every wheel is joined to.
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx + 30, cy, { steps: 3 });
+  await page.mouse.move(cx + 60, cy, { steps: 3 });
+  await expect(page.getByTestId('layout-info')).toContainText(/: x -?\d+\.\d, z -?\d+\.\d mm/);
+  await page.mouse.up();
+  await page.getByRole('button', { name: 'Edit bench…' }).click();
+  const mech = JSON.parse(await page.getByLabel('Bench JSON').inputValue());
+  const before = { frame: [0.02, 0.01, 0.0], wheel: [0.045, 0.06, 0.008] } as const;
+  const at = (id: 'frame' | 'wheel') => mech.bodies.find((b: { id: string }) => b.id === id).pos as number[];
+  const dx = at('frame')[0] - before.frame[0];
+  expect(dx).toBeGreaterThan(0.005);
+  expect(Math.abs(Math.round(dx * 1000) - dx * 1000)).toBeLessThan(1e-6); // snapped to 1 mm
+  // The whole joined group moved by the same step, anchors too; heights stayed.
+  expect(at('wheel')[0] - before.wheel[0]).toBeCloseTo(dx, 9);
+  expect(at('wheel')[1]).toBe(0.06);
+  expect(mech.joints.find((j: { id: string }) => j.id === 'output').anchor[0] - 0.045).toBeCloseTo(dx, 9);
+  await page.getByRole('button', { name: 'Close' }).click();
+  await page.keyboard.down('Shift');
+  await page.mouse.click(box.x + 40, cy);
+  await expect(page.getByTestId('layout-info')).toContainText('shift+click the second point');
+  await page.mouse.click(box.x + 40, cy + 80);
+  await page.keyboard.up('Shift');
+  await expect(page.getByTestId('layout-info')).toContainText(/\d+\.\d mm \(Δx -?0\.0, Δz \d+\.\d\)/);
+});
+
 test('3D bench: an HC-SR04 ranges the wall and the car brakes', async ({ page }) => {
   await open(page, 'sonar-car');
   await page.getByRole('button', { name: '3D bench' }).click();
