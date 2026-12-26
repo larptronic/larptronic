@@ -789,6 +789,25 @@ test('the CAD view regenerates a timeline with the web OpenCascade module', asyn
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
+test('the CAD view places an assembly picked with its timelines', async ({ page }) => {
+  test.skip(!existsSync('dist/cad/cad.wasm'), 'no CAD module in this build (scripts/build-cad-wasm.sh)');
+  await page.goto('/');
+  await page.getByRole('button', { name: 'CAD', exact: true }).click();
+  const dir = '../tests/cad-assembly/';
+  await page.getByLabel('Open CAD timeline').setInputFiles([`${dir}post.json`, `${dir}bracket.json`, `${dir}plate.json`]);
+  const panel = page.getByTestId('cad-panel');
+  await expect(panel).toContainText('bracket.json');
+  await expect(panel).toContainText('base/pad: 12000.0 mm³', { timeout: 30_000 });
+  await expect(panel).toContainText('beam/pad: 3000.0 mm³');
+});
+
+test('the CAD view asks for the timeline files an assembly names', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'CAD', exact: true }).click();
+  await page.getByLabel('Open CAD timeline').setInputFiles(['../tests/cad-assembly/bracket.json', '../tests/cad-assembly/plate.json']);
+  await expect(page.getByRole('alert')).toContainText('post-a: open post.json together with the assembly');
+});
+
 test('the CAD view says when the web build has no CAD module', async ({ page }) => {
   await page.route('**/cad/cad.mjs', (r) => r.fulfill({ status: 404 }));
   await page.goto('/');

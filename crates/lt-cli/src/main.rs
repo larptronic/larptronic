@@ -47,6 +47,10 @@ fn cad_cmd(args: &[String]) -> Result<(), String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
     // Imported files are named relative to the timeline's folder.
     let base = Path::new(path).parent().unwrap_or(Path::new(""));
+    let doc: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("{path}: {e}"))?;
+    if doc.get("parts").is_some() {
+        return cad_assembly(doc, base, args);
+    }
     // Sketches need no solids: written first, so this works without OpenCascade too.
     if let Some(out) = flag(args, "--dxf") {
         let t: cad_kernel::Timeline =
@@ -93,6 +97,50 @@ fn cad_cmd(args: &[String]) -> Result<(), String> {
         println!("wrote {out}");
     }
     Ok(())
+}
+
+/// An assembly: timelines named by file (relative to the assembly) are read in, then the
+/// placed bodies are reported.
+fn cad_assembly(mut doc: serde_json::Value, base: &Path, args: &[String]) -> Result<(), String> {
+    // shortcut: no export of assemblies, add it with a placed-shape op in the executor.
+    if ["--step", "--stl", "--dxf"]
+        .iter()
+        .any(|f| flag(args, f).is_some())
+    {
+        return Err("--step, --stl and --dxf export single timelines, not assemblies".into());
+    }
+    for p in doc["parts"].as_array_mut().into_iter().flatten() {
+        if let Some(file) = p
+            .get("timeline")
+            .and_then(|t| t.as_str())
+            .map(str::to_owned)
+        {
+            let f = base.join(&file);
+            let t = std::fs::read_to_string(&f).map_err(|e| format!("{}: {e}", f.display()))?;
+            p["timeline"] = serde_json::from_str(&t).map_err(|e| format!("{file}: {e}"))?;
+        }
+    }
+    let mut ex = occt_bridge::Executor::new();
+    let view = occt_bridge::regen_view(&mut ex, &doc.to_string(), base)?;
+    for b in view["bodies"].as_array().into_iter().flatten() {
+        let tris = b["indices"].as_array().map_or(0, Vec::len) / 3;
+        println!(
+            "{}: {:.3} mm³, {tris} triangles",
+            b["name"].as_str().unwrap_or(""),
+            b["volume"].as_f64().unwrap_or(0.0)
+        );
+    }
+    let errors: Vec<&str> = view["errors"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e.as_str())
+        .collect();
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors.join("\n"))
+    }
 }
 
 /// Programs a real board: an Intel HEX into an Uno/Nano bootloader, a `.bin` into an ESP32.

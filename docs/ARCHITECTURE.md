@@ -1294,6 +1294,30 @@ Deviations:
 Deviations:
 - No STEP import on the web: the module has no file system yet, so imports fail with their path.
 - emsdk is pinned (7.0.5); `rustc` is CI's stable, so a stable that breaks the Emscripten target shows up as a red `core`/`web` job.
+
+**CAD assemblies, part 1: placement** (§6.4):
+- **Format:** an assembly is JSON `{name, parts: [{id, timeline, pos, rot_deg}]}`, held by `cad_kernel::Assembly`.
+  - `pos` is where the part's origin goes, in mm.
+  - `rot_deg` uses the bench's convention: intrinsic Euler angles about x, then y, then z, so `R = Rx·Ry·Rz`.
+  - `timeline` is the part's timeline, given inline or as the file name of one.
+  - `Assembly::check` rejects an empty list and ids that are duplicated, empty or contain `/`.
+- **Regeneration:** `occt_bridge::regen_view` takes a timeline or an assembly, and an assembly works on desktop, web and CLI alike.
+  - Parts sharing a timeline regenerate it once, so they reuse the executor's prefix cache.
+  - Each instance's meshes are then placed. Bodies are named `<part>/<body>`; volumes are unchanged by a rigid move.
+  - Errors carry the ids of the parts that use the timeline. A part whose timeline does not plan is reported while the other parts still show.
+- **Timeline files:** they are filled in before regeneration.
+  - `lt cad bracket.json` reads them relative to the assembly.
+  - The app's CAD view opens several files at once: the assembly is the one with `parts`, and the others are its timelines, matched by file name. A missing file is named in the panel's alert.
+- **Tests:**
+  - `tests/cad-assembly/bracket.json` uses a plate and one post timeline three times, moved and turned about z and y.
+  - The `occt-bridge` test checks each placed body's volume and bounding box against the hand-worked placement.
+  - There is an `lt cad` test and two e2e tests: placement in Chromium with the web module, and the missing-file alert.
+
+Deviations (part 2 brings joints and the bench):
+- **Placement only:** no joints, no mates solved kinematically, no export to the 3D bench yet.
+- **No export:** `lt cad` refuses `--step`, `--stl` and `--dxf` on an assembly; that needs a placed-shape op in the executor.
+- **Interleaved timelines:** two different timelines run alternately through one executor, so each regeneration of an assembly re-runs every distinct timeline from its first op.
+- **Imports:** STEP imports inside a part's timeline resolve against the assembly's folder.
 - Checks: an e2e test covers the web message and checks that the circuit's edit toolbar is hidden in the CAD view. The desktop panel was checked by screenshot with mocked Tauri IPC and real meshes from `lt cad`. The desktop app starts under Xvfb with the command registered.
 
 Deviations:

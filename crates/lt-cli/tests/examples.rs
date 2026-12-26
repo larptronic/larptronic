@@ -2000,3 +2000,28 @@ fn lt_cad_writes_the_sketches_as_dxf() {
     assert!(dxf.contains("\n10\n20\n20\n15\n30\n0\n40\n8\n"), "{dxf}");
     assert!(dxf.ends_with("0\nENDSEC\n0\nEOF\n"));
 }
+
+#[test]
+fn lt_cad_reads_an_assemblys_timeline_files() {
+    if !occt_bridge::available() {
+        return;
+    }
+    let asm = examples().join("../tests/cad-assembly/bracket.json");
+    let out = Command::new(env!("CARGO_BIN_EXE_lt"))
+        .args(["cad", asm.to_str().unwrap()])
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{text}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    for line in [
+        "base/pad: 12000.000 mm³",
+        "post-a/pad: 3000.000 mm³",
+        "beam/pad: 3000.000 mm³",
+    ] {
+        assert!(text.contains(line), "{text}");
+    }
+}

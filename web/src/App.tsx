@@ -560,13 +560,34 @@ export function App() {
   useEffect(() => void (cadView && benchRef.current?.setCad(cad?.result)), [cad, cadView]);
   useEffect(() => benchRef.current?.select(benchSel), [benchSel, bench, cadView]);
   useEffect(() => void (bench && benchRef.current?.setPoses(report?.mech)), [report, mech, bench]);
-  const openCad = async (file?: File) => {
-    if (!file || !backend?.cad) return;
-    setCad({ name: file.name });
+  /** A timeline, or an assembly picked together with the timeline files its parts name. */
+  const openCad = async (files: File[]) => {
+    if (!files.length || !backend?.cad) return;
+    const texts = await Promise.all(files.map((f) => f.text()));
+    const docs = texts.map((t) => {
+      try {
+        return JSON.parse(t);
+      } catch {
+        return undefined;
+      }
+    });
+    const i = Math.max(0, docs.findIndex((d) => Array.isArray(d?.parts)));
+    const name = files[i].name;
+    setCad({ name });
     try {
-      setCad({ name: file.name, result: await backend.cad(await file.text()) });
+      let text = texts[i];
+      if (Array.isArray(docs[i]?.parts)) {
+        for (const p of docs[i].parts) {
+          if (typeof p?.timeline !== 'string') continue;
+          const j = files.findIndex((f) => f.name === p.timeline.split('/').pop());
+          if (j < 0 || docs[j] === undefined) throw new Error(`${p.id}: open ${p.timeline} together with the assembly`);
+          p.timeline = docs[j];
+        }
+        text = JSON.stringify(docs[i]);
+      }
+      setCad({ name, result: await backend.cad(text) });
     } catch (e) {
-      setCad({ name: file.name, error: e instanceof Error ? e.message : String(e) });
+      setCad({ name, error: e instanceof Error ? e.message : String(e) });
     }
   };
 
@@ -949,8 +970,8 @@ export function App() {
           {(bench || cadView) && <canvas ref={benchCanvas} className="viewport bench" data-testid="bench" />}
           {cadView && (
             <div className="cad-panel" data-testid="cad-panel">
-              <FileButton input={{ className: 'file-overlay', accept: '.json,application/json', 'aria-label': 'Open CAD timeline', onChange: (e) => (openCad(e.target.files?.[0]), (e.target.value = '')) }}>
-                Open timeline…
+              <FileButton input={{ className: 'file-overlay', accept: '.json,application/json', 'aria-label': 'Open CAD timeline', multiple: true, onChange: (e) => (openCad([...(e.target.files ?? [])]), (e.target.value = '')) }}>
+                Open timeline or assembly…
               </FileButton>
               {cad && <p className="muted">{cad.name}{!cad.result && !cad.error && ' — regenerating…'}</p>}
               {cad?.result?.bodies.map((b) => (
