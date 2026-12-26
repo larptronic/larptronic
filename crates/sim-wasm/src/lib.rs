@@ -42,6 +42,29 @@ impl Doc {
     }
 }
 
+/// Files of a robot to import: its URDF and meshes.
+#[wasm_bindgen]
+#[derive(Default)]
+pub struct Urdf(BTreeMap<String, Vec<u8>>);
+
+#[wasm_bindgen]
+impl Urdf {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Urdf {
+        Urdf::default()
+    }
+
+    pub fn add(&mut self, path: String, bytes: Vec<u8>) {
+        self.0.insert(path, bytes);
+    }
+
+    /// The JSON `physics::urdf::Import`: a 3D bench and notes.
+    pub fn import(&self) -> Result<String, JsError> {
+        let robot = physics::urdf::import_files(&self.0).map_err(js_err)?;
+        serde_json::to_string(&robot).map_err(js_err)
+    }
+}
+
 /// Project, stimuli and firmware collected before the simulation starts.
 type Setup = (Project, Vec<Stimulus>, BTreeMap<String, Firmware>);
 

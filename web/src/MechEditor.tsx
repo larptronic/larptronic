@@ -3,9 +3,9 @@
 // shortcut: JSON text, no per-field forms or picking in the 3D view; add those if hand-editing
 // gets in the way.
 import { useEffect, useRef, useState } from 'react';
-import type { Mech } from './backend/types';
+import type { Mech, UrdfImport } from './backend/types';
 import { Icon } from './icons';
-import { Button, CodeEditor } from './widgets';
+import { Button, CodeEditor, FileButton } from './widgets';
 
 export const NEW_MECH: Mech = {
   bodies: [{ id: 'ground', shape: { box: [1, 0.02, 1] }, pos: [0, -0.01, 0], fixed: true }],
@@ -32,6 +32,9 @@ export function moveGroup(mech: Mech, id: string, dx: number, dz: number): Mech 
   return m;
 }
 
+/** Indented JSON with number lists (positions, meshes) on one line. */
+const pretty = (m: Mech) => JSON.stringify(m, null, 2).replace(/\[[\s\d.,eE+-]+\]/g, (l) => l.replace(/\s+/g, '').replace(/,/g, ', '));
+
 /** First of `base`, `base2`, `base3`… not in `ids`. */
 const fresh = (base: string, ids: string[]) => {
   let n = 1;
@@ -39,8 +42,8 @@ const fresh = (base: string, ids: string[]) => {
   return n === 1 ? base : base + n;
 };
 
-export function MechEditor({ mech, focus, save, remove, close }: { mech: Mech; focus?: string; save: (m: Mech) => void; remove?: () => void; close: () => void }) {
-  const [text, setText] = useState(JSON.stringify(mech, null, 2));
+export function MechEditor({ mech, focus, importUrdf, save, remove, close }: { mech: Mech; focus?: string; importUrdf: (files: File[]) => Promise<UrdfImport>; save: (m: Mech) => void; remove?: () => void; close: () => void }) {
+  const [text, setText] = useState(pretty(mech));
   const area = useRef<HTMLTextAreaElement>(null);
   // Opened from a picked body: select its entry's id line.
   useEffect(() => {
@@ -50,6 +53,13 @@ export function MechEditor({ mech, focus, save, remove, close }: { mech: Mech; f
     area.current.setSelectionRange(at, text.indexOf('\n', at));
   }, []);
   const [error, setError] = useState('');
+  const [notes, setNotes] = useState<string[] | null>(null);
+  const urdf = (files: File[]) =>
+    files.length &&
+    importUrdf(files).then(
+      (r) => (setText(pretty(r.mech)), setNotes(r.notes), setError('')),
+      (e: Error) => setError(e.message),
+    );
   const parse = (): Mech | null => {
     try {
       return JSON.parse(text);
@@ -63,7 +73,7 @@ export function MechEditor({ mech, focus, save, remove, close }: { mech: Mech; f
     if (!m) return;
     f(m);
     setError('');
-    setText(JSON.stringify(m, null, 2));
+    setText(pretty(m));
   };
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -89,8 +99,20 @@ export function MechEditor({ mech, focus, save, remove, close }: { mech: Mech; f
           <Icon name="plus" />Joint
         </Button>
         <Button type="button" aria-label="+ Mount" onClick={() => add((m) => (m.mounts ??= []).push({ part: 'part-id', body: bodies(m).at(-1) }))}><Icon name="plus" />Mount</Button>
+        <FileButton
+          title="Replace this bench with a robot: pick its .urdf and STL meshes, or a zip of the package"
+          input={{ className: 'file-overlay', accept: '.urdf,.stl,.zip', multiple: true, 'aria-label': 'Import URDF', onChange: (e) => (urdf([...(e.target.files ?? [])]), (e.target.value = '')) }}
+        >
+          Import URDF…
+        </FileButton>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
+      {notes && (
+        <div className="muted" role="status">
+          <p>Robot imported. Set a joint&apos;s &quot;servo&quot; or &quot;motor&quot; to a circuit part to drive it, then save.</p>
+          {notes.map((n) => <p key={n}>{n}</p>)}
+        </div>
+      )}
       <CodeEditor ref={area} language="json" value={text} onChange={(e) => setText(e.target.value)} aria-label="Bench JSON" />
       <div className="row">
         <Button type="submit">Save bench</Button>

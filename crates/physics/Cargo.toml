@@ -8,6 +8,7 @@ license.workspace = true
 rapier3d = { version = "0.36", default-features = false, features = ["dim3", "f32", "std", "enhanced-determinism"] }
 serde.workspace = true
 libm.workspace = true
+roxmltree = "0.21"
 
 [dev-dependencies]
 serde_json.workspace = true

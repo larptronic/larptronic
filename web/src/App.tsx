@@ -429,6 +429,17 @@ export function App() {
       (e: Error) => setError(e.message),
     );
 
+  /** A robot from picked files; a zip counts as the files in it. */
+  const importUrdf = async (picked: File[]) => {
+    const files: Files = {};
+    for (const f of picked) {
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      if (/\.zip$/i.test(f.name)) Object.assign(files, await unzip(bytes));
+      else files[f.name] = bytes;
+    }
+    return backend!.urdf(files);
+  };
+
   const openFiles = async (files: Files) => {
     if (!backend) return;
     const { project: p, sketches, firmware } = fromFiles(files);
@@ -1281,7 +1292,7 @@ export function App() {
               {editingMech && <Button className={tab === 'bench' ? 'on' : ''} onClick={() => setTab('bench')}>Bench</Button>}
             </div>
             {tab === 'bench' && editingMech ? (
-              <MechEditor key={JSON.stringify(editingMech) + mechFocus} mech={editingMech} focus={mechFocus} save={saveMech} remove={mech ? () => saveMech(null) : undefined} close={closeMech} />
+              <MechEditor key={JSON.stringify(editingMech) + mechFocus} mech={editingMech} importUrdf={importUrdf} focus={mechFocus} save={saveMech} remove={mech ? () => saveMech(null) : undefined} close={closeMech} />
             ) : tab === 'component' && editing ? (
               <ComponentEditor
                 key={editing.id}

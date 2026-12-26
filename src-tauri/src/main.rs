@@ -271,6 +271,12 @@ async fn cad_regen(
     .map_err(|e| e.to_string())?
 }
 
+/// A picked URDF and its meshes (path → bytes) as a 3D bench.
+#[tauri::command]
+async fn urdf_import(files: BTreeMap<String, Vec<u8>>) -> Result<physics::urdf::Import, String> {
+    physics::urdf::import_files(&files)
+}
+
 #[tauri::command]
 fn write_project(dir: PathBuf, files: BTreeMap<String, Vec<u8>>) -> Result<(), String> {
     for (rel, bytes) in &files {
@@ -328,6 +334,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             subscribe,
             cad_regen,
+            urdf_import,
             load,
             execute,
             history,

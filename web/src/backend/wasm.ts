@@ -2,7 +2,7 @@ import type { SimBackend } from './api';
 import type { FromWorker, ToWorker } from './protocol';
 import type { FromCad, ToCad } from './cad.worker';
 import type { FromToolchain, ToToolchain } from './toolchain.worker';
-import type { Action, CadResult, Command, Firmware, Project, RunReport } from './types';
+import type { Action, CadResult, Command, Firmware, Project, RunReport, UrdfImport } from './types';
 
 type Req = ToWorker extends infer T ? (T extends { id: number } ? Omit<T, 'id'> : never) : never;
 
@@ -11,6 +11,7 @@ export class WasmBackend implements SimBackend {
   private worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
   private nextId = 1;
   private waiting = new Map<number, { resolve: (p: Project) => void; reject: (e: Error) => void }>();
+  private robots = new Map<number, (r: UrdfImport) => void>();
   private toolchain: Worker | null = null;
   private builds = new Map<number, { resolve: (w: Uint8Array) => void; reject: (e: Error) => void }>();
   private cadWorker: Worker | null = null;
@@ -25,6 +26,11 @@ export class WasmBackend implements SimBackend {
       const m = ev.data;
       if (m.type === 'frame') this.frameCb(m.report);
       else if (m.type === 'error') this.errorCb(m.message);
+      else if (m.type === 'urdf') {
+        this.waiting.delete(m.id);
+        this.robots.get(m.id)?.(m.robot);
+        this.robots.delete(m.id);
+      }
       else {
         const w = this.waiting.get(m.id);
         this.waiting.delete(m.id);
@@ -110,6 +116,14 @@ export class WasmBackend implements SimBackend {
     return new Promise((resolve, reject) => {
       this.regens.set(id, { resolve, reject });
       this.cadWorker!.postMessage({ id, timeline } satisfies ToCad);
+    });
+  }
+  urdf(files: Record<string, Uint8Array>): Promise<UrdfImport> {
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      this.robots.set(id, resolve);
+      this.waiting.set(id, { resolve: () => {}, reject: (e) => (this.robots.delete(id), reject(e)) });
+      this.worker.postMessage({ type: 'urdf', files, id } satisfies ToWorker);
     });
   }
   onFrame(cb: (r: RunReport) => void) {

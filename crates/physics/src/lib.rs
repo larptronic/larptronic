@@ -2,6 +2,8 @@
 //! by servos, fixed-step integration with Rapier in its cross-platform deterministic mode, so
 //! native and wasm32 runs give identical poses. Units: m, kg, rad, N·m; y is up.
 
+pub mod urdf;
+
 use rapier3d::math::Pose as Frame;
 use rapier3d::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -137,6 +139,35 @@ pub struct BodyDef {
         skip_serializing_if = "is_default_reflectance"
     )]
     pub reflectance: f32,
+    /// Measured mass distribution; without it, that of `shape` filled evenly.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inertia: Option<Inertia>,
+}
+
+/// A body's centre of mass (m, from the body's centre) and inertia tensor about it (kg·m²: xx,
+/// xy, xz, yy, yz, zz), both along the body's own axes.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Inertia {
+    pub com: [f32; 3],
+    pub kg_m2: [f32; 6],
+}
+
+impl Inertia {
+    fn matrix(&self) -> Matrix {
+        let [xx, xy, xz, yy, yz, zz] = self.kg_m2;
+        Matrix::from_cols_array(&[xx, xy, xz, xy, yy, yz, xz, yz, zz])
+    }
+
+    /// Finite, and with positive moments about every axis (Sylvester's criterion).
+    fn is_physical(&self) -> bool {
+        // Scaled to order 1: a gram-size part's determinant underflows an f32.
+        let top = self.kg_m2.iter().fold(0.0f32, |a, x| a.max(x.abs()));
+        let [xx, xy, _, yy, ..] = self.kg_m2.map(|x| x / top);
+        self.com.iter().chain(&self.kg_m2).all(|x| x.is_finite())
+            && xx > 0.0
+            && xx * yy - xy * xy > 0.0
+            && (self.matrix() * (1.0 / top)).determinant() > 0.0
+    }
 }
 
 fn default_reflectance() -> f32 {
@@ -309,9 +340,13 @@ fn rotation(b: &BodyDef) -> Rotation {
 /// Inertia of body `b` about the world axis through `anchor` (parallel-axis theorem).
 fn inertia_about(b: &BodyDef, anchor: Vector, axis: Vector) -> f32 {
     let m = b.mass_kg;
-    let r = v(b.pos) - anchor;
+    let com = b.inertia.map_or(Vector::ZERO, |i| v(i.com));
+    let r = v(b.pos) + rotation(b) * com - anchor;
     let perp = r - axis * r.dot(axis);
     let axis = rotation(b).inverse() * axis;
+    if let Some(i) = &b.inertia {
+        return axis.dot(i.matrix() * axis) + m * perp.length_squared();
+    }
     let [ix, iy, iz] = match &b.shape {
         Shape::Box([x, y, z]) => {
             [y * y + z * z, x * x + z * z, x * x + y * y].map(|s| m * s / 12.0)
@@ -393,7 +428,19 @@ impl World {
             if !(0.0..=1.0).contains(&b.reflectance) {
                 return Err(format!("body `{}`: reflectance must be 0–1", b.id));
             }
-            let col = col.mass(b.mass_kg).friction(b.friction);
+            let col = match &b.inertia {
+                None => col.mass(b.mass_kg),
+                Some(i) if !i.is_physical() => {
+                    return Err(format!("body `{}`: not a physical inertia", b.id));
+                }
+                Some(i) => {
+                    // Rapier wants it in the collider's axes (a lying cylinder is turned).
+                    let turn = col.position.inverse();
+                    let p = MassProperties::with_inertia_matrix(v(i.com), b.mass_kg, i.matrix());
+                    col.mass_properties(p.transform_by(&turn))
+                }
+            };
+            let col = col.friction(b.friction);
             if !b.rot_deg.iter().all(|x| x.is_finite()) {
                 return Err(format!("body `{}`: rotation must be finite", b.id));
             }
@@ -835,6 +882,7 @@ mod tests {
                     friction: 0.5,
                     reflectance: 0.5,
                     rot_deg: [0.0; 3],
+                    inertia: None,
                 },
                 BodyDef {
                     id: "arm".into(),
@@ -845,6 +893,7 @@ mod tests {
                     friction: 0.5,
                     reflectance: 0.5,
                     rot_deg: [0.0; 3],
+                    inertia: None,
                 },
             ],
             mounts: vec![],
@@ -936,6 +985,7 @@ mod tests {
                     friction: 0.5,
                     reflectance: 0.5,
                     rot_deg: [0.0; 3],
+                    inertia: None,
                 },
                 BodyDef {
                     id: "wheel".into(),
@@ -950,6 +1000,7 @@ mod tests {
                     friction: 1.0,
                     reflectance: 0.5,
                     rot_deg: [0.0; 3],
+                    inertia: None,
                 },
             ],
             mounts: vec![],

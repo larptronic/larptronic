@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 
@@ -387,6 +388,34 @@ test('3D bench: a two-stage gearbox reports its output speed and torque', async 
   await page.getByRole('button', { name: 'Run' }).click();
   await expect(page.getByTestId('bench-joints')).toContainText('output 12.1 rpm');
   await expect(page.getByTestId('bench-joints')).toContainText('output 1.268 N·m');
+});
+
+test('3D bench: a URDF arm is imported, driven by a servo and undone', async ({ page }) => {
+  await open(page, 'servo-arm');
+  await page.getByRole('button', { name: '3D bench', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit bench…' }).click();
+  const json = page.getByLabel('Bench JSON');
+  const arm = '../tests/urdf/demo_arm';
+  // Without its mesh the robot is refused and the bench text stays.
+  await page.getByLabel('Import URDF').setInputFiles(`${arm}/urdf/arm.urdf`);
+  await expect(page.getByRole('alert')).toContainText('missing mesh files: package://demo_arm/meshes/upper.stl');
+  await expect(json).toHaveValue(/"servo": "s1"/);
+  // As a zip of the package: its folders are matched to the package:// path.
+  const zip = test.info().outputPath('demo_arm.zip');
+  execFileSync('python3', ['-m', 'zipfile', '-c', zip, arm]);
+  await page.getByLabel('Import URDF').setInputFiles(zip);
+  await expect(page.getByText('Robot imported.')).toBeVisible();
+  const mech = JSON.parse(await json.inputValue());
+  mech.joints[0].servo = 's1';
+  mech.joints[1].servo = 's2';
+  await json.fill(JSON.stringify(mech));
+  await page.getByRole('button', { name: 'Save bench' }).click();
+  await page.getByRole('button', { name: 'Run' }).click();
+  // Both pots start mid-way: the servos hold the arm out near 90° (undriven, it would drop to its limits).
+  await expect(page.getByTestId('bench-joints')).toContainText(/elbow -1\.\d° · shoulder -1\.\d°/);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.getByRole('button', { name: 'Edit bench…' }).click();
+  await expect(json).not.toHaveValue(/cover/);
 });
 
 test('3D bench top view: dragging places a body with its joints, shift+click measures', async ({ page }) => {

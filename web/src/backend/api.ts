@@ -1,4 +1,4 @@
-import type { Action, CadResult, Command, Firmware, Project, RunReport } from './types';
+import type { Action, CadResult, Command, Firmware, Project, RunReport, UrdfImport } from './types';
 
 /** Everything the UI may ask of the simulation core (ADR-001). */
 export interface SimBackend {
@@ -27,6 +27,8 @@ export interface SimBackend {
   /** Regenerates a CAD timeline (its JSON) on the OpenCascade executor: native on the
    *  desktop, the Emscripten module on the web when the build includes it. */
   cad?(timeline: string): Promise<CadResult>;
+  /** Imports a robot: one `.urdf` among `files` (path → bytes) and the meshes it names. */
+  urdf(files: Record<string, Uint8Array>): Promise<UrdfImport>;
   onFrame(cb: (r: RunReport) => void): void;
   onError(cb: (message: string) => void): void;
 }

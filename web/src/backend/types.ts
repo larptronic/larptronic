@@ -46,12 +46,18 @@ export type Shape = { box: [number, number, number] } | { cylinder: { radius: nu
 
 export interface Mech {
   gravity?: [number, number, number];
-  bodies: { id: string; shape: Shape; pos: [number, number, number]; mass_kg?: number; fixed?: boolean; friction?: number; rot_deg?: [number, number, number]; reflectance?: number }[];
+  bodies: { id: string; shape: Shape; pos: [number, number, number]; mass_kg?: number; fixed?: boolean; friction?: number; rot_deg?: [number, number, number]; reflectance?: number; inertia?: { com: [number, number, number]; kg_m2: [number, number, number, number, number, number] } }[];
   joints?: { id: string; kind?: 'revolute' | 'prismatic' | 'fixed' | 'ball'; a: string; b: string; anchor: [number, number, number]; axis?: [number, number, number]; limits_deg?: [number, number]; limits_mm?: [number, number]; servo?: string; motor?: string; zero_deg?: number; damping?: number }[];
   /** Circuit sensors on the bench: an MPU-6050 on a body, an encoder on a joint. */
   mounts?: { part: string; body?: string; joint?: string }[];
   /** Joint `b` turns `ratio` times as far as joint `a` (negative: the other way). */
   gears?: { a: string; b: string; ratio: number }[];
+}
+
+/** An imported URDF: its bench, and what the import left out or changed. */
+export interface UrdfImport {
+  mech: Mech;
+  notes: string[];
 }
 
 /** Body poses (position, quaternion x y z w), hinge angles, slide travels and touching pairs at the end of the run. */
