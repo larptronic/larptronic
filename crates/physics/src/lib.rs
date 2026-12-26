@@ -156,6 +156,14 @@ pub struct JointDef {
     /// Servo angle at which the joint is at 0 (its start pose).
     #[serde(default = "default_zero")]
     pub zero_deg: f32,
+    /// Viscous load on a hinge without a servo, N·m per rad/s: a brake or a dynamometer
+    /// resisting with `damping`·speed. On a joint a gear mesh drives, the mesh carries it.
+    #[serde(default, skip_serializing_if = "no_damping")]
+    pub damping: f32,
+}
+
+fn no_damping(d: &f32) -> bool {
+    *d == 0.0
 }
 
 fn default_zero() -> f32 {
@@ -189,6 +197,7 @@ struct Joint {
     b: RigidBodyHandle,
     /// Inertia of what a hinge swings, about its axis (servo loop gain).
     inertia: f32,
+    damping: f32,
 }
 
 pub struct World {
@@ -198,11 +207,13 @@ pub struct World {
     before: Vec<Vector>,
     joints: Vec<Joint>,
     gears: Vec<Gear>,
+    /// Per joint a mesh drives: the torque the meshes it drives put back on it last step.
+    pushed: Vec<f32>,
 }
 
 /// A gear pair in the world: joints `a` and `b`, the ratio, each joint's angle unwrapped from
-/// the start (rad) with the raw angle it was last unwrapped from, and `b`'s speed before the
-/// last step (rad/s).
+/// the start (rad) with the raw angle it was last unwrapped from, `b`'s speed before the last
+/// step (rad/s) and the torque the mesh put on `b` in it (N·m).
 #[derive(Clone)]
 struct Gear {
     a: usize,
@@ -211,6 +222,7 @@ struct Gear {
     turned: [f32; 2],
     last: [f32; 2],
     spun: f32,
+    torque: f32,
 }
 
 /// Share of the gear pair's angle error corrected per step (Baumgarte).
@@ -238,6 +250,7 @@ impl Clone for World {
             before: self.before.clone(),
             joints: self.joints.clone(),
             gears: self.gears.clone(),
+            pushed: self.pushed.clone(),
         }
     }
 }
@@ -358,6 +371,14 @@ impl World {
                     j.id
                 ));
             }
+            if !(j.damping >= 0.0 && j.damping.is_finite())
+                || (j.damping > 0.0 && (!hinge || j.servo.is_some()))
+            {
+                return Err(format!(
+                    "joint `{}`: damping is a load of 0 or more on a revolute joint without a servo",
+                    j.id
+                ));
+            }
             let axis = v(j.axis);
             let axis = match j.kind {
                 JointKind::Revolute | JointKind::Prismatic if axis.length() < 1e-6 => {
@@ -416,6 +437,7 @@ impl World {
                 a: bodies[a],
                 b: bodies[b],
                 inertia,
+                damping: j.damping,
             });
         }
         for mt in &m.mounts {
@@ -480,15 +502,29 @@ impl World {
                 turned: [0.0; 2],
                 last: [0.0; 2],
                 spun: 0.0,
+                torque: 0.0,
             });
         }
         for (h, extra) in extras {
             w.bodies[h].set_additional_mass_properties(extra, false);
         }
+        // A brake in Rapier's solver: implicit, so stable on however light a body. On a joint a
+        // mesh drives, the gear's motor holds the speed and the mesh takes the load instead.
+        for (j, joint) in joints.iter().enumerate() {
+            if joint.damping > 0.0 && !gears.iter().any(|g: &Gear| g.b == j) {
+                (w.impulse_joints
+                    .get_mut(joint.h, false)
+                    .expect("joint")
+                    .data)
+                    .set_motor_velocity(JointAxis::AngX, 0.0, joint.damping)
+                    .set_motor_max_force(JointAxis::AngX, f32::MAX);
+            }
+        }
         Ok(Self {
             w,
             before: vec![Vector::ZERO; bodies.len()],
             bodies,
+            pushed: vec![0.0; joints.len()],
             joints,
             gears,
         })
@@ -532,6 +568,12 @@ impl World {
         self.w.bodies[a].add_torque(-t, true);
     }
 
+    /// Torque (N·m) the gear mesh driving joint `j` put on it in the last step, about the
+    /// joint's axis; `None` if no mesh drives the joint.
+    pub fn mesh_torque(&self, j: usize) -> Option<f32> {
+        self.gears.iter().find(|g| g.b == j).map(|g| g.torque)
+    }
+
     /// Angular speed (rad/s) of `b` relative to `a` about joint `j`'s axis.
     pub fn speed(&self, j: usize) -> f32 {
         let Joint { a, b, .. } = self.joints[j];
@@ -567,8 +609,10 @@ impl World {
         // Gears: `b`'s motor (in Rapier's solver, so stiff and stable) holds its speed at the
         // ratio of `a`'s and pulls back a fifth of any angle drift. The load it carried last
         // step, less what went into `b`'s own inertia (already on `a`'s body), goes back to `a`
-        // through the mesh: τ_a = −ratio·(τ_b − I_b·α_b).
+        // through the mesh: τ_a = −ratio·(τ_b − I_b·α_b). A brake on `b`, and the meshes `b`
+        // drives in turn, add their load to what the mesh delivers.
         let substeps = self.w.integration_parameters.num_solver_iterations as f32;
+        let mut pushed = vec![0.0; self.joints.len()];
         for k in 0..self.gears.len() {
             let Gear { a, b, ratio, .. } = self.gears[k];
             for (i, j) in [a, b].into_iter().enumerate() {
@@ -583,16 +627,32 @@ impl World {
             let target = ratio * self.speed(a) + GEAR_BETA * (ratio * ta - tb) / DT;
             let alpha = (self.speed(b) - self.gears[k].spun) / DT;
             self.gears[k].spun = self.speed(b);
-            let Joint { h, inertia, .. } = self.joints[b];
+            let Joint {
+                h,
+                inertia,
+                damping,
+                ..
+            } = self.joints[b];
+            let brake = damping * self.speed(b) - self.pushed[b];
             let joint = self.w.impulse_joints.get_mut(h, true).expect("joint");
             // Rapier's motor impulse counts the other way round from `speed`'s axis.
-            let tau_b = -joint.data.motors[JointAxis::AngX as usize].impulse * substeps / DT;
+            let tau_b =
+                -joint.data.motors[JointAxis::AngX as usize].impulse * substeps / DT + brake;
+            self.gears[k].torque = tau_b;
             joint
                 .data
                 .set_motor_velocity(JointAxis::AngX, target, inertia / DT)
                 .set_motor_max_force(JointAxis::AngX, f32::MAX);
-            self.drive_torque(a, -ratio * (tau_b - inertia * alpha));
+            // A joint another mesh drives passes the load on up the train, as a brake, rather
+            // than taking it on its light body outside the solver.
+            let tau_a = -ratio * (tau_b - inertia * alpha);
+            if self.gears.iter().any(|g| g.b == a) {
+                pushed[a] += tau_a;
+            } else {
+                self.drive_torque(a, tau_a);
+            }
         }
+        self.pushed = pushed;
         self.w.step();
         for &h in &self.bodies {
             self.w.bodies[h].reset_torques(false);
@@ -755,6 +815,7 @@ mod tests {
                 servo: None,
                 motor: None,
                 zero_deg: 90.0,
+                damping: 0.0,
             }],
         })
         .unwrap()
@@ -859,6 +920,7 @@ mod tests {
                 servo: None,
                 motor: Some("m".into()),
                 zero_deg: 90.0,
+                damping: 0.0,
             }],
         })
         .unwrap();

@@ -1009,6 +1009,8 @@ export function App() {
                 const status = [
                   ...Object.entries(report.mech.joints_deg).map(([j, d]) => `${j} ${d.toFixed(1)}°`),
                   ...Object.entries(report.mech.joints_mm ?? {}).map(([j, d]) => `${j} ${d.toFixed(1)} mm`),
+                  ...Object.entries(report.mech.joints_rpm ?? {}).map(([j, n]) => `${j} ${n.toFixed(1)} rpm`),
+                  ...Object.entries(report.mech.joints_nm ?? {}).map(([j, t]) => `${j} ${t.toFixed(3)} N·m`),
                   ...(report.mech.contacts ?? []).map(([a, b]) => `${a}↔${b}`),
                 ];
                 return status.length > 0 && <span className="muted" data-testid="bench-joints">{status.join(' · ')}</span>;

@@ -1088,6 +1088,27 @@ Deviations:
 
 For an ideal gear this gives `(I_a + r²·I_b)·α_a = τ_drive + r·τ_load`. A gear's `b` has no servo or motor of its own and sits in one mesh only. There is no backlash, tooth friction or efficiency. Rapier's motor impulse counts against the joint axis that `speed()` uses; `torque()` hid this by taking the magnitude. Example `gear-arm`: an SG90 turns a pinion in mesh with the arm's gear at −0.5; the servo going +60° sets the arm at −30°, held level before, in both CPU modes.
 
+**Gearbox speed and torque** (M1b criterion "gearbox example reports correct output speed/torque"):
+- **Brake (`damping`):** a revolute joint takes `damping` (N·m per rad/s), a viscous brake or dynamometer resisting with `damping`·ω. It is refused on a joint with a servo, whose position loop uses the same Rapier motor.
+  - On a free or motor-driven joint it is Rapier's velocity motor with target 0. That is implicit in the solver, so it is stable however light the body.
+  - On a joint a mesh drives, that joint's motor already holds the gear speed. There the brake is added to the torque the mesh delivers: `τ_b += damping·ω_b`.
+- **Gear trains:**
+  - A joint that one mesh drives and that drives another, such as the middle shaft of a two-stage box, no longer takes the downstream load on its own body as an outside torque. With a light shaft, that explicit torque diverged within a few steps.
+  - Instead it passes the load up as a brake on the mesh that drives it, one step late. The load reaches, by explicit torque, only the first joint of the train, the one that a motor, a servo or nothing drives.
+- **Report:**
+  - `joints_rpm` gives the speed of each joint that a motor or a mesh turns.
+  - `joints_nm` gives the torque each mesh delivers to its joint: positive along the joint's speed axis, and at steady state the load downstream.
+  - `lt run` prints both on the joint lines, and the app's bench status shows them.
+- **Example `gearbox`:**
+  - Setup: a 6 V bench supply drives a TT gear motor turning a flywheel. Two stages follow, −1/3 and −1/4 (1:12 in all), with a 1 N·m·s/rad brake on the output.
+  - Closed form: `ω_in = g·k·V/r / (g²k²/r + g²f + ratio²·c)`, from the motor model's torque line against the brake seen through the train.
+  - Result: input 145.4 rpm, middle 48.5 rpm, output 12.1 rpm and 1.268 N·m. The test checks all of them against the closed form.
+
+Deviations:
+- Ideal gears: no efficiency, backlash or tooth friction.
+- The motor's torque is still explicit, so the first joint of a train needs some inertia. Its stability bound is `(g²k²/r + ratio²·c)·dt < 2·I`, which is why the example has a flywheel rather than a 2 g pinion. Making the motor implicit, as Rapier's velocity motor with its back-EMF slope as damping, would lift this.
+- A train's reflected inertia reaches only one stage up: the first joint does not carry `r1²·r2²·I_out`. This changes transients, not the steady state.
+
 **Line sensors on the bench** (follow-up): bodies take a `reflectance` (0–1, default 0.5): the share of infrared light their surface sends back, e.g. 0.9 for white card and 0.05 for black tape. The 3D bench shows a body with a set reflectance as that grey level. A part with a `reflectance` param mounted on a body gets that param every bench step. The value comes from the ranging ray along the body's x, which now also reports which body it hit: the reflectance of the first other body within 2 cm, or 0 with nothing there (no light back, so it reads as black). New part `core/tcrt5000-module` (pack `core` 1.18.0): AO goes from VCC (black) to 0.1·VCC (white), and DO is low while reflectance ≥ `threshold` (0.4), polled every millisecond. To aim one down, give it its own body with `rot_deg` [0, 0, −90] on a `fixed` joint. It is one ray with a sharp edge, and there is no spot size or ambient light. Example `line-follower`: the `robot-car` chassis with two boards 15 mm either side of a 20 mm black tape that veers 8° left. A board over the tape stops the wheel on its side. After 1.8 s it is ~5 mm off the tape's centreline in both CPU modes; driving straight on it would be ~11 cm off.
 
 **Bench editor** (follow-up): new command `setMech { mech }` replaces the project's bench (`null` removes it), with undo and redo. `Document::execute` builds the simulator for a new bench with no firmware and refuses one that does not build (a bad joint, an unknown servo, motor or mounted part), so the message is the same one a run would give. Undo and redo skip this check, so a loaded project's bench that does not build can still be returned to. In the web app, "+ 3D bench…" (or "Edit bench…") opens a Bench tab with the bench as JSON. Buttons there append a body, a joint or a mount with a free id, and "Save bench" sends `setMech`. It is JSON text only: there are no per-field forms and no picking in the 3D view.
