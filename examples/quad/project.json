@@ -1,0 +1,212 @@
+{
+  "format": 1,
+  "name": "quad",
+  "parts": [
+    {
+      "id": "bat",
+      "kind": "core/battery-lipo-3s-1500",
+      "x": 0,
+      "y": 0
+    }
+  ],
+  "wires": [],
+  "mech": {
+    "bodies": [
+      {
+        "id": "ground",
+        "shape": {
+          "box": [1, 0.02, 1]
+        },
+        "pos": [0, -0.01, 0],
+        "fixed": true
+      },
+      {
+        "id": "stack",
+        "shape": {
+          "box": [0.08, 0.03, 0.04]
+        },
+        "pos": [0, 0.021, 0],
+        "mass_kg": 0.16
+      },
+      {
+        "id": "arm1",
+        "shape": {
+          "box": [0.24, 0.006, 0.012]
+        },
+        "pos": [0, 0.003, 0],
+        "rot_deg": [0, 45, 0],
+        "mass_kg": 0.04
+      },
+      {
+        "id": "arm2",
+        "shape": {
+          "box": [0.24, 0.006, 0.012]
+        },
+        "pos": [0, 0.003, 0],
+        "rot_deg": [0, -45, 0],
+        "mass_kg": 0.04
+      },
+      {
+        "id": "pack",
+        "shape": {
+          "box": [0.07, 0.025, 0.035]
+        },
+        "pos": [0, 0.0485, 0],
+        "mass_kg": 0.14
+      },
+      {
+        "id": "motor_fr",
+        "shape": {
+          "cylinder": {
+            "radius": 0.014,
+            "height": 0.02
+          }
+        },
+        "pos": [0.0778, 0.016, 0.0778],
+        "mass_kg": 0.03
+      },
+      {
+        "id": "motor_br",
+        "shape": {
+          "cylinder": {
+            "radius": 0.014,
+            "height": 0.02
+          }
+        },
+        "pos": [-0.0778, 0.016, 0.0778],
+        "mass_kg": 0.03
+      },
+      {
+        "id": "motor_bl",
+        "shape": {
+          "cylinder": {
+            "radius": 0.014,
+            "height": 0.02
+          }
+        },
+        "pos": [-0.0778, 0.016, -0.0778],
+        "mass_kg": 0.03
+      },
+      {
+        "id": "motor_fl",
+        "shape": {
+          "cylinder": {
+            "radius": 0.014,
+            "height": 0.02
+          }
+        },
+        "pos": [0.0778, 0.016, -0.0778],
+        "mass_kg": 0.03
+      }
+    ],
+    "joints": [
+      {
+        "id": "g1",
+        "kind": "fixed",
+        "a": "stack",
+        "b": "arm1",
+        "anchor": [0, 0.006, 0]
+      },
+      {
+        "id": "g2",
+        "kind": "fixed",
+        "a": "stack",
+        "b": "arm2",
+        "anchor": [0, 0.006, 0]
+      },
+      {
+        "id": "g3",
+        "kind": "fixed",
+        "a": "stack",
+        "b": "pack",
+        "anchor": [0, 0.036, 0]
+      },
+      {
+        "id": "m_fr",
+        "kind": "fixed",
+        "a": "arm2",
+        "b": "motor_fr",
+        "anchor": [0.0778, 0.006, 0.0778]
+      },
+      {
+        "id": "m_br",
+        "kind": "fixed",
+        "a": "arm1",
+        "b": "motor_br",
+        "anchor": [-0.0778, 0.006, 0.0778]
+      },
+      {
+        "id": "m_bl",
+        "kind": "fixed",
+        "a": "arm2",
+        "b": "motor_bl",
+        "anchor": [-0.0778, 0.006, -0.0778]
+      },
+      {
+        "id": "m_fl",
+        "kind": "fixed",
+        "a": "arm1",
+        "b": "motor_fl",
+        "anchor": [0.0778, 0.006, -0.0778]
+      }
+    ],
+    "drone": {
+      "battery": "bat",
+      "load_w": 3,
+      "rotors": [
+        {
+          "id": "fr",
+          "body": "motor_fr",
+          "pos": [0.0778, 0.03, 0.0778],
+          "cw": true,
+          "prop_m": 0.127,
+          "ct": 0.12,
+          "cp": 0.06,
+          "kv": 2300,
+          "r_ohm": 0.06,
+          "i0_a": 0.8,
+          "i_max_a": 30
+        },
+        {
+          "id": "br",
+          "body": "motor_br",
+          "pos": [-0.0778, 0.03, 0.0778],
+          "cw": false,
+          "prop_m": 0.127,
+          "ct": 0.12,
+          "cp": 0.06,
+          "kv": 2300,
+          "r_ohm": 0.06,
+          "i0_a": 0.8,
+          "i_max_a": 30
+        },
+        {
+          "id": "bl",
+          "body": "motor_bl",
+          "pos": [-0.0778, 0.03, -0.0778],
+          "cw": true,
+          "prop_m": 0.127,
+          "ct": 0.12,
+          "cp": 0.06,
+          "kv": 2300,
+          "r_ohm": 0.06,
+          "i0_a": 0.8,
+          "i_max_a": 30
+        },
+        {
+          "id": "fl",
+          "body": "motor_fl",
+          "pos": [0.0778, 0.03, -0.0778],
+          "cw": false,
+          "prop_m": 0.127,
+          "ct": 0.12,
+          "cp": 0.06,
+          "kv": 2300,
+          "r_ohm": 0.06,
+          "i0_a": 0.8,
+          "i_max_a": 30
+        }
+      ]
+    }
+  }
+}

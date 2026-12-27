@@ -397,6 +397,7 @@ pub fn import(text: &str, read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Resu
         joints: vec![],
         mounts: vec![],
         gears: vec![],
+        drone: None,
     };
     let mut notes = vec![];
     let mut meshes = Meshes {

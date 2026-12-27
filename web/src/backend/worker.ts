@@ -1,5 +1,5 @@
 // Core worker: owns the document (undo log) and the simulation; drives virtual time.
-import init, { checkCollisions, Doc, Sim, Urdf } from '../pkg/sim_wasm.js';
+import init, { checkCollisions, checkDrone, Doc, Sim, Urdf } from '../pkg/sim_wasm.js';
 import type { FromWorker, ToWorker } from './protocol';
 import type { Firmware, Project } from './types';
 
@@ -74,6 +74,8 @@ onmessage = async (ev: MessageEvent<ToWorker>) => {
       }
       case 'collisions':
         return post({ type: 'answer', id: m.id, value: JSON.parse(checkCollisions(JSON.stringify(m.mech))) });
+      case 'drone':
+        return post({ type: 'answer', id: m.id, value: JSON.parse(checkDrone(JSON.stringify(m.project))) });
       case 'undo':
       case 'redo':
         if (m.type === 'undo' ? doc!.undo() : doc!.redo()) reset();

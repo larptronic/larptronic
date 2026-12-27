@@ -750,6 +750,9 @@ impl Simulator {
             None => None,
             Some(m) => {
                 let world = physics::World::new(m).map_err(|e| format!("mech: {e}"))?;
+                if let Some(id) = m.drone.as_ref().and_then(|d| d.battery.as_ref()) {
+                    crate::drone::battery(&project, id)?;
+                }
                 let drives = (m.joints.iter())
                     .map(|j| match &j.servo {
                         None => Ok(None),
@@ -4276,7 +4279,7 @@ fn chem(code: f64) -> &'static ([f64; 6], f64, f64) {
 }
 
 /// Open-circuit voltage as a fraction of nominal at state of charge `soc` (clamped to 0..1).
-fn ocv_frac(code: f64, soc: f64) -> f64 {
+pub(crate) fn ocv_frac(code: f64, soc: f64) -> f64 {
     let (curve, ..) = chem(code);
     let soc = soc.clamp(0.0, 1.0);
     let k = SOC_POINTS
@@ -4291,7 +4294,7 @@ fn ocv_frac(code: f64, soc: f64) -> f64 {
 /// Hours a battery lasts at `ma` from state of charge `soc` down to its cutoff: the rated
 /// capacity, cut by Peukert's law above the current it is rated at (none below: the law
 /// would promise more than the cell holds).
-fn battery_life_h(code: f64, capacity_mah: f64, soc: f64, ma: f64) -> f64 {
+pub(crate) fn battery_life_h(code: f64, capacity_mah: f64, soc: f64, ma: f64) -> f64 {
     let (_, k, hours) = *chem(code);
     let rated_ma = capacity_mah / hours;
     let usable = capacity_mah * soc.clamp(0.0, 1.0) * pow(rated_ma / ma, k - 1.0).min(1.0);

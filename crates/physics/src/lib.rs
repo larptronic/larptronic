@@ -3,6 +3,7 @@
 //! native and wasm32 runs give identical poses. Units: m, kg, rad, N·m; y is up.
 
 pub mod collide;
+pub mod drone;
 pub mod urdf;
 
 use rapier3d::math::Pose as Frame;
@@ -26,6 +27,9 @@ pub struct Mech {
     /// Gear pairs between revolute joints.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub gears: Vec<GearDef>,
+    /// The multicopter on the bench, for [`drone::check`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drone: Option<drone::Drone>,
 }
 
 /// Rays in a sonar's cone ([`World::echo`]).
@@ -534,6 +538,9 @@ impl World {
                 damping: j.damping,
             });
         }
+        if let Some(d) = &m.drone {
+            drone::validate(m, d)?;
+        }
         for mt in &m.mounts {
             let on = |id: &str| m.joints.iter().find(|j| j.id == id);
             if let Some(j) = mt.joint.as_deref().and_then(on)
@@ -899,6 +906,7 @@ mod tests {
             ],
             mounts: vec![],
             gears: vec![],
+            drone: None,
             joints: vec![JointDef {
                 id: "j".into(),
                 a: "base".into(),
@@ -1006,6 +1014,7 @@ mod tests {
             ],
             mounts: vec![],
             gears: vec![],
+            drone: None,
             joints: vec![JointDef {
                 id: "axle".into(),
                 a: "frame".into(),

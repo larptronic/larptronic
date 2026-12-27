@@ -1188,6 +1188,42 @@ fn lt_check_fails_on_a_bench_whose_parts_collide() {
     assert_eq!(check("robot-car"), (true, "no collisions\n".into()));
 }
 
+/// The reference quad (M1c: within 10% of a hand calculation at the pack's nominal 11.1 V).
+#[test]
+fn lt_drone_agrees_with_the_reference_calculation() {
+    let dir = std::path::Path::new("../../examples/quad/project.json");
+    let mut project = app_core::Project::from_json(&std::fs::read_to_string(dir).unwrap()).unwrap();
+    let r = app_core::drone::report(&project).unwrap();
+    let h = r.hover.as_ref().unwrap();
+    // 0.5 kg, 1.226 N a rotor: 10 744 rpm, 12.4 mN·m, 3.78 A at 4.90 V, so 77.1 W with the 3 W
+    // of electronics: 6.95 A. 1.5 Ah last 12.95 min at that, 11.07 with Peukert's 1.05 above C/5.
+    for (what, got, want) in [
+        ("rpm", h.rpm, 10_744.0),
+        ("W", h.power_w, 77.1),
+        ("min", h.flight_min, 11.07),
+    ] {
+        assert!((got / want - 1.0).abs() < 0.1, "{what}: {got} vs {want}");
+    }
+    // Averaged over the discharge the current is the nominal one; now, fully charged, less.
+    assert!(h.current_a < 6.95 && h.current_a > 6.95 * 0.88, "{h:?}");
+    // At 62 A the 20 mΩ pack sags to 11.34 V: 19 690 rpm need 11.2 V, and lift 5 times the weight.
+    assert!((r.tw - 4.96).abs() < 0.1 && r.warnings.is_empty(), "{r:?}");
+    let out = Command::new(env!("CARGO_BIN_EXE_lt"))
+        .args(["drone", "../../examples/quad"])
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success() && said.contains("4.96 times the weight"),
+        "{said}"
+    );
+    // Without its battery part the drone lets go of it, and says so.
+    let gone = app_core::Command::RemovePart { id: "bat".into() };
+    project.apply(gone).unwrap();
+    let e = app_core::drone::report(&project).unwrap_err();
+    assert!(e.contains("names no battery"), "{e}");
+}
+
 /// The reference URDF arm in place of servo-arm's: the sketch asks for ±90°, past both joints'
 /// limits, and they hold.
 #[test]

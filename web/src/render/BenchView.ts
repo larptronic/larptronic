@@ -206,6 +206,19 @@ export class BenchView {
       this.scene.add(mesh);
       this.bodies.set(b.id, mesh);
     });
+    // The discs a drone's propellers sweep, riding on their bodies; clicks pass through.
+    mech?.drone?.rotors.forEach((r) => {
+      const body = this.bodies.get(r.body);
+      if (!body) return;
+      const disc = new THREE.Mesh(
+        new THREE.CylinderGeometry(r.prop_m / 2, r.prop_m / 2, 0.001, 48),
+        new THREE.MeshStandardMaterial({ color: r.cw ? 0x3b82f6 : 0xf59e0b, transparent: true, opacity: 0.35, depthWrite: false }),
+      );
+      disc.raycast = () => {};
+      disc.position.set(...r.pos);
+      this.scene.add(disc);
+      body.attach(disc);
+    });
     // A placement edit keeps the view where it is; a new bench is framed.
     if (ids !== mech?.bodies.map((b) => b.id).join()) this.frameAll(0.1);
     else this.select(this.selected);
@@ -230,8 +243,11 @@ export class BenchView {
   private clear() {
     for (const m of this.bodies.values()) {
       this.scene.remove(m);
-      m.geometry.dispose();
-      (m.material as THREE.Material).dispose();
+      // With a rotor's disc, if it carries one.
+      m.traverse((o) => {
+        (o as THREE.Mesh).geometry.dispose();
+        ((o as THREE.Mesh).material as THREE.Material).dispose();
+      });
     }
     this.bodies.clear();
   }
