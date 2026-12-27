@@ -1350,10 +1350,22 @@ Deviations:
 - **Reference:** the new example `quad` (0.5 kg, 5-inch propellers, the new part `core/battery-lipo-3s-1500`). A hand calculation at the nominal 11.1 V gives 77.1 W and 11.07 min with Peukert's law; the check gives 77 W and 10.8 min. Without Peukert's law the hand figure is 12.95 min.
 
 Deviations:
-- **No flight yet:** the rotors do not push in the simulation; the test mode (hover, step response, PID) is a later slice.
 - **Outside the circuit:** brushless motors and ESCs are not circuit parts, and the battery's own parameters count, not the solved circuit.
 - **Static air:** sea level, no forward speed, no ESC losses, no interference between propellers.
 - **Clearance:** a propeller is not checked against the body that carries it.
+
+**Drone test flight** (§6.5 test mode, fourth slice of M1c): when `drone.flight` lists points, running the bench flies the drone to them.
+- **Description:** `flight: [{at_s, to}]`: from `at_s` on, hold the point `to`, in metres from the start position. A rotor may give its inertia `j_kg_m2`; by default it is `0.3·D⁵`, 1e-5 kg·m² for a 5-inch propeller with its bell.
+- **Rotors:** every 1 ms bench step integrates each motor's speed (back-EMF, resistance, no-load current, propeller torque) and puts thrust and reaction torque on the rotor's body. The battery's sag is solved together with the motor currents. An ESC holds its motor within `i_max_a`.
+- **Reference pilot:** position, speed, lean, then each rotor's share and duty, at 1 kHz. It flies any rotor layout that can hold level and on its heading; others are refused.
+- **Report:** `mech.flight` has the position, throttle, current, battery volts and charge used, and per step the time to 90%, the overshoot, the settling time (5% of the way, at least 1 cm) and the remaining error. Shown on the 3D bench's status line and by `lt run`.
+- **Result:** `quad` hovers at 39% and 6.2 A, as the static check says. It settles 0.4 m sideways in 0.8 s with 1% overshoot.
+
+Deviations:
+- **No user firmware yet:** §6.5 also allows a flight under the user's sketch. That needs ESCs as parts driven by the board's pulses.
+- **No integral term:** the pilot knows the mass and the battery's voltage and reads the true position and attitude, so nothing is left to integrate. It is not a model of a real flight controller's sensors.
+- **Battery:** its voltage stays at the part's `soc` during the flight, and the circuit does not see the drone's current. Only `used_mah` counts the charge.
+- **Air:** no drag, ground effect or gyroscopic torque of the propellers.
 
 **CAD assemblies, part 1: placement** (§6.4; part 2 below adds joints and the bench):
 - **Format:** an assembly is JSON `{name, parts: [{id, timeline, pos, rot_deg}]}`, held by `cad_kernel::Assembly`.

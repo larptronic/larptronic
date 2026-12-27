@@ -1108,7 +1108,10 @@ export function App() {
               {bench && top && layoutInfo && <span className="muted" data-testid="layout-info">{layoutInfo}</span>}
               {/* A wrapped status line would cover an open report. */}
               {bench && report?.mech && !drone && !collisions && (() => {
+                const f = report.mech.flight;
                 const status = [
+                  ...(f ? [`drone at ${f.offset.map((x) => (Math.abs(x) < 0.005 ? 0 : x).toFixed(2)).join(', ')} m, ${(f.throttle * 100).toFixed(0)}% throttle, ${f.current_a.toFixed(1)} A at ${f.battery_v.toFixed(1)} V`] : []),
+                  ...(f?.steps ?? []).map((s, i) => `step ${i + 1}: ${s.settled_s === null ? 'not settled' : `settled in ${s.settled_s.toFixed(2)} s`}, overshoot ${s.overshoot_pct.toFixed(0)}%`),
                   ...Object.entries(report.mech.joints_deg).map(([j, d]) => `${j} ${d.toFixed(1)}°`),
                   ...Object.entries(report.mech.joints_mm ?? {}).map(([j, d]) => `${j} ${d.toFixed(1)} mm`),
                   ...Object.entries(report.mech.joints_rpm ?? {}).map(([j, n]) => `${j} ${n.toFixed(1)} rpm`),

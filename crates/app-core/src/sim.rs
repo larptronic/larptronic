@@ -141,6 +141,9 @@ pub struct MechReport {
     pub joints_nm: BTreeMap<String, f64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub contacts: Vec<[String; 2]>,
+    /// The drone's test flight.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flight: Option<physics::flight::Report>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -346,6 +349,8 @@ type Bridge = [Option<bool>; 4];
 #[derive(Clone)]
 struct MechSim {
     world: physics::World,
+    /// The drone's battery part.
+    drone: Option<usize>,
     /// Per joint: the index in `servos` of the servo driving it, and its zero angle (°).
     drives: Vec<Option<(usize, f64)>>,
     /// Time of the next physics step.
@@ -750,9 +755,13 @@ impl Simulator {
             None => None,
             Some(m) => {
                 let world = physics::World::new(m).map_err(|e| format!("mech: {e}"))?;
-                if let Some(id) = m.drone.as_ref().and_then(|d| d.battery.as_ref()) {
-                    crate::drone::battery(&project, id)?;
-                }
+                let drone = match m.drone.as_ref().and_then(|d| d.battery.as_ref()) {
+                    Some(id) => {
+                        let part = crate::drone::battery(&project, id)?;
+                        project.parts.iter().position(|p| p.id == part.id)
+                    }
+                    None => None,
+                };
                 let drives = (m.joints.iter())
                     .map(|j| match &j.servo {
                         None => Ok(None),
@@ -847,6 +856,7 @@ impl Simulator {
                     })
                     .collect::<Result<Vec<_>, String>>()?;
                 Some(MechSim {
+                    drone,
                     reflectance: m.bodies.iter().map(|b| b.reflectance).collect(),
                     mounts,
                     emf: vec![0; motors.len()],
@@ -1394,6 +1404,13 @@ impl Simulator {
                 ),
             );
         }
+        // shortcut: the drone's battery at its `soc`, apart from the circuit; drain it and join
+        // the two once brushless motors are parts of the circuit.
+        if let Some(b) = self.mech.as_ref().and_then(|m| m.drone) {
+            let ocv = self.param(b, "v") * ocv_frac(self.param(b, "chem"), self.param(b, "soc"));
+            let r = self.param(b, "r_int").max(1e-3);
+            self.mech.as_mut().expect("mech").world.supply(ocv, r);
+        }
         let (m, trace, ov) = (
             self.mech.as_mut().expect("mech"),
             &mut self.trace,
@@ -1607,6 +1624,7 @@ impl Simulator {
             contacts: (m.world.contacts().into_iter())
                 .map(|(a, b)| [def.bodies[a].id.clone(), def.bodies[b].id.clone()])
                 .collect(),
+            flight: m.world.flight(),
         })
     }
 

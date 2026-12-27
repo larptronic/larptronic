@@ -56,7 +56,9 @@ export interface Mech {
   drone?: {
     battery?: string;
     load_w?: number;
-    rotors: { id: string; body: string; pos: [number, number, number]; cw?: boolean; prop_m: number; ct: number; cp: number; kv: number; r_ohm: number; i0_a?: number; i_max_a?: number }[];
+    rotors: { id: string; body: string; pos: [number, number, number]; cw?: boolean; prop_m: number; ct: number; cp: number; kv: number; r_ohm: number; i0_a?: number; i_max_a?: number; j_kg_m2?: number }[];
+    /** Points (m from the start) the reference pilot flies to when the bench runs. */
+    flight?: { at_s: number; to: [number, number, number] }[];
   };
 }
 
@@ -94,6 +96,15 @@ export interface MechReport {
   joints_rpm?: Record<string, number>;
   joints_nm?: Record<string, number>;
   contacts?: [string, string][];
+  /** The drone's test flight: where it is (m from its start) and how it answered each step. */
+  flight?: {
+    offset: [number, number, number];
+    throttle: number;
+    current_a: number;
+    battery_v: number;
+    used_mah: number;
+    steps: { to: [number, number, number]; rise_s: number | null; overshoot_pct: number; settled_s: number | null; error_m: number }[];
+  };
 }
 
 /** Voltmeter: endpoint `a` relative to `b` (ground when absent). */

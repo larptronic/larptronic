@@ -448,6 +448,27 @@ fn run_cmd(args: &[String]) -> Result<(), String> {
             let on = mt.body.as_ref().or(mt.joint.as_ref()).map_or("", |s| s);
             println!("mount {} on {on}", mt.part);
         }
+        if let Some(f) = &r.flight {
+            println!(
+                "drone at {:.2?} m, {:.0}% throttle, {:.1} A at {:.1} V, {:.0} mAh used",
+                f.offset,
+                f.throttle * 100.0,
+                f.current_a,
+                f.battery_v,
+                f.used_mah
+            );
+            for s in &f.steps {
+                let time = |t: Option<f64>| t.map_or("never".into(), |t| format!("{t:.2} s"));
+                println!(
+                    "step to {:.2?} m: 90% {}, overshoot {:.0}%, settled {}, error {:.0} mm",
+                    s.to,
+                    time(s.rise_s),
+                    s.overshoot_pct,
+                    time(s.settled_s),
+                    s.error_m * 1e3
+                );
+            }
+        }
     }
     println!(
         "virtual {:.1} ms, wall {:.1} ms, RTF {:.1}x, {} events, trace {}",
