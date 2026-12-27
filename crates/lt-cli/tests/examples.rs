@@ -1188,6 +1188,38 @@ fn lt_check_fails_on_a_bench_whose_parts_collide() {
     assert_eq!(check("robot-car"), (true, "no collisions\n".into()));
 }
 
+/// The quad flies its two steps, hovering on what the static check worked out.
+#[test]
+fn the_quad_flies_to_its_points() {
+    let run = |bat: bool| {
+        let json = std::fs::read_to_string("../../examples/quad/project.json").unwrap();
+        let mut project = app_core::Project::from_json(&json).unwrap();
+        if !bat {
+            let gone = app_core::Command::RemovePart { id: "bat".into() };
+            project.apply(gone).unwrap();
+        }
+        let hover = app_core::drone::report(&project).ok().and_then(|r| r.hover);
+        let mut sim = app_core::Simulator::new(project, &Default::default(), vec![]).unwrap();
+        sim.run_until(if bat { 8000 } else { 500 } * sim_core::PS_PER_MS);
+        (sim.report().mech.unwrap().flight.unwrap(), hover)
+    };
+    let (f, hover) = run(true);
+    let h = hover.unwrap();
+    assert!((f.throttle / h.throttle - 1.0).abs() < 0.03, "{f:?} {h:?}");
+    assert!(
+        (f.current_a / h.current_a - 1.0).abs() < 0.03,
+        "{f:?} {h:?}"
+    );
+    assert_eq!(f.steps.len(), 2);
+    assert!(
+        f.steps.iter().all(|s| s.settled_s.is_some_and(|t| t < 1.5)),
+        "{f:?}"
+    );
+    // Without its battery it stays on the ground.
+    let (f, _) = run(false);
+    assert!(f.offset[1].abs() < 0.005 && f.used_mah == 0.0, "{f:?}");
+}
+
 /// The reference quad (M1c: within 10% of a hand calculation at the pack's nominal 11.1 V).
 #[test]
 fn lt_drone_agrees_with_the_reference_calculation() {

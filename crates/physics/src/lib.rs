@@ -4,6 +4,7 @@
 
 pub mod collide;
 pub mod drone;
+pub mod flight;
 pub mod urdf;
 
 use rapier3d::math::Pose as Frame;
@@ -275,6 +276,8 @@ pub struct World {
     gears: Vec<Gear>,
     /// Per joint a mesh drives: the torque the meshes it drives put back on it last step.
     pushed: Vec<f32>,
+    /// The drone in test flight, if it flies.
+    flight: Option<flight::Flight>,
 }
 
 /// A gear pair in the world: joints `a` and `b`, the ratio, each joint's angle unwrapped from
@@ -317,6 +320,7 @@ impl Clone for World {
             joints: self.joints.clone(),
             gears: self.gears.clone(),
             pushed: self.pushed.clone(),
+            flight: self.flight.clone(),
         }
     }
 }
@@ -628,6 +632,7 @@ impl World {
             pushed: vec![0.0; joints.len()],
             joints,
             gears,
+            flight: flight::Flight::new(m)?,
         })
     }
 
@@ -693,6 +698,19 @@ impl World {
         ([f.x, f.y, f.z], [w.x, w.y, w.z])
     }
 
+    /// The battery a flying drone has for the next steps: open-circuit volts and internal
+    /// resistance. Without one its rotors stand still.
+    pub fn supply(&mut self, ocv: f64, r_ohm: f64) {
+        if let Some(f) = &mut self.flight {
+            f.supply(ocv, r_ohm);
+        }
+    }
+
+    /// How the drone's test flight goes; `None` if it does not fly.
+    pub fn flight(&self) -> Option<flight::Report> {
+        self.flight.as_ref().map(flight::Flight::report)
+    }
+
     /// Number of bodies.
     pub fn len(&self) -> usize {
         self.bodies.len()
@@ -754,9 +772,13 @@ impl World {
             }
         }
         self.pushed = pushed;
+        if let Some(f) = &mut self.flight {
+            f.step(&mut self.w, &self.bodies);
+        }
         self.w.step();
         for &h in &self.bodies {
             self.w.bodies[h].reset_torques(false);
+            self.w.bodies[h].reset_forces(false);
         }
     }
 

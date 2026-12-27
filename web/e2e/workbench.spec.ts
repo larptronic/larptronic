@@ -453,6 +453,15 @@ test('3D bench: the drone check reports the quad, and an edit drops the report',
   await expect(report).toContainText('below 2 it climbs and corrects poorly');
 });
 
+test('3D bench: the quad flies to its points when run', async ({ page }) => {
+  await open(page, 'quad');
+  await page.getByRole('button', { name: '3D bench', exact: true }).click();
+  await page.getByRole('button', { name: 'Run', exact: true }).click();
+  const status = page.getByTestId('bench-joints');
+  await expect(status).toContainText(/step 1: settled in 1\.\d\d s, overshoot 1%/, { timeout: 15_000 });
+  await expect(status).toContainText('39% throttle, 6.2 A at 12.5 V');
+});
+
 test('3D bench top view: dragging places a body with its joints, shift+click measures', async ({ page }) => {
   await open(page, 'gearbox');
   await page.getByRole('button', { name: '3D bench' }).click();

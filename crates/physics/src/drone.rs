@@ -32,6 +32,9 @@ pub struct Drone {
     #[serde(default)]
     pub load_w: f64,
     pub rotors: Vec<Rotor>,
+    /// Points the reference pilot flies to when the bench runs; none: it stays put.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flight: Vec<crate::flight::Step>,
 }
 
 /// A motor with its propeller, pushing up.
@@ -58,21 +61,35 @@ pub struct Rotor {
     /// Highest current the motor (or its ESC) stands.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub i_max_a: Option<f64>,
+    /// Inertia of propeller and motor bell about the shaft (kg·m²).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub j_kg_m2: Option<f64>,
+}
+
+/// Torque about the vertical per thrust, counter-clockwise positive: the frame turns against
+/// its propeller.
+pub(crate) fn yaw(r: &Rotor) -> f64 {
+    r.kq() / r.kt() * if r.cw { 1.0 } else { -1.0 }
 }
 
 impl Rotor {
+    /// Given, or that of a usual build: a 5-inch propeller and its bell have 1e-5 kg·m².
+    pub(crate) fn inertia(&self) -> f64 {
+        (self.j_kg_m2).unwrap_or_else(|| 0.3 * libm::pow(self.prop_m, 5.0))
+    }
+
     /// Thrust per (rad/s)², N.
-    fn kt(&self) -> f64 {
+    pub(crate) fn kt(&self) -> f64 {
         self.ct * RHO * libm::pow(self.prop_m, 4.0) / (TAU * TAU)
     }
 
     /// Torque per (rad/s)², N·m.
-    fn kq(&self) -> f64 {
+    pub(crate) fn kq(&self) -> f64 {
         self.cp * RHO * libm::pow(self.prop_m, 5.0) / (TAU * TAU * TAU)
     }
 
     /// The motor's volts per rad/s, which is also its N·m per A.
-    fn ke(&self) -> f64 {
+    pub(crate) fn ke(&self) -> f64 {
         60.0 / (TAU * self.kv)
     }
 
@@ -80,7 +97,7 @@ impl Rotor {
         self.kq() * w * w / self.ke() + self.i0_a
     }
 
-    fn volts(&self, w: f64) -> f64 {
+    pub(crate) fn volts(&self, w: f64) -> f64 {
         self.current(w) * self.r_ohm + self.ke() * w
     }
 
@@ -151,19 +168,20 @@ pub(crate) fn validate(m: &Mech, d: &Drone) -> Result<(), String> {
             r.kv,
             r.r_ohm,
             r.i_max_a.unwrap_or(1.0),
+            r.inertia(),
         ];
         if !positive.iter().all(|x| x.is_finite() && *x > 0.0)
             || !(r.i0_a.is_finite() && r.i0_a >= 0.0)
             || !r.pos.iter().all(|x| x.is_finite())
         {
-            return on("prop_m, ct, cp, kv, r_ohm and i_max_a must be > 0, i0_a ≥ 0");
+            return on("prop_m, ct, cp, kv, r_ohm, i_max_a and j_kg_m2 must be > 0, i0_a ≥ 0");
         }
     }
     Ok(())
 }
 
 /// Least-squares-smallest thrusts that satisfy `rows · t = b`; `None` if none do.
-fn spread(rows: &[Vec<f64>], b: &[f64]) -> Option<Vec<f64>> {
+pub(crate) fn spread(rows: &[Vec<f64>], b: &[f64]) -> Option<Vec<f64>> {
     let n = rows.len();
     let dot = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>();
     // t = Aᵀ·λ with (A·Aᵀ)·λ = b, by elimination; a dependent row gets λ = 0.
@@ -195,18 +213,21 @@ fn spread(rows: &[Vec<f64>], b: &[f64]) -> Option<Vec<f64>> {
     let t: Vec<f64> = (0..rows[0].len())
         .map(|j| (0..n).map(|i| rows[i][j] * l[i]).sum())
         .collect();
-    let scale = b[0].abs();
+    let scale = b.iter().fold(0.0, |s: f64, x| s.max(x.abs()));
     (rows.iter().zip(b))
         .all(|(r, b)| (dot(r, &t) - b).abs() < 1e-6 * scale)
         .then_some(t)
 }
 
-/// Checks the bench's drone on `battery`.
-pub fn check(m: &Mech, battery: &Battery) -> Result<Report, String> {
-    let d = m.drone.as_ref().ok_or("the bench has no drone")?;
-    let world = World::new(m)?;
+/// The drone among the bench's bodies: whatever is joined to its rotors.
+pub(crate) struct Airframe {
+    pub own: Vec<usize>,
+    pub mass: f64,
+    pub com: Vector,
+}
+
+pub(crate) fn airframe(m: &Mech, d: &Drone) -> Result<Airframe, String> {
     let index = |id: &str| m.bodies.iter().position(|b| b.id == id).expect("checked");
-    // The drone: whatever is joined to the first rotor's body.
     let mut own = vec![index(&d.rotors[0].body)];
     let mut k = 0;
     while k < own.len() {
@@ -240,10 +261,18 @@ pub fn check(m: &Mech, battery: &Battery) -> Result<Report, String> {
         let off = b.inertia.map_or(Vector::ZERO, |i| v(i.com));
         com += (v(b.pos) + rotation(b) * off) * (b.mass_kg / mass as f32);
     }
-    let weight = mass * f64::from(v(m.gravity).length());
-    if weight <= 0.0 {
+    if v(m.gravity).length() <= 0.0 {
         return Err("without gravity there is nothing to hover against".into());
     }
+    Ok(Airframe { own, mass, com })
+}
+
+/// Checks the bench's drone on `battery`.
+pub fn check(m: &Mech, battery: &Battery) -> Result<Report, String> {
+    let d = m.drone.as_ref().ok_or("the bench has no drone")?;
+    let world = World::new(m)?;
+    let Airframe { own, mass, com } = airframe(m, d)?;
+    let weight = mass * f64::from(v(m.gravity).length());
 
     // Full throttle: the voltage where the battery's sag matches the motors' draw.
     let ocv = (battery.ocv)(battery.soc);
@@ -307,7 +336,6 @@ pub fn check(m: &Mech, battery: &Battery) -> Result<Report, String> {
     }
     // Moments per arm length and torques per propeller torque keep the rows alike in size.
     let size = arm.max(1e-3);
-    let yaw = |r: &Rotor| r.kq() / r.kt() * if r.cw { 1.0 } else { -1.0 };
     let most = d.rotors.iter().map(|r| yaw(r).abs()).fold(0.0, f64::max);
     let mut rows = vec![
         vec![1.0; arms.len()],
@@ -414,12 +442,12 @@ pub fn check(m: &Mech, battery: &Battery) -> Result<Report, String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use serde_json::{Value, json};
 
     /// A 0.6 kg X quad, 5-inch propellers 110 mm from the middle.
-    fn quad() -> Value {
+    pub(crate) fn quad() -> Value {
         let a = 0.0778;
         let rotors: Vec<Value> = [(a, a, true), (-a, a, false), (-a, -a, true), (a, -a, false)]
             .iter()
