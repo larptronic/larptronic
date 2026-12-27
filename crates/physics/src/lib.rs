@@ -6,6 +6,7 @@ pub mod collide;
 pub mod drone;
 pub mod flight;
 pub mod urdf;
+pub mod urdf_out;
 
 use rapier3d::math::Pose as Frame;
 use rapier3d::prelude::*;

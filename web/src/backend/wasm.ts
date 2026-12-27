@@ -2,7 +2,7 @@ import type { SimBackend } from './api';
 import type { Answer, FromWorker, ToWorker } from './protocol';
 import type { FromCad, ToCad } from './cad.worker';
 import type { FromToolchain, ToToolchain } from './toolchain.worker';
-import type { Action, CadResult, Collisions, Command, DroneReport, Firmware, Mech, Project, RunReport, UrdfImport } from './types';
+import type { Action, CadResult, Collisions, Command, DroneReport, Firmware, Mech, Project, RunReport, UrdfExport, UrdfImport } from './types';
 
 type Req = ToWorker extends infer T ? (T extends { id: number } ? Omit<T, 'id'> : never) : never;
 
@@ -129,6 +129,9 @@ export class WasmBackend implements SimBackend {
   }
   urdf(files: Record<string, Uint8Array>) {
     return this.ask<UrdfImport>({ type: 'urdf', files });
+  }
+  exportUrdf(mech: Mech, name: string) {
+    return this.ask<UrdfExport>({ type: 'exportUrdf', mech, name });
   }
   collisions(mech: Mech) {
     return this.ask<Collisions>({ type: 'collisions', mech });

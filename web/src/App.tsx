@@ -507,13 +507,21 @@ export function App() {
     }
   };
 
-  const exportLtp = () => {
-    if (!project) return;
+  const downloadZip = (files: Files, name: string) => {
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([zip(currentFiles()) as BlobPart], { type: 'application/zip' }));
-    a.download = `${project.name || 'project'}.ltp`;
+    a.href = URL.createObjectURL(new Blob([zip(files) as BlobPart], { type: 'application/zip' }));
+    a.download = name;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  const exportLtp = () => project && downloadZip(currentFiles(), `${project.name || 'project'}.ltp`);
+  /** Downloads the bench's robot as a zip; gives what the URDF could not hold. */
+  const exportUrdf = async (m: Mech) => {
+    const name = project?.name || 'robot';
+    const { files, notes } = await backend!.exportUrdf(m, name);
+    const text = new TextEncoder();
+    downloadZip(Object.fromEntries(Object.entries(files).map(([k, s]) => [k, text.encode(s)])), `${name}-urdf.zip`);
+    return notes;
   };
 
   const importLtp = async (file: File | undefined) => {
@@ -1350,7 +1358,7 @@ export function App() {
               {editingMech && <Button className={tab === 'bench' ? 'on' : ''} onClick={() => setTab('bench')}>Bench</Button>}
             </div>
             {tab === 'bench' && editingMech ? (
-              <MechEditor key={JSON.stringify(editingMech) + mechFocus} mech={editingMech} importUrdf={importUrdf} focus={mechFocus} save={saveMech} remove={mech ? () => saveMech(null) : undefined} close={closeMech} />
+              <MechEditor key={JSON.stringify(editingMech) + mechFocus} mech={editingMech} importUrdf={importUrdf} exportUrdf={exportUrdf} focus={mechFocus} save={saveMech} remove={mech ? () => saveMech(null) : undefined} close={closeMech} />
             ) : tab === 'component' && editing ? (
               <ComponentEditor
                 key={editing.id}

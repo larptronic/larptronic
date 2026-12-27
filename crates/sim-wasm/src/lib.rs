@@ -57,6 +57,14 @@ pub fn check_drone(project_json: &str) -> Result<String, JsError> {
     serde_json::to_string(&report).map_err(js_err)
 }
 
+/// A bench's robot as the JSON `physics::urdf_out::Export`: a URDF, its meshes and notes.
+#[wasm_bindgen(js_name = exportUrdf)]
+pub fn export_urdf(mech_json: &str, name: &str) -> Result<String, JsError> {
+    let mech = serde_json::from_str(mech_json).map_err(js_err)?;
+    let robot = physics::urdf_out::export(&mech, name).map_err(js_err)?;
+    serde_json::to_string(&robot).map_err(js_err)
+}
+
 /// Files of a robot to import: its URDF and meshes.
 #[wasm_bindgen]
 #[derive(Default)]

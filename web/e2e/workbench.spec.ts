@@ -418,6 +418,26 @@ test('3D bench: a URDF arm is imported, driven by a servo and undone', async ({ 
   await expect(json).not.toHaveValue(/cover/);
 });
 
+test('3D bench: the arm is exported as a URDF that imports again', async ({ page }) => {
+  await open(page, 'servo-arm');
+  await page.getByRole('button', { name: '3D bench', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit bench…' }).click();
+  const json = page.getByLabel('Bench JSON');
+  const before = JSON.parse(await json.inputValue());
+  const saved = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export URDF' }).click();
+  const zip = test.info().outputPath('arm.zip');
+  const download = await saved;
+  expect(download.suggestedFilename()).toBe('servo-arm-urdf.zip');
+  await download.saveAs(zip);
+  await expect(page.getByText('Robot exported.')).toBeVisible();
+  await page.getByLabel('Import URDF').setInputFiles(zip);
+  await expect(page.getByText('Robot imported.')).toBeVisible();
+  const after = JSON.parse(await json.inputValue());
+  expect(after.joints.map((j: { id: string }) => j.id)).toEqual(before.joints.map((j: { id: string }) => j.id));
+  expect(after.joints[0].limits_deg).toEqual(before.joints[0].limits_deg);
+});
+
 test('3D bench: the collision check names the bodies that meet, until the bench changes', async ({ page }) => {
   await open(page, 'servo-arm');
   await page.getByRole('button', { name: '3D bench', exact: true }).click();

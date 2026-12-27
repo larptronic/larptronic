@@ -43,7 +43,9 @@ const fresh = (base: string, ids: string[]) => {
   return n === 1 ? base : base + n;
 };
 
-export function MechEditor({ mech, focus, importUrdf, save, remove, close }: { mech: Mech; focus?: string; importUrdf: (files: File[]) => Promise<UrdfImport>; save: (m: Mech) => void; remove?: () => void; close: () => void }) {
+const IMPORTED = 'Robot imported. Set a joint\'s "servo" or "motor" to a circuit part to drive it, then save.';
+
+export function MechEditor({ mech, focus, importUrdf, exportUrdf, save, remove, close }: { mech: Mech; focus?: string; importUrdf: (files: File[]) => Promise<UrdfImport>; exportUrdf: (m: Mech) => Promise<string[]>; save: (m: Mech) => void; remove?: () => void; close: () => void }) {
   const [text, setText] = useState(pretty(mech));
   const area = useRef<HTMLTextAreaElement>(null);
   // Opened from a picked body: select its entry's id line.
@@ -54,11 +56,12 @@ export function MechEditor({ mech, focus, importUrdf, save, remove, close }: { m
     area.current.setSelectionRange(at, text.indexOf('\n', at));
   }, []);
   const [error, setError] = useState('');
+  // What the last import or export did, then its notes.
   const [notes, setNotes] = useState<string[] | null>(null);
   const urdf = (files: File[]) =>
     files.length &&
     importUrdf(files).then(
-      (r) => (setText(pretty(r.mech)), setNotes(r.notes), setError('')),
+      (r) => (setText(pretty(r.mech)), setNotes([IMPORTED, ...r.notes]), setError('')),
       (e: Error) => setError(e.message),
     );
   const parse = (): Mech | null => {
@@ -68,6 +71,14 @@ export function MechEditor({ mech, focus, importUrdf, save, remove, close }: { m
       setError(`Invalid JSON: ${(e as Error).message}`);
       return null;
     }
+  };
+  const toUrdf = () => {
+    const m = parse();
+    if (m)
+      exportUrdf(m).then(
+        (n) => (setNotes(['Robot exported.', ...n]), setError('')),
+        (e: Error) => (setNotes(null), setError(e.message)),
+      );
   };
   const add = (f: (m: Mech) => void) => {
     const m = parse();
@@ -106,11 +117,11 @@ export function MechEditor({ mech, focus, importUrdf, save, remove, close }: { m
         >
           Import URDF…
         </FileButton>
+        <Button type="button" title="Download this bench's robot as a URDF with its STL meshes, in a zip" onClick={toUrdf}>Export URDF</Button>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
       {notes && (
         <div className="muted" role="status">
-          <p>Robot imported. Set a joint&apos;s &quot;servo&quot; or &quot;motor&quot; to a circuit part to drive it, then save.</p>
           {notes.map((n) => <p key={n}>{n}</p>)}
         </div>
       )}

@@ -1320,9 +1320,22 @@ Deviations:
 
 Deviations:
 - **Parser:** `roxmltree` with an in-house reader instead of `urdf-rs`: one small dependency, no file access of its own, so the same code runs in the browser.
-- **Formats:** no OBJ, glTF or COLLADA meshes, no xacro (expand it first), no planar joints, no URDF export.
+- **Formats:** no OBJ, glTF or COLLADA meshes, no xacro (expand it first), no planar joints.
 - **Left out:** `effort`, `velocity`, `dynamics` and `mimic` offsets (the servo or motor part sets torque and speed), and limits of ±180° or more.
 - **Collisions:** a link collides as its convex hull. Bodies joined directly do not collide.
+
+**URDF export** (§6.5, fifth and last slice of M1c): `physics::urdf_out` writes the bench's robot as a URDF with its meshes.
+- **Which robot:** a URDF holds one tree, so the group of joined bodies with the most joints is written. The rest (a floor, a wall) is left out, with a note.
+- **Links:** each body's shape, as both visual and collision, with the mass and inertia the bench simulates. A mesh becomes an ASCII STL. A fixed base hangs from a `world` link.
+- **Joints:** a link's frame sits at the joint that carries it, so every joint is at 0 in the start pose. The base becomes the root: a joint written the other way round is flipped, and its angle keeps its sign. A gear pair becomes a `mimic`, a hinge without limits is `continuous`.
+- **Refused:** ball joints, loops, a robot fixed to the bench in two places, repeated names. The result is read back with the importer before it is given out.
+- **Use:** "Export URDF" in the bench editor downloads a zip; `lt urdf <project-dir> --out <dir>`.
+- **Tests:** an arm with a turned mesh, a slide and a gear pair falls the same way for 0.3 s after a round trip.
+
+Deviations:
+- **Placeholders:** `effort` and `velocity`, which a URDF requires, are written as 10. A slide without limits gets ±1 m.
+- **Left out:** servo and motor bindings, mounts, friction, reflectance and the drone's rotors. They stay in the project.
+- **Mesh paths** are relative to the URDF, not `package://`.
 
 **Collision check** (§6.5, second slice of M1c): `physics::collide::check` examines a bench without running it.
 - **Static:** pairs of bodies more than 0.1 mm inside each other in the start pose, with the depth. Flush parts do not count.

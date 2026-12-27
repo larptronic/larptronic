@@ -1,6 +1,6 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import type { SimBackend } from './api';
-import type { Action, CadResult, Collisions, Command, DroneReport, Firmware, Mech, Project, RunReport, UrdfImport } from './types';
+import type { Action, CadResult, Collisions, Command, DroneReport, Firmware, Mech, Project, RunReport, UrdfExport, UrdfImport } from './types';
 
 /** Tauri IPC is JSON: bytes travel as number arrays. */
 const wire = (f: Firmware) => ({ wasm: Array.from(f.wasm), script: f.script });
@@ -34,6 +34,10 @@ export class TauriBackend implements SimBackend {
   urdf(files: Record<string, Uint8Array>): Promise<UrdfImport> {
     const wireFiles = Object.fromEntries(Object.entries(files).map(([k, v]) => [k, [...v]]));
     return invoke<UrdfImport>('urdf_import', { files: wireFiles }).catch((e) => Promise.reject(new Error(String(e))));
+  }
+
+  exportUrdf(mech: Mech, name: string): Promise<UrdfExport> {
+    return invoke<UrdfExport>('urdf_export', { mech, name }).catch((e) => Promise.reject(new Error(String(e))));
   }
 
   collisions(mech: Mech): Promise<Collisions> {
