@@ -64,8 +64,8 @@ fn stl(positions: &[f32], indices: &[u32]) -> String {
         [p[0] + 0.0, 0.0 - p[2], p[1] + 0.0]
     };
     let mut s = String::from("solid link\n");
-    for t in indices.chunks_exact(3) {
-        let [a, b, c] = [t[0], t[1], t[2]].map(point);
+    for t in indices.as_chunks::<3>().0 {
+        let [a, b, c] = t.map(point);
         let at = |p: [f32; 3]| DVec3::from(p.map(f64::from));
         let n = (at(b) - at(a)).cross(at(c) - at(a)).normalize_or_zero();
         let _ = writeln!(s, "facet normal {} {} {}\nouter loop", n.x, n.y, n.z);
