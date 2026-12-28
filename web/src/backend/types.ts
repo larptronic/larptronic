@@ -68,6 +68,12 @@ export interface UrdfImport {
   notes: string[];
 }
 
+/** A bench's robot as a URDF: its files (path → text), and what a URDF could not hold. */
+export interface UrdfExport {
+  files: Record<string, string>;
+  notes: string[];
+}
+
 /** Drone check: `hover` is null when it cannot hover level, `clearance_mm` when nothing is near a propeller. */
 export interface DroneReport {
   mass_kg: number;

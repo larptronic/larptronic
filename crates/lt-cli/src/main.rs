@@ -9,6 +9,7 @@
 //!   lt check <project-dir | bench.json>   (parts of the 3D bench that collide; fails if any do)
 //!   lt drone <project-dir>   (weight, thrust, hover and flight time of the bench's drone)
 //!   lt urdf <robot.urdf> [--mech bench.json]   (a robot as a project's 3D bench section)
+//!   lt urdf <project-dir> --out <dir>   (the bench's robot as a URDF with its meshes)
 
 use app_core::{Stimulus, Timeline};
 use sim_core::PS_PER_MS;
@@ -27,7 +28,7 @@ fn main() -> ExitCode {
         Some("check") => check_cmd(&args[1..]),
         Some("drone") => drone_cmd(&args[1..]),
         Some("urdf") => urdf_cmd(&args[1..]),
-        _ => Err("usage:\n  lt build <sketch.ino> [-o out.wasm] [--board mega]\n  lt run <project-dir> [--for 2s] [--stim file.json] [--json]\n  lt pack validate <pack-dir>\n  lt pack schema\n  lt flash <firmware.hex | app.bin> --port <port> [--baud 115200]\n  lt cad <timeline.json> [--step out.step] [--stl out.stl] [--dxf out.dxf]\n  lt cad <assembly.json> [--mech bench.json]\n  lt check <project-dir | bench.json>\n  lt drone <project-dir>\n  lt urdf <robot.urdf> [--mech bench.json]".into()),
+        _ => Err("usage:\n  lt build <sketch.ino> [-o out.wasm] [--board mega]\n  lt run <project-dir> [--for 2s] [--stim file.json] [--json]\n  lt pack validate <pack-dir>\n  lt pack schema\n  lt flash <firmware.hex | app.bin> --port <port> [--baud 115200]\n  lt cad <timeline.json> [--step out.step] [--stl out.stl] [--dxf out.dxf]\n  lt cad <assembly.json> [--mech bench.json]\n  lt check <project-dir | bench.json>\n  lt drone <project-dir>\n  lt urdf <robot.urdf> [--mech bench.json]\n  lt urdf <project-dir> --out <dir>".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -216,7 +217,14 @@ fn drone_cmd(args: &[String]) -> Result<(), String> {
 /// Imports a robot. `package://name/…` is looked for in the folders above the URDF: in the
 /// package's own (`name`) and next to it.
 fn urdf_cmd(args: &[String]) -> Result<(), String> {
-    let path = (args.first()).ok_or("usage: lt urdf <robot.urdf> [--mech bench.json]")?;
+    let path = (args.first())
+        .ok_or("usage: lt urdf <robot.urdf> [--mech bench.json] | <project-dir> --out <dir>")?;
+    if Path::new(path).is_dir() {
+        return urdf_export(
+            Path::new(path),
+            flag(args, "--out").ok_or("--out <dir> is missing")?,
+        );
+    }
     let text = read(Path::new(path))?;
     let full = std::fs::canonicalize(path).map_err(|e| format!("{path}: {e}"))?;
     let base = full.parent().unwrap_or(Path::new("/"));
@@ -246,6 +254,24 @@ fn urdf_cmd(args: &[String]) -> Result<(), String> {
         let json = serde_json::to_string(&robot.mech).map_err(|e| e.to_string())?;
         std::fs::write(out, json).map_err(|e| format!("{out}: {e}"))?;
         println!("wrote {out}");
+    }
+    Ok(())
+}
+
+/// Writes the project's robot as a URDF and its meshes into `out`.
+fn urdf_export(dir: &Path, out: &str) -> Result<(), String> {
+    let project = app_core::Project::from_json(&read(&dir.join("project.json"))?)?;
+    let mech = project.mech.ok_or("the project has no 3D bench")?;
+    let robot = physics::urdf_out::export(&mech, &project.name)?;
+    for (file, text) in &robot.files {
+        let to = Path::new(out).join(file);
+        let up = to.parent().expect("a file in a folder");
+        std::fs::create_dir_all(up).map_err(|e| format!("{}: {e}", up.display()))?;
+        std::fs::write(&to, text).map_err(|e| format!("{}: {e}", to.display()))?;
+        println!("wrote {}", to.display());
+    }
+    for n in &robot.notes {
+        println!("note: {n}");
     }
     Ok(())
 }

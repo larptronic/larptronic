@@ -1188,6 +1188,40 @@ fn lt_check_fails_on_a_bench_whose_parts_collide() {
     assert_eq!(check("robot-car"), (true, "no collisions\n".into()));
 }
 
+/// Every example with a robot on its bench goes out as a URDF and comes back joint for joint.
+#[test]
+fn lt_urdf_exports_the_examples_robots() {
+    let out = std::env::temp_dir().join(format!("lt-urdf-{}", std::process::id()));
+    let mut robots = 0;
+    for dir in std::fs::read_dir("../../examples").unwrap() {
+        let dir = dir.unwrap().path();
+        let json = std::fs::read_to_string(dir.join("project.json")).unwrap();
+        let project = app_core::Project::from_json(&json).unwrap();
+        let Some(mech) = project.mech.filter(|m| !m.joints.is_empty()) else {
+            continue;
+        };
+        robots += 1;
+        let to = out.join(&project.name);
+        let lt = |args: &[&std::ffi::OsStr]| {
+            let run = Command::new(env!("CARGO_BIN_EXE_lt"))
+                .arg("urdf")
+                .args(args)
+                .output();
+            let run = run.unwrap();
+            assert!(run.status.success(), "{}: {run:?}", dir.display());
+        };
+        lt(&[dir.as_ref(), "--out".as_ref(), to.as_ref()]);
+        let bench = to.join("bench.json");
+        let urdf = to.join(format!("{}.urdf", project.name));
+        lt(&[urdf.as_ref(), "--mech".as_ref(), bench.as_ref()]);
+        let back: physics::Mech =
+            serde_json::from_str(&std::fs::read_to_string(bench).unwrap()).unwrap();
+        assert_eq!(back.joints.len(), mech.joints.len(), "{}", dir.display());
+    }
+    assert!(robots >= 8, "{robots}");
+    std::fs::remove_dir_all(out).unwrap();
+}
+
 /// The quad flies its two steps, hovering on what the static check worked out.
 #[test]
 fn the_quad_flies_to_its_points() {

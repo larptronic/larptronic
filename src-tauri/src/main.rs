@@ -289,6 +289,15 @@ async fn urdf_import(files: BTreeMap<String, Vec<u8>>) -> Result<physics::urdf::
     physics::urdf::import_files(&files)
 }
 
+/// A bench's robot as a URDF with its meshes.
+#[tauri::command]
+async fn urdf_export(
+    mech: physics::Mech,
+    name: String,
+) -> Result<physics::urdf_out::Export, String> {
+    physics::urdf_out::export(&mech, &name)
+}
+
 #[tauri::command]
 fn write_project(dir: PathBuf, files: BTreeMap<String, Vec<u8>>) -> Result<(), String> {
     for (rel, bytes) in &files {
@@ -347,6 +356,7 @@ fn main() {
             subscribe,
             cad_regen,
             urdf_import,
+            urdf_export,
             check_collisions,
             check_drone,
             load,
