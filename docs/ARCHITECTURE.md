@@ -792,7 +792,7 @@ Total Phase 1 ≈ **203–263 ew** → **≈ 1.8–2.3 years** for 2–3 enginee
 
 ### 11.1.1 Implementation status (2026-12-16)
 
-M0 complete: CI and Pages deploy run green on `main`; installers not yet built. Done and tested:
+M0 complete: CI and Pages deploy run green on `main`; `release.yml` builds the installers on the three systems (.deb, .rpm, .AppImage, .msi, .exe, universal .dmg; only the .deb was also run). Done and tested:
 - `sim-core` (virtual time, trace hash), `circuit-solver` (Newton nodal DC solver), `mcu-fast` (sketch.wasm in wasmi with resumable I/O traps and fuel-based time and preemption: **spike 1 validated** with wasmi 2.0.6; needs the `auto-dispatch` feature or debug builds overflow the stack), `app-core` (project, commands, undo/redo, netlist, simulator, checks), `sim-wasm`, `lt` CLI.
 - Clean-room fast-mode HAL (`toolchain/`), 4 example projects, acceptance tests, native-vs-wasm32 determinism check (identical reports on every example).
 - Desktop app (`src-tauri`, Tauri 2): same core linked natively, commands over `invoke`, frames over a `Channel` from a pacing thread; "Build & run" compiles the sketch with the system clang (sidecar path). Verified running under Xvfb on Linux; release workflow (tauri-action, unsigned) not yet exercised.
