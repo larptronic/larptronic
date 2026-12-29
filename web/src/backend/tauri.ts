@@ -1,5 +1,6 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import type { SimBackend } from './api';
+import { cadModule } from './cad';
 import type { Action, CadResult, Collisions, Command, DroneReport, Firmware, Mech, Project, RunReport, UrdfExport, UrdfImport } from './types';
 
 /** Tauri IPC is JSON: bytes travel as number arrays. */
@@ -27,8 +28,9 @@ export class TauriBackend implements SimBackend {
     p.catch((e) => this.errorCb(String(e)));
   }
 
-  cad(timeline: string): Promise<CadResult> {
-    return invoke<CadResult>('cad_regen', { timeline }).catch((e) => Promise.reject(new Error(String(e))));
+  async cad(timeline: string): Promise<CadResult> {
+    const native = await invoke<CadResult | null>('cad_regen', { timeline }).catch((e) => Promise.reject(new Error(String(e))));
+    return native ?? cadModule(timeline);
   }
 
   urdf(files: Record<string, Uint8Array>): Promise<UrdfImport> {

@@ -18,13 +18,15 @@ jobs:
         with:
           tool: wasm-bindgen@0.2.130
       - run: sudo apt-get update && sudo apt-get install -y lld wasi-libc libclang-rt-18-dev-wasm32
+      # The installers' OpenCascade: no OS of the matrix has a native one to link and ship.
+      - uses: ./.github/actions/cad-wasm
       - run: ./scripts/build-micropython.sh && ./scripts/build-web.sh
       - uses: actions/upload-artifact@v4
         with:
           name: web-assets
           path: |
             web/src/pkg
-            web/public/examples
+            web/public
 
   desktop:
     needs: web-assets

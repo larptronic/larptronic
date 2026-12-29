@@ -740,12 +740,14 @@ flowchart LR
 ### 9.2 Details
 
 - **Heavy third-party WASM artifacts** (clang-wasm bundle) are built by `deps-wasm.yml` only when their pinned version changes and published as release assets; `pages.yml` downloads them by pinned version + SHA-256. This keeps normal CI under ~15 min.
-- **OCCT for the web** (M1b deviation from the release-asset plan): the composite action `.github/actions/cad-wasm` builds OCCT with Emscripten into an `actions/cache` keyed by emsdk version and `scripts/build-occt-wasm.sh`, then builds the CAD module from the commit's own executor. `ci.yml` (`core` and `web`) and `pages.yml` use it.
+- **OCCT for the web** (M1b deviation from the release-asset plan): the composite action `.github/actions/cad-wasm` builds OCCT with Emscripten into an `actions/cache` keyed by emsdk version and `scripts/build-occt-wasm.sh`, then builds the CAD module from the commit's own executor. `ci.yml` (`core` and `web`), `pages.yml` and `release.yml` use it.
   - The module has to follow `cad-kernel` and `occt-bridge` on every commit, so only OCCT can be prebuilt.
   - A cache needs no token, no release and no extra workflow, and a pull request that changes the OCCT build tests its own.
   - Cost: about 25 minutes when the key is new or the cache was evicted (7 days unused), paid by each job that misses at the same time. On a hit, emsdk and the module add about 3 minutes per job.
   - Upgrade to a release asset if the evictions start to hurt.
-- **Native OCCT**: built from source by `occt-bridge`'s build script (CMake), cached with `actions/cache` keyed on `(OCCT version, target triple, compiler)` + `sccache`. First build ~30–45 min per platform ⚠.
+- **Native OCCT**: built from source by `occt-bridge`'s build script (CMake), cached with `actions/cache` keyed on `(OCCT version, target triple, compiler)` + `sccache`. First build ~30–45 min per platform ⚠. Not done: the installers (`release.yml`) build without a native OCCT and package the Emscripten module, which `web-assets` builds once for the three systems.
+  - `cad_regen` answers nothing in such a build, and `TauriBackend.cad` then runs the module (`cad.ts`) in the webview, as the web build does. CI already checks that module against the native executor on the whole corpus.
+  - Cost: no STEP import in an installed app, as on the web. A build from source on a system with OCCT stays native.
 - **Rust caching**: `Swatinem/rust-cache`; **pnpm**: `actions/setup-node` with `cache: pnpm`; Playwright browsers cached by version.
 - **WASM build**: `cargo build -p sim-wasm --target wasm32-unknown-unknown --release` → `wasm-bindgen --target web` (CLI version pinned to the crate version, checked in CI) → `wasm-opt -O3` → brotli size check.
 - **GitHub Pages base path**: Vite `base` = `process.env.BASE_PATH ?? '/'`, set to `/${{ github.event.repository.name }}/` in `pages.yml` (or `/` for a custom domain/user site). All runtime asset URLs (parts, WASM, workers) built with `import.meta.env.BASE_URL` or `new URL('./x', import.meta.url)`. Hash routing only (no 404 rewrites needed). Service worker (offline cache via `vite-plugin-pwa`) scoped to the base path.
@@ -790,7 +792,7 @@ Total Phase 1 ≈ **203–263 ew** → **≈ 1.8–2.3 years** for 2–3 enginee
 
 ### 11.1.1 Implementation status (2026-12-16)
 
-M0 complete: CI and Pages deploy run green on `main`; installers not yet built. Done and tested:
+M0 complete: CI and Pages deploy run green on `main`; `release.yml` builds the installers on the three systems (.deb, .rpm, .AppImage, .msi, .exe, universal .dmg; only the .deb was also run). Done and tested:
 - `sim-core` (virtual time, trace hash), `circuit-solver` (Newton nodal DC solver), `mcu-fast` (sketch.wasm in wasmi with resumable I/O traps and fuel-based time and preemption: **spike 1 validated** with wasmi 2.0.6; needs the `auto-dispatch` feature or debug builds overflow the stack), `app-core` (project, commands, undo/redo, netlist, simulator, checks), `sim-wasm`, `lt` CLI.
 - Clean-room fast-mode HAL (`toolchain/`), 4 example projects, acceptance tests, native-vs-wasm32 determinism check (identical reports on every example).
 - Desktop app (`src-tauri`, Tauri 2): same core linked natively, commands over `invoke`, frames over a `Channel` from a pacing thread; "Build & run" compiles the sketch with the system clang (sidecar path). Verified running under Xvfb on Linux; release workflow (tauri-action, unsigned) not yet exercised.
@@ -1282,8 +1284,8 @@ Deviations:
   - each body's volume (to 1e-3 mm³) and triangle count against `lt cad`.
 
   30/30 pass, at 1–60 ms per part in Node.
-- **In the app:** `WasmBackend.cad` runs a module worker (`cad.worker.ts`) that imports `<base>/cad/cad.mjs` on the first regeneration. `scripts/build-web.sh` copies the module there when `target/cad-wasm` exists.
-  - Without it the worker reports "This web build has no CAD module…"; an e2e test checks this by blocking the file.
+- **In the app:** `WasmBackend.cad` runs a module worker (`cad.ts`, `cad.worker.ts`) that imports `<base>/cad/cad.mjs` on the first regeneration. `scripts/build-web.sh` copies the module there when `target/cad-wasm` exists.
+  - Without it the worker reports "This build has no CAD module…"; an e2e test checks this by blocking the file.
   - With it, an e2e test regenerates a corpus part in Chromium. The test skips when the local build has no module.
 - **CI:** `.github/actions/cad-wasm` (§9.2) builds the module in the `core` and `web` jobs and in Pages.
   - `core` runs the native vs web corpus comparison against its own `lt`.

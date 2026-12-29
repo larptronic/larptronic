@@ -1,8 +1,8 @@
 import type { SimBackend } from './api';
 import type { Answer, FromWorker, ToWorker } from './protocol';
-import type { FromCad, ToCad } from './cad.worker';
+import { cadModule } from './cad';
 import type { FromToolchain, ToToolchain } from './toolchain.worker';
-import type { Action, CadResult, Collisions, Command, DroneReport, Firmware, Mech, Project, RunReport, UrdfExport, UrdfImport } from './types';
+import type { Action, Collisions, Command, DroneReport, Firmware, Mech, Project, RunReport, UrdfExport, UrdfImport } from './types';
 
 type Req = ToWorker extends infer T ? (T extends { id: number } ? Omit<T, 'id'> : never) : never;
 
@@ -14,8 +14,6 @@ export class WasmBackend implements SimBackend {
   private answers = new Map<number, (v: Answer) => void>();
   private toolchain: Worker | null = null;
   private builds = new Map<number, { resolve: (w: Uint8Array) => void; reject: (e: Error) => void }>();
-  private cadWorker: Worker | null = null;
-  private regens = new Map<number, { resolve: (r: CadResult) => void; reject: (e: Error) => void }>();
   /** Download progress of the compiler (0–1), reported while it loads. */
   onCompilerProgress: (fraction: number) => void = () => {};
   private frameCb: (r: RunReport) => void = () => {};
@@ -101,22 +99,8 @@ export class WasmBackend implements SimBackend {
       this.toolchain!.postMessage({ id, source, defines } satisfies ToToolchain);
     });
   }
-  cad(timeline: string): Promise<CadResult> {
-    if (!this.cadWorker) {
-      this.cadWorker = new Worker(new URL('./cad.worker.ts', import.meta.url), { type: 'module' });
-      this.cadWorker.onmessage = (ev: MessageEvent<FromCad>) => {
-        const m = ev.data;
-        const r = this.regens.get(m.id);
-        this.regens.delete(m.id);
-        if ('result' in m) r?.resolve(m.result);
-        else r?.reject(new Error(m.error));
-      };
-    }
-    const id = this.nextId++;
-    return new Promise((resolve, reject) => {
-      this.regens.set(id, { resolve, reject });
-      this.cadWorker!.postMessage({ id, timeline } satisfies ToCad);
-    });
+  cad(timeline: string) {
+    return cadModule(timeline);
   }
   /** Asks the worker for something other than the project. */
   private ask<T extends Answer>(msg: Req): Promise<T> {
