@@ -955,7 +955,7 @@ test('the CAD view says when the web build has no CAD module', async ({ page }) 
   await page.getByRole('button', { name: 'CAD', exact: true }).click();
   await page.getByLabel('Open CAD timeline').setInputFiles('../tests/cad-corpus/01-block.json');
   await expect(page.getByTestId('cad-panel')).toContainText('01-block.json');
-  await expect(page.getByRole('alert')).toContainText('desktop app runs OpenCascade');
+  await expect(page.getByRole('alert')).toContainText('has no CAD module');
   await expect(page.getByRole('toolbar', { name: 'Edit' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Circuit', exact: true }).click();
   await expect(page.getByTestId('cad-panel')).toHaveCount(0);

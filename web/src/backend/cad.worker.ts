@@ -22,7 +22,7 @@ onmessage = async (ev: MessageEvent<ToCad>) => {
     module ??= import(/* @vite-ignore */ url).then((m) => m.default());
     const cad = await module.catch(() => {
       module = null;
-      throw new Error('This web build has no CAD module (scripts/build-cad-wasm.sh); the desktop app runs OpenCascade.');
+      throw new Error('This build has no CAD module (scripts/build-cad-wasm.sh).');
     });
     const p = cad.stringToNewUTF8(timeline);
     const out = cad._lt_cad_regen(p);

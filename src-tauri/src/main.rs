@@ -253,19 +253,23 @@ fn project_path(dir: &Path, rel: &str) -> Result<PathBuf, String> {
 type Cad = Arc<Mutex<occt_bridge::Executor>>;
 
 /// Regenerates a CAD timeline (JSON) with the OCCT executor: each body's volume
-/// and mesh (mm), and one "feature: message" per failed feature.
+/// and mesh (mm), and one "feature: message" per failed feature. `None` in a build without
+/// OpenCascade (the installers): the webview then runs the packaged Emscripten module.
 #[tauri::command]
 async fn cad_regen(
     cad: tauri::State<'_, Cad>,
     timeline: String,
-) -> Result<serde_json::Value, String> {
+) -> Result<Option<serde_json::Value>, String> {
+    if !occt_bridge::available() {
+        return Ok(None);
+    }
     let cad = cad.inner().clone();
     // OCCT work is slow next to the UI: run it off the main thread.
     tauri::async_runtime::spawn_blocking(move || {
         let mut ex = cad.lock().map_err(|e| e.to_string())?;
         // shortcut: imports resolve against the working directory, as the webview gives
         // no file path; resolve against the project folder once timelines live in it.
-        occt_bridge::regen_view(&mut ex, &timeline, Path::new(""))
+        occt_bridge::regen_view(&mut ex, &timeline, Path::new("")).map(Some)
     })
     .await
     .map_err(|e| e.to_string())?
